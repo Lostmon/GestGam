@@ -24,6 +24,10 @@ a{color:var(--pri)}p{margin:.4em 0 .8em}
 :root[data-theme=dark] .brand-logo,:root[data-theme=dark] .card-logo{filter:invert(1)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .brand-logo,:root:not([data-theme=light]) .card-logo{filter:invert(1)}}
 .ng{font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;color:var(--mu);padding:16px 10px 6px}
+.ng{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;cursor:pointer;font:inherit;text-align:left}
+.ng .chev{transition:transform .15s;font-size:.85em}
+.ngroup.closed .ngbody{display:none}
+.ngroup.closed .chev{transform:rotate(-90deg)}
 .nav a{display:block;padding:9px 12px;border-radius:9px;text-decoration:none;color:var(--ink);font-weight:500}
 .nav a:hover{background:var(--sh)}.nav a.on{background:var(--pri);color:var(--pk);box-shadow:0 2px 8px rgba(43,93,122,.35)}
 .col{display:flex;flex-direction:column;min-width:0}
@@ -317,9 +321,9 @@ async function logout(){try{await api('logout',{body:{}});}catch(e){}S.user=null
 /* ===== Estructura (menú, buscador, enrutado) ===== */
 const NAV=[
 ['Inicio',[['dashboard','Panel']]],
-['Personas',[['c/socios','Socios'],['c/voluntarios','Voluntarios'],['c/grupos','Grupos'],['c/acompanamientos','Acompañamientos'],['c/acompanamiento_sesiones','Sesiones de acompañamiento']]],
-['Actividad',[['c/actividades','Actividades'],['calendario','Calendario'],['asistencia','Pasar lista'],['c/espacios','Espacios'],['c/reservas','Reservas'],['c/lista_espera','Lista de espera'],['c/eventos','Eventos'],['entradas','Entradas'],['c/campanas','Campañas']]],
-['Proyectos',[['c/proyectos','Proyectos']]],['Voluntariado',[['c/horas','Horas'],['c/tareas','Tareas']]],
+['Personas',[['c/socios','Socios']]],
+['Actividad',[['c/actividades','Actividades'],['c/grupos','Grupos'],['calendario','Calendario'],['asistencia','Pasar lista'],['c/espacios','Espacios'],['c/reservas','Reservas'],['c/lista_espera','Lista de espera'],['c/eventos','Eventos'],['entradas','Entradas'],['c/campanas','Campañas']]],
+['Proyectos',[['c/proyectos','Proyectos']]],['Voluntariado',[['c/voluntarios','Voluntarios'],['c/horas','Horas'],['c/tareas','Tareas'],['c/acompanamientos','Acompañamientos'],['c/acompanamiento_sesiones','Sesiones de acompañamiento']]],
 ['Comunicación',[['c/mensajes','Mensajes'],['c/notificaciones','Avisos'],['c/ideas','Ideas'],['c/documentos','Documentos'],['c/contenidos','Portal público']]],
 ['Economía',[['c/pagos','Cuotas'],['cuotas','Generar cuotas'],['c/donativos','Donativos'],['c/economia','Ingresos y gastos'],['c/subvenciones','Subvenciones'],['informe','Informe y memoria']]],
 ['Relaciones',[['c/contactos','Contactos'],['c/entidades','Entidades'],['c/automatizaciones','Automatizaciones']]],
@@ -333,7 +337,16 @@ function canNav(p){
 function buildShell(){
   document.body.className='';
   const nav=h('nav',{class:'nav','aria-label':'Principal'});
-  for(const[g,items]of NAV){const vis=items.filter(i=>canNav(i[0]));if(!vis.length)continue;nav.append(h('div',{class:'ng'},t(g)),...vis.map(([p,l])=>h('a',{href:'#/'+p,'data-p':p},t(l))));}
+  const navState=(()=>{try{return JSON.parse(localStorage.getItem('gg_nav')||'{}')}catch(e){return{}}})();
+  for(const[g,items]of NAV){const vis=items.filter(i=>canNav(i[0]));if(!vis.length)continue;
+    const body=h('div',{class:'ngbody'});body.append(...vis.map(([p,l])=>h('a',{href:'#/'+p,'data-p':p},t(l))));
+    const btn=h('button',{class:'ng',type:'button','aria-expanded':'true'},h('span',{class:'chev'},'▾'),' ',t(g));
+    const grp=h('div',{class:'ngroup','data-g':g},btn,body);
+    const setOpen=o=>{grp.classList.toggle('closed',!o);btn.setAttribute('aria-expanded',o?'true':'false');navState[g]=o;};
+    btn.addEventListener('click',()=>{setOpen(grp.classList.contains('closed'));try{localStorage.setItem('gg_nav',JSON.stringify(navState));}catch(e){}});
+    setOpen(g==='Inicio'); /* Al entrar: todo plegado salvo Inicio (Panel, la entrada al CRM) */
+    nav.append(grp);}
+  try{localStorage.setItem('gg_nav',JSON.stringify(navState));}catch(e){}
   const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('span',{},'GestGam')),nav);
   const res=h('div',{class:'sres hide'});const si=h('input',{type:'search',placeholder:t('Buscar personas, grupos, actividades…'),'aria-label':'Búsqueda global',autocomplete:'off'});
   const doSearch=debounce(async()=>{const q=si.value.trim();if(q.length<2){res.classList.add('hide');return;}
@@ -350,6 +363,7 @@ async function route(){
   if(!S.user||!S.schema)return;
   const hs=location.hash.replace(/^#\/?/,'')||'dashboard';const tok=++navTok;S.maps={};
   document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('on',hs===a.dataset.p||hs.startsWith(a.dataset.p+'/')));
+  const onLink=document.querySelector('.nav a.on');if(onLink){const grp=onLink.closest('.ngroup');if(grp&&grp.classList.contains('closed')){grp.classList.remove('closed');const b=grp.querySelector('.ng');if(b)b.setAttribute('aria-expanded','true');try{const st=JSON.parse(localStorage.getItem('gg_nav')||'{}');st[grp.dataset.g]=true;localStorage.setItem('gg_nav',JSON.stringify(st));}catch(e){}}}
   const sd=$('.side');if(sd)sd.classList.remove('open');
   const main=$('#main');if(!main)return;main.replaceChildren(h('p',{class:'muted'},'Cargando…'));
   try{const[a,b,c]=hs.split('/');let node;
@@ -396,6 +410,10 @@ async function volItems(){ if(pickCache.voluntarios)return pickCache.voluntarios
   try{const r=await api('list',{params:{col:'voluntarios',limit:500}});pickCache.voluntarios=r.rows.map(x=>({id:x.id,label:x.d.nombre||'',sub:x.d.email||''}));}
   catch(e){pickCache.voluntarios=[];}
   return pickCache.voluntarios; }
+async function userItems(){ if(pickCache.usuarios)return pickCache.usuarios;
+  try{const r=await api('users_pick');pickCache.usuarios=r.users.map(x=>({id:x.id,label:x.nombre+(x.roles.includes('Junta')?' (Junta)':''),sub:x.email}));}
+  catch(e){pickCache.usuarios=[];}
+  return pickCache.usuarios; }
 // Buscador desplegable: escribe para filtrar, elige de la lista. items: [{id,label,sub}]
 function comboBox(items,{multi=false,sel=[],placeholder='Escribe para buscar…',id=null}={}){
   const wrap=h('div',{class:'combo'});
@@ -424,7 +442,7 @@ function comboBox(items,{multi=false,sel=[],placeholder='Escribe para buscar…'
 function fieldInput(col,k,sp,val){
   const id='f_'+k;let el,get;
   if(sp.pick){ const wrap=h('div',{class:'combo'});
-    const inp=h('input',{type:'email',id,placeholder:'Escribe el nombre del voluntario…',value:val==null?'':val});
+    const inp=h('input',{type:'email',id,placeholder:sp.pick==='usuarios'?'Escribe el nombre del usuario…':'Escribe el nombre del voluntario…',value:val==null?'':val});
     const list=h('div',{class:'combo-list hide'});
     let items=[],open=false;
     function render(){ const q=norm(inp.value);
@@ -432,8 +450,8 @@ function fieldInput(col,k,sp,val){
       list.replaceChildren(...show.map(x=>h('button',{type:'button',class:'combo-opt',onclick:()=>{inp.value=x.sub;close();}},h('span',{},x.label),h('small',{class:'muted'},' · '+x.sub))));
       list.classList.toggle('hide',!open||!show.length); }
     function close(){open=false;list.classList.add('hide');}
-    inp.addEventListener('focus',async()=>{items=await volItems();open=true;render();});
-    inp.addEventListener('input',async()=>{items=await volItems();open=true;render();});
+    inp.addEventListener('focus',async()=>{items=await (sp.pick==='usuarios'?userItems():volItems());open=true;render();});
+    inp.addEventListener('input',async()=>{items=await (sp.pick==='usuarios'?userItems():volItems());open=true;render();});
     inp.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
     inp.addEventListener('blur',()=>setTimeout(close,180));
     wrap.append(inp,list); el=wrap; get=()=>inp.value.trim(); return {el,get}; }
@@ -510,31 +528,50 @@ async function sociosBox(gid){
   return h('div',{},h('h3',{},'Socios del grupo'),h('p',{class:'hint'},'Al asignar un socio al grupo, aparece en la asistencia de las actividades del grupo.'),list,box);
 }
 async function asistenciaForm(aid,gid){
-  const box=h('div');box.replaceChildren(h('p',{class:'muted'},'Cargando…'));
-  try{
-    const g=await api('asistencia_get',{params:{actividad_id:aid}});
-    const socs=(await api('list',{params:{col:'socios',limit:500}})).rows.filter(x=>(x.d.grupos||[]).includes(gid)&&x.d.estado!=='Baja');
-    if(!socs.length){box.replaceChildren(h('p',{class:'muted'},'Este grupo no tiene socios (salvo bajas).'));return box;}
-    const cb=socs.map(s=>h('input',{type:'checkbox',value:String(s.id),checked:!!g.marks[String(s.id)]}));
-    box.replaceChildren(h('div',{},h('div',{class:'chks'},socs.map((s,i)=>h('label',{class:'chk'},cb[i],(s.d.nombre||'')+' '+(s.d.apellidos||'')))),
-      h('p',{},h('button',{class:'btn',type:'button',onclick:()=>cb.forEach(c=>c.checked=true)},'Marcar todos'),' ',
-      h('button',{class:'btn pri',type:'button',onclick:async()=>{const marks={};cb.forEach(c=>{marks[c.value]=c.checked;});try{await api('asistencia_save',{body:{actividad_id:aid,marks}});toast('Asistencia guardada','ok');}catch(e){toast(e.message,'err');}}},'Guardar asistencia'))));
-  }catch(e){box.replaceChildren(h('div',{class:'panel err'},e.message));}
-  return box;
+  const wrap=h('div');
+  async function render(fecha){
+    wrap.replaceChildren(h('p',{class:'muted'},'Cargando…'));
+    try{
+      const g=await api('asistencia_get',{params:{actividad_id:aid,grupo_id:gid,fecha:fecha||undefined}});
+      const SEM=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+      const fsel=h('select');
+      fsel.replaceChildren(...g.fechas.map(f=>{const dt=new Date(f+'T12:00:00');return h('option',{value:f},fmtD(f)+' · '+SEM[dt.getDay()]);}));
+      fsel.value=g.fecha;
+      fsel.addEventListener('change',()=>render(fsel.value));
+      const socs=(await api('list',{params:{col:'socios',limit:500}})).rows.filter(x=>(x.d.grupos||[]).includes(gid)&&x.d.estado!=='Baja');
+      const vols=g.voluntarios||[];
+      const counts=h('p',{class:'hint'});
+      const sels=[];
+      function mkSel(st){const sl=h('select',{},['Presente','Ausente','Justificada'].map(o=>h('option',{value:o},o)));sl.value=st||'Ausente';sl.addEventListener('change',updCounts);sels.push(sl);return sl;}
+      function updCounts(){let pr=0,au=0,ju=0;for(const sl of sels){if(sl.value==='Presente')pr++;else if(sl.value==='Justificada')ju++;else au++;}counts.textContent='Sesión del '+fmtD(g.fecha)+' · '+pr+' presentes · '+au+' ausentes · '+ju+' justificados.';}
+      const socSel=socs.map(x=>mkSel(g.marks[String(x.id)]));
+      const volSel=vols.map(v=>mkSel((g.vmarks||{})[String(v.id)]));
+      const parts=[h('div',{class:'field'},h('label',{},'Fecha de la sesión'),fsel,counts)];
+      if(socs.length)parts.push(h('h4',{},'Socios/as del grupo'),h('div',{class:'field'},socs.map((x,i)=>h('div',{class:'field'},h('label',{},(x.d.nombre||'')+' '+(x.d.apellidos||'')),socSel[i]))));
+      if(vols.length)parts.push(h('h4',{},'Voluntarios/as de la actividad'),h('div',{class:'field'},vols.map((v,i)=>h('div',{class:'field'},h('label',{},v.nombre||''),volSel[i]))));
+      if(!socs.length&&!vols.length){wrap.replaceChildren(h('p',{class:'muted'},'Este grupo no tiene socios (salvo bajas) ni la actividad tiene voluntarios asignados.'));return;}
+      parts.push(h('p',{},h('button',{class:'btn',type:'button',onclick:()=>{for(const sl of sels)sl.value='Presente';updCounts();}},'Marcar todos presentes'),' ',
+        h('button',{class:'btn pri',type:'button',onclick:async()=>{const marks={};socs.forEach((x,i)=>{marks[x.id]=socSel[i].value;});const vmarks={};vols.forEach((v,i)=>{vmarks[v.id]=volSel[i].value;});try{await api('asistencia_save',{body:{actividad_id:aid,grupo_id:gid,fecha:g.fecha,marks,vmarks}});toast('Asistencia guardada','ok');}catch(e){toast(e.message,'err');}}},'Guardar asistencia')));
+      updCounts();
+      wrap.replaceChildren(h('div',{},...parts));
+    }catch(e){wrap.replaceChildren(h('div',{class:'panel err'},e.message));}
+  }
+  await render();
+  return wrap;
 }
 async function asistenciaGrupoBox(gid){
   const sel=h('select'),box=h('div');let acts=[];
   try{acts=(await api('list',{params:{col:'actividades',limit:500}})).rows.filter(x=>(x.d.grupos||[]).includes(gid));}catch(e){}
   sel.replaceChildren(h('option',{value:''},'Elige una actividad…'),...acts.map(a=>h('option',{value:a.id},rangoFechas(a.d)+' · '+(a.d.titulo||''))));
   sel.addEventListener('change',async()=>{if(!sel.value){box.replaceChildren();return;}box.replaceChildren(await asistenciaForm(Number(sel.value),gid));});
-  return h('div',{},h('h3',{},'Asistencia por actividad'),h('p',{class:'hint'},'Elige la actividad y marca quién asistió. Solo se guardan las marcas de este grupo.'),sel,box);
+  return h('div',{},h('h3',{},'Asistencia por actividad'),h('p',{class:'hint'},'Elige la actividad y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Cada sesión guarda su propia lista.'),sel,box);
 }
 async function asistenciaActividadBox(aid,gids){
   if(!gids.length)return h('div',{},h('h3',{},'Asistencia por grupo'),h('p',{class:'muted'},'Esta actividad aún no tiene grupos asignados.'));
   const sel=h('select'),box=h('div');
   sel.replaceChildren(h('option',{value:''},'Elige un grupo…'),...gids.map(g=>h('option',{value:g},refName('grupos',g))));
   sel.addEventListener('change',async()=>{if(!sel.value){box.replaceChildren();return;}box.replaceChildren(await asistenciaForm(aid,Number(sel.value)));});
-  return h('div',{},h('h3',{},'Asistencia por grupo'),h('p',{class:'hint'},'Elige el grupo y marca quién asistió. Solo se guardan las marcas de ese grupo.'),sel,box);
+  return h('div',{},h('h3',{},'Asistencia por grupo'),h('p',{class:'hint'},'Elige el grupo y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Cada sesión guarda su propia lista.'),sel,box);
 }
 async function espaciosBox(eid){
   const list=h('div');
@@ -542,6 +579,108 @@ async function espaciosBox(eid){
     list.replaceChildren(...(acts.length?acts.map(a=>h('div',{class:'panel'},h('div',{},h('b',{},a.d.titulo||''),h('span',{class:'muted'},' · '+rangoFechas(a.d)+' · '+(a.d.hora_inicio||'')+'–'+(a.d.hora_fin||''))))):[h('p',{class:'muted'},'Este espacio no se usa en ninguna actividad.')]));
   }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
   return h('div',{},h('h3',{},'Dónde se usa este espacio'),list);
+}
+async function economiaBox(campo,id,titulo){
+  const list=h('div');
+  try{const rows=(await api('list',{params:{col:'economia',limit:500}})).rows.filter(x=>Number(x.d[campo])===id);
+    list.replaceChildren(...(rows.length?rows.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},(x.d.tipo||'')+' · '+(x.d.concepto||'')),h('span',{class:'muted'},' · '+(x.d.fecha||'')+' · '+money(Number(x.d.importe||0))+' · '+(x.d.estado||''))))):[h('p',{class:'muted'},'Sin movimientos vinculados.')]));
+  }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
+  return h('div',{},h('h3',{},titulo),list);
+}
+async function subvencionesBox(campo,id,titulo){
+  const list=h('div');
+  try{const rows=(await api('list',{params:{col:'subvenciones',limit:500}})).rows.filter(x=>Number(x.d[campo])===id);
+    list.replaceChildren(...(rows.length?rows.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.nombre||''),h('span',{class:'muted'},' · '+(x.d.entidad||'')+' · '+(x.d.estado||'')+' · '+money(Number(x.d.importe_concedido||x.d.importe_solicitado||0)))))):[h('p',{class:'muted'},'Sin subvenciones vinculadas.')]));
+  }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
+  return h('div',{},h('h3',{},titulo),list);
+}
+async function justificacionBox(sid){
+  const box=h('div');let conc=0,just=0;
+  try{
+    const sub=(await api('list',{params:{col:'subvenciones',limit:500}})).rows.find(x=>x.id===sid);
+    conc=Number(sub?.d.importe_concedido||0);
+    const rows=(await api('list',{params:{col:'economia',limit:500}})).rows.filter(x=>Number(x.d.subvencion_id)===sid&&x.d.tipo==='Gasto'&&x.d.estado==='Confirmado');
+    just=rows.reduce((a,x)=>a+Number(x.d.importe||0),0);
+  }catch(e){return h('div',{},h('h3',{},'Justificación'),h('div',{class:'panel err'},e.message));}
+  const pend=Math.max(0,conc-just);
+  box.replaceChildren(h('div',{class:'panel'},h('div',{},h('b',{},'Concedido: '+money(conc)),h('span',{class:'muted'},' · Justificado: '+money(just)+' · Pendiente de justificar: '+money(pend)))));
+  return h('div',{},h('h3',{},'Justificación'),box,h('p',{class:'hint'},'Solo cuentan los gastos Confirmados imputados a esta subvención.'));
+}
+async function tareasBox(campo,id,titulo){
+  const list=h('div');
+  try{const rows=(await api('list',{params:{col:'tareas',limit:500}})).rows.filter(x=>Number(x.d[campo])===id);
+    list.replaceChildren(...(rows.length?rows.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.titulo||''),h('span',{class:'muted'},' · '+(x.d.estado||'')+(x.d.vence?' · vence '+x.d.vence:''))))):[h('p',{class:'muted'},'Sin tareas vinculadas.')]));
+  }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
+  return h('div',{},h('h3',{},titulo),list);
+}
+async function donativosBox(campo,id,titulo){
+  const list=h('div');let tot=0;
+  try{const rows=(await api('list',{params:{col:'donativos',limit:500}})).rows.filter(x=>Number(x.d[campo])===id&&x.d.estado==='Recibido');
+    tot=rows.reduce((a,x)=>a+Number(x.d.importe||0),0);
+    list.replaceChildren(...(rows.length?rows.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.donante_nombre||''),h('span',{class:'muted'},' · '+(x.d.fecha||'')+' · '+money(Number(x.d.importe||0)))))):[h('p',{class:'muted'},'Sin donativos recibidos.')]));
+  }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
+  return h('div',{},h('h3',{},titulo),h('p',{class:'muted'},'Total recibido: '+money(tot)),list);
+}
+async function documentosBox(entidad,id,titulo){
+  const list=h('div');
+  try{const rows=(await api('list',{params:{col:'documentos',limit:500}})).rows.filter(x=>(x.d.entidad||'General')===entidad&&Number(x.d.entidad_id)===id);
+    list.replaceChildren(...(rows.length?rows.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.titulo||''),h('span',{class:'muted'},' · '+(x.d.categoria||''))))):[h('p',{class:'muted'},'Sin documentos vinculados.')]));
+  }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
+  return h('div',{},h('h3',{},titulo),list);
+}
+async function voluntariosGrupoBox(gid){
+  const list=h('div');
+  try{
+    const acts=(await api('list',{params:{col:'actividades',limit:500}})).rows.filter(x=>(x.d.grupos||[]).includes(gid));
+    const vols=(await api('list',{params:{col:'voluntarios',limit:500}})).rows;
+    const ids=new Set(); acts.forEach(a=>(a.d.voluntarios||[]).forEach(v=>ids.add(Number(v))));
+    const grp=(await api('list',{params:{col:'grupos',limit:500}})).rows.find(x=>x.id===gid);
+    const coord=(grp?.d.coordinador_email||'').toLowerCase();
+    const mine=vols.filter(v=>ids.has(v.id)||(v.d.email||'').toLowerCase()===coord);
+    list.replaceChildren(...(mine.length?mine.map(v=>h('div',{class:'panel'},h('div',{},h('b',{},v.d.nombre||''),h('span',{class:'muted'},' · '+(v.d.email||'')+' · '+(v.d.estado||''))))):[h('p',{class:'muted'},'Sin voluntarios asignados a las actividades de este grupo.')]));
+  }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
+  return h('div',{},h('h3',{},'Voluntarios del grupo'),h('p',{class:'hint'},'Voluntarios asignados a las actividades del grupo, más el coordinador.'),list);
+}
+async function voluntarioResumenBox(v){
+  const em=(v.d.email||'').toLowerCase();let hv=0,hp=0,tp=0,ac=0,ns=0;
+  try{
+    const horas=(await api('list',{params:{col:'horas',limit:500}})).rows.filter(x=>(x.d.persona_email||'').toLowerCase()===em);
+    horas.forEach(x=>{if(x.d.estado==='Validada')hv+=Number(x.d.horas||0);else if(x.d.estado==='Pendiente')hp+=Number(x.d.horas||0);});
+    const tareas=(await api('list',{params:{col:'tareas',limit:500}})).rows.filter(x=>(x.d.asignado_email||'').toLowerCase()===em&&x.d.estado!=='Hecha');
+    tp=tareas.length;
+    const acomps=(await api('list',{params:{col:'acompanamientos',limit:500}})).rows.filter(x=>(x.d.voluntario_email||'').toLowerCase()===em);
+    ac=acomps.filter(x=>x.d.estado==='Activo').length;
+    const ses=(await api('list',{params:{col:'acompanamiento_sesiones',limit:500}})).rows;
+    ns=ses.filter(x=>acomps.some(a=>a.id===Number(x.d.acompanamiento_id))).length;
+  }catch(e){return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel err'},e.message));}
+  return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel'},h('div',{},h('b',{},'Horas validadas: '+hv+' h'),h('span',{class:'muted'},' · Pendientes: '+hp+' h · Tareas abiertas: '+tp+' · Acompañamientos activos: '+ac+' · Sesiones: '+ns))));
+}
+async function socioResumenBox(s){
+  let pag=0,pagN=0,asi=0,ac=0,don=0,ecoI=0,ecoG=0;const em=(s.d.email||'').toLowerCase();
+  try{
+    const pagos=(await api('list',{params:{col:'pagos',limit:500}})).rows.filter(x=>Number(x.d.socio_id)===s.id);
+    pagos.forEach(x=>{if(x.d.estado==='Pagado'){pag+=Number(x.d.importe||0);pagN++;}});
+    const asis=(await api('list',{params:{col:'asistencias',limit:500}})).rows.filter(x=>Number(x.d.socio_id)===s.id&&x.d.presente);
+    asi=asis.length;
+    const acomps=(await api('list',{params:{col:'acompanamientos',limit:500}})).rows.filter(x=>Number(x.d.socio_id)===s.id);
+    ac=acomps.length;
+    const dons=(await api('list',{params:{col:'donativos',limit:500}})).rows.filter(x=>(x.d.donante_email||'').toLowerCase()===em&&x.d.estado==='Recibido');
+    don=dons.reduce((a,x)=>a+Number(x.d.importe||0),0);
+    const eco=(await api('list',{params:{col:'economia',limit:500}})).rows.filter(x=>Number(x.d.socio_id)===s.id&&x.d.estado==='Confirmado');
+    eco.forEach(x=>{if(x.d.tipo==='Ingreso')ecoI+=Number(x.d.importe||0);else ecoG+=Number(x.d.importe||0);});
+  }catch(e){return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel err'},e.message));}
+  return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel'},h('div',{},h('b',{},'Cuotas pagadas: '+money(pag)+' ('+pagN+')'),h('span',{class:'muted'},' · Asistencias: '+asi+' · Acompañamientos: '+ac+' · Donativos: '+money(don)+' · Movimientos: +'+money(ecoI)+' / −'+money(ecoG)))));
+}
+async function acompanamientoBox(aid){
+  const list=h('div'),listH=h('div');
+  try{
+    const ses=(await api('list',{params:{col:'acompanamiento_sesiones',limit:500}})).rows.filter(x=>Number(x.d.acompanamiento_id)===aid);
+    list.replaceChildren(...(ses.length?ses.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.fecha||''),h('span',{class:'muted'},' · '+Number(x.d.duracion_min||0)+' min'+(Number(x.d.horas||0)?' · '+Number(x.d.horas)+' h de voluntariado':''))))):[h('p',{class:'muted'},'Sin sesiones registradas.')]));
+    const horas=(await api('list',{params:{col:'horas',limit:500}})).rows.filter(x=>Number(x.d.acompanamiento_id)===aid);
+    const tot=horas.reduce((a,x)=>a+Number(x.d.horas||0),0);
+    listH.replaceChildren(h('div',{class:'panel'},h('div',{},h('b',{},'Horas vinculadas: '+tot+' h'),h('span',{class:'muted'},' · '+horas.length+' registros'))),...(horas.length?horas.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.fecha||''),h('span',{class:'muted'},' · '+Number(x.d.horas||0)+' h · '+(x.d.estado||''))))):[h('p',{class:'muted'},'Sin horas vinculadas a este acompañamiento.')]));
+  }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
+  return h('div',{},h('h3',{},'Sesiones'),list,h('h3',{},'Horas del acompañamiento'),h('p',{class:'hint'},'Las sesiones con horas generan el registro de horas automáticamente.'),listH);
 }
 async function editRec(col,rec,after){
   if(rec&&rec._virtual){try{const m=await api('voluntario_materializar',{body:{user_id:Number(String(rec.id).slice(1))}});rec=m.rec;delete pickCache.voluntarios;}catch(e){toast(e.message,'err');return;}}
@@ -565,6 +704,27 @@ async function editRec(col,rec,after){
   function fieldErr(k,msg){const w=fieldEls[k];if(!w)return;w.classList.add('err');let m=w.querySelector('.ferr');if(!m){m=h('div',{class:'ferr'});w.append(m);}m.textContent=msg;const inp=w.querySelector('input,select,textarea');if(inp)inp.setAttribute('aria-invalid','true');}
   function fieldClear(k){const w=fieldEls[k];if(!w)return;w.classList.remove('err');const m=w.querySelector('.ferr');if(m)m.remove();const inp=w.querySelector('input,select,textarea');if(inp)inp.removeAttribute('aria-invalid');}
   for(const k of editable){const w=fieldEls[k];if(!w)continue;w.addEventListener('input',()=>fieldClear(k));w.addEventListener('change',()=>fieldClear(k));w.addEventListener('focusout',()=>{const msg=fieldMsg(k,inputs[k].get());if(msg)fieldErr(k,msg);else fieldClear(k);});}
+  /* Documentos: el registro vinculado se elige por nombre, no tecleando su ID.
+     El selector se reconstruye al cambiar la entidad; al cambiar de entidad se
+     borra el ID anterior para no dejar un ID de otra colección. */
+  if(col==='documentos'&&inputs['entidad']&&inputs['entidad_id']){
+    const ENT_COL={Grupo:'grupos',Proyecto:'proyectos','Subvención':'subvenciones',Actividad:'actividades',Socio:'socios',Voluntario:'voluntarios'};
+    const idBox=h('div');inputs['entidad_id'].el.replaceWith(idBox);
+    let idPicker=null,curId=inputs['entidad_id'].get();
+    curId=(curId==null||curId==='')?null:Number(curId);
+    async function buildIdPicker(keep){
+      const ent=inputs['entidad'].get()||'General',ccol=ENT_COL[ent];
+      if(!ccol){idBox.replaceChildren(h('p',{class:'hint'},'Sin registro vinculado.'));idPicker=null;return;}
+      await loadMap(ccol);const m=S.maps[ccol];
+      const items=m?[...m].map(([a,t])=>({id:Number(a),label:t})):[];
+      if(keep!=null&&!items.some(x=>x.id===keep))items.push({id:keep,label:'#'+keep});
+      idPicker=comboBox(items,{sel:keep==null?[]:[keep]});
+      idBox.replaceChildren(idPicker.el,h('p',{class:'hint'},'Busca y elige el registro vinculado.'));
+    }
+    inputs['entidad_id']={el:idBox,get:()=>idPicker?idPicker.get():null};
+    inputs['entidad'].el.addEventListener('change',async()=>{await buildIdPicker(null);fieldClear('entidad_id');});
+    await buildIdPicker(curId);
+  }
   async function syncGrupoActividades(gid,wanted){
     if(!gid) return;
     let acts=[]; try{acts=(await api('list',{params:{col:'actividades',limit:500}})).rows;}catch(e){toast('No se pudieron sincronizar las actividades: '+e.message,'err');return;}
@@ -578,9 +738,15 @@ async function editRec(col,rec,after){
     }
     if(errs.length)toast('Algunas actividades no se pudieron actualizar: '+errs.join(' · '),'err');
   }
-  const parts=[form];if(col==='tareas'&&rec&&S.schema.comentarios)parts.push(await comentariosBox(rec.id));if(col==='grupos'&&rec){parts.push(await actividadesBox(rec.id));parts.push(await sociosBox(rec.id));parts.push(await asistenciaGrupoBox(rec.id));}
-  if(col==='actividades'&&rec)parts.push(await asistenciaActividadBox(rec.id,rec.d.grupos||[]));
+  const parts=[form];if(col==='tareas'&&rec&&S.schema.comentarios)parts.push(await comentariosBox(rec.id));if(col==='grupos'&&rec){parts.push(await actividadesBox(rec.id));parts.push(await sociosBox(rec.id));parts.push(await voluntariosGrupoBox(rec.id));parts.push(await asistenciaGrupoBox(rec.id));parts.push(await economiaBox('grupo_id',rec.id,'Ingresos y gastos del grupo'));parts.push(await subvencionesBox('grupo_id',rec.id,'Subvenciones del grupo'));parts.push(await tareasBox('grupo_id',rec.id,'Tareas del grupo'));parts.push(await documentosBox('Grupo',rec.id,'Documentos del grupo'));}
+  if(col==='actividades'&&rec){parts.push(await asistenciaActividadBox(rec.id,rec.d.grupos||[]));parts.push(await economiaBox('actividad_id',rec.id,'Ingresos y gastos de la actividad'));parts.push(await tareasBox('actividad_id',rec.id,'Tareas de la actividad'));parts.push(await documentosBox('Actividad',rec.id,'Documentos de la actividad'));}
   if(col==='espacios'&&rec)parts.push(await espaciosBox(rec.id));
+   if(col==='proyectos'&&rec){parts.push(await economiaBox('proyecto_id',rec.id,'Ingresos y gastos del proyecto'));parts.push(await subvencionesBox('proyecto_id',rec.id,'Subvenciones del proyecto'));parts.push(await tareasBox('proyecto_id',rec.id,'Tareas del proyecto'));parts.push(await donativosBox('proyecto_id',rec.id,'Donativos del proyecto'));parts.push(await documentosBox('Proyecto',rec.id,'Documentos del proyecto'));}
+   if(col==='voluntarios'&&rec){parts.push(await voluntarioResumenBox(rec));parts.push(await economiaBox('voluntario_id',rec.id,'Gastos del voluntario/a'));parts.push(await documentosBox('Voluntario',rec.id,'Documentos del voluntario/a'));}
+   if(col==='socios'&&rec){parts.push(await socioResumenBox(rec));parts.push(await economiaBox('socio_id',rec.id,'Movimientos del socio'));parts.push(await documentosBox('Socio',rec.id,'Documentos del socio'));}
+   if(col==='subvenciones'&&rec){parts.push(await justificacionBox(rec.id));parts.push(await economiaBox('subvencion_id',rec.id,'Movimientos imputados'));parts.push(await documentosBox('Subvención',rec.id,'Documentos de la subvención'));}
+   if(col==='acompanamientos'&&rec)parts.push(await acompanamientoBox(rec.id));
+   if(col==='campanas'&&rec)parts.push(await donativosBox('campana_id',rec.id,'Donativos de la campaña'));
   const actions=[{label:'Cerrar',value:false}];
   if(!isNew&&sc.d)actions.unshift({label:'Eliminar',cls:'dng',fn:async c=>{if(!(await confirmBox('¿Eliminar este registro? Irá a la papelera y solo un administrador podrá restaurarlo.','Eliminar')))return;await api('delete',{body:{col,id:rec.id}});toast('Eliminado','ok');c(true);if(after)after();}});
   if(editable.size)actions.push({label:'Guardar',cls:'pri',fn:async c=>{const d={};for(const[k,fi]of Object.entries(inputs))d[k]=fi.get();
@@ -662,16 +828,31 @@ SCREENS.asistencia=async()=>{
   const acts=r.rows.filter(x=>x.d.estado!=='Cancelada'&&x.d.fecha<=today()).sort((a,b)=>b.d.fecha.localeCompare(a.d.fecha));
   const sel=h('select',{id:'act','aria-label':'Actividad'},h('option',{value:''},'Elige una actividad…'),acts.map(a=>h('option',{value:a.id},rangoFechas(a.d)+' · '+(a.d.titulo||''))));
   const box=h('div');
-  sel.addEventListener('change',async()=>{
+  async function renderLista(fecha){
     if(!sel.value){box.replaceChildren();return;}
-    try{const g=await api('asistencia_get',{params:{actividad_id:sel.value}});
-      const cb=g.socios.map(s=>h('input',{type:'checkbox',value:String(s.id),checked:!!g.marks[String(s.id)]}));
-      box.replaceChildren(g.socios.length?h('div',{},h('div',{class:'chks'},g.socios.map((s,i)=>h('label',{class:'chk'},cb[i],s.nombre))),
-        h('p',{},h('button',{class:'btn',type:'button',onclick:()=>cb.forEach(c=>c.checked=true)},'Marcar todos'),' ',h('button',{class:'btn pri',type:'button',onclick:async()=>{const marks={};cb.forEach(c=>{marks[c.value]=c.checked;});
-          try{await api('asistencia_save',{body:{actividad_id:Number(sel.value),marks}});toast('Asistencia guardada','ok');}catch(e){toast(e.message,'err');}}},'Guardar asistencia'))):
+    box.replaceChildren(h('p',{class:'muted'},'Cargando…'));
+    try{const g=await api('asistencia_get',{params:{actividad_id:sel.value,fecha:fecha||undefined}});
+      const SEM=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+      const fsel=h('select');
+      fsel.replaceChildren(...g.fechas.map(f=>{const dt=new Date(f+'T12:00:00');return h('option',{value:f},fmtD(f)+' · '+SEM[dt.getDay()]);}));
+      fsel.value=g.fecha;
+      fsel.addEventListener('change',()=>renderLista(fsel.value));
+      const counts=h('p',{class:'hint'});
+      const sels=[];
+      function mkSel(st){const sl=h('select',{},['Presente','Ausente','Justificada'].map(o=>h('option',{value:o},o)));sl.value=st||'Ausente';sl.addEventListener('change',updCounts);sels.push(sl);return sl;}
+      function updCounts(){let pr=0,au=0,ju=0;for(const sl of sels){if(sl.value==='Presente')pr++;else if(sl.value==='Justificada')ju++;else au++;}counts.textContent='Sesión del '+fmtD(g.fecha)+' · '+pr+' presentes · '+au+' ausentes · '+ju+' justificados.';}
+      const socSel=g.socios.map(x=>mkSel(g.marks[String(x.id)]));
+      updCounts();
+      box.replaceChildren(g.socios.length?h('div',{},h('div',{class:'field'},h('label',{},'Fecha de la sesión'),fsel,counts),
+        h('div',{class:'field'},g.socios.map((x,i)=>h('div',{class:'field'},h('label',{},x.nombre),socSel[i]))),
+        h('p',{},h('button',{class:'btn',type:'button',onclick:()=>{for(const sl of sels)sl.value='Presente';updCounts();}},'Marcar todos presentes'),' ',
+          h('button',{class:'btn pri',type:'button',onclick:async()=>{const marks={};g.socios.forEach((x,i)=>{marks[x.id]=socSel[i].value;});
+          try{await api('asistencia_save',{body:{actividad_id:Number(sel.value),fecha:g.fecha,marks}});toast('Asistencia guardada','ok');}catch(e){toast(e.message,'err');}}},'Guardar asistencia'))):
         h('p',{class:'muted'},'Esta actividad no tiene grupos con personas en alta. Asigna grupos a la actividad y personas a los grupos.'));
-    }catch(e){box.replaceChildren(h('div',{class:'bad-box'},e.message));}});
-  return h('div',{},h('h1',{},'Pasar lista'),h('p',{class:'hint'},'Solo se puede pasar lista de actividades ya celebradas, y únicamente a las personas de los grupos de la actividad.'),h('div',{class:'panel'},h('div',{class:'field'},h('label',{for:'act'},'Actividad'),sel),box));
+    }catch(e){box.replaceChildren(h('div',{class:'bad-box'},e.message));}
+  }
+  sel.addEventListener('change',()=>renderLista());
+  return h('div',{},h('h1',{},'Pasar lista'),h('p',{class:'hint'},'Elige la actividad y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Solo se puede pasar lista de sesiones ya celebradas.'),h('div',{class:'panel'},h('div',{class:'field'},h('label',{for:'act'},'Actividad'),sel),box));
 };
 /* Code39 local en canvas: sin servicios externos.
    Cada caracter son 9 elementos (barra,espacio,...) con exactamente 3 anchos. */
@@ -712,7 +893,7 @@ SCREENS.informe=async()=>{
       T('Economía (confirmada)',[['Ingresos',money(i.economia.ingresos)],['Gastos',money(i.economia.gastos)],['Balance',money(i.economia.balance)]]),
       T('Cuotas',[['Cobradas',money(i.cuotas.cobradas)],['Pendientes',money(i.cuotas.pendientes)]]),
       T('Donativos recibidos',[['Importe',money(i.donativos.recibidos)],['Nº de donativos',i.donativos.n]])),
-      T('Subvenciones',[['Solicitadas',money(i.subvenciones.solicitadas)],['Concedidas',money(i.subvenciones.concedidas)],['Nº de subvenciones',i.subvenciones.n]]),
+      T('Subvenciones',[['Solicitadas',money(i.subvenciones.solicitadas)],['Concedidas',money(i.subvenciones.concedidas)],['Justificado',money(i.subvenciones.justificado||0)],['Pendiente de justificar',money(i.subvenciones.pendiente_justificar||0)],['Nº de subvenciones',i.subvenciones.n]]),
       pp.length?T('Horas validadas por persona',pp.map(([a,b])=>[a,b])):null);
   }catch(e){out.replaceChildren(h('div',{class:'bad-box'},e.message));}}
   await go();
@@ -821,7 +1002,7 @@ function showInvite(tok,u){
 }
 async function editUser(u,after){
   await loadMap('socios');
-  const ROLE_HELP={Admin:'Todo, incluidas usuarios, copias y auditoría',Editor:'Gestiona datos de la entidad, sin administración',Voluntario:'Registra horas y tareas, pasa lista, ve sus acompañamientos',Socio:'Ve sus datos, reserva actividades',Lector:'Solo consulta información general'};
+  const ROLE_HELP={Admin:'Todo, incluidas usuarios, copias y auditoría',Editor:'Gestiona datos de la entidad, sin administración',Voluntario:'Registra horas y tareas, pasa lista, ve sus acompañamientos',Socio:'Ve sus datos, reserva actividades',Lector:'Solo consulta información general',Junta:'Miembro de la junta: recibe tareas asignadas y las marca como hechas'};
   const nombre=h('input',{id:'un',value:u?u.nombre:'',maxlength:'100'}),email=h('input',{id:'ue',type:'email',value:u?u.email:'',readOnly:!!u});
   const fnW=h('div',{class:'field'},h('label',{for:'un',class:'req'},'Nombre',h('span',{class:'req-star'},' *')),nombre);
   const feW=h('div',{class:'field'},h('label',{for:'ue',class:'req'},'Email',h('span',{class:'req-star'},' *')),email);
@@ -831,19 +1012,37 @@ async function editUser(u,after){
   const rb=Object.keys(ROLE_HELP).map(r=>h('input',{type:'checkbox',value:r,checked:u?u.roles.includes(r):r==='Lector'}));
   const es=h('select',{id:'ues'},['Activo','Bloqueado','Pendiente'].map(x=>h('option',{value:x},x)));es.value=u?u.estado:'Pendiente';
   const m=S.maps.socios;const so=h('select',{id:'uso'},h('option',{value:''},'— sin vincular —'),m?[...m].map(([a,t])=>h('option',{value:String(a)},t)):null);so.value=u&&u.socio_id?String(u.socio_id):'';
+  const pw1=h('input',{id:'up1',type:'password',autocomplete:'new-password',placeholder:'Mínimo 12 caracteres'});
+  const pw2=h('input',{id:'up2',type:'password',autocomplete:'new-password',placeholder:'Repite la nueva contraseña'});
+  const pwSend=h('input',{id:'ups',type:'checkbox',checked:true});
+  const pw1W=h('div',{class:'field wide'},h('label',{for:'up1'},'Nueva contraseña'),pw1,h('p',{class:'hint'},'Déjala en blanco para no cambiarla.'));
+  const pw2W=h('div',{class:'field'},h('label',{for:'up2'},'Repetir nueva contraseña'),pw2);
+  const pwSendW=h('div',{class:'field'},h('label',{class:'chk'},pwSend,' Enviar la nueva contraseña por correo a '+(u?u.email:'')));
+  pw1.addEventListener('input',()=>clearUser(pw1W));pw2.addEventListener('input',()=>clearUser(pw2W));
   await modal(u?'Editar usuario':'Nuevo usuario',h('div',{class:'form'},
     fnW,feW,
     h('div',{class:'field wide'},h('span',{class:'lbl'},'Roles'),h('div',{},Object.keys(ROLE_HELP).map((r,i)=>h('label',{class:'chk'},rb[i],h('b',{},r),' — '+ROLE_HELP[r])))),
-    h('div',{class:'field'},h('label',{for:'ues'},'Estado'),es),h('div',{class:'field'},h('label',{for:'uso'},'Ficha de socio vinculada'),so)),
+    h('div',{class:'field'},h('label',{for:'ues'},'Estado'),es),h('div',{class:'field'},h('label',{for:'uso'},'Ficha de socio vinculada'),so),u?pw1W:null,u?pw2W:null,u?pwSendW:null),
     [{label:'Cancelar',value:false},{label:'Guardar',cls:'pri',fn:async c=>{
       const badU=[];
       if(!nombre.value.trim()){markUser(fnW,'Este campo es obligatorio.');badU.push(fnW);}
       if(!email.value.trim()){markUser(feW,'Este campo es obligatorio.');badU.push(feW);}
       else if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())){markUser(feW,'Escribe un correo válido (ejemplo: nombre@dominio.com).');badU.push(feW);}
+      if(u&&(pw1.value||pw2.value)){if(pw1.value.length<12){markUser(pw1W,'Mínimo 12 caracteres.');badU.push(pw1W);}else if(pw1.value!==pw2.value){markUser(pw2W,'Las contraseñas no coinciden.');badU.push(pw2W);}}
       if(badU.length){toast('Falta completar los campos marcados en rojo','err');badU[0].scrollIntoView({behavior:'smooth',block:'center'});return;}
       const roles=rb.filter(b=>b.checked).map(b=>b.value);const body={id:u?u.id:0,nombre:nombre.value,email:email.value,roles,estado:es.value,socio_id:so.value?Number(so.value):null};
-      if(roles.includes('Admin')&&!(u&&u.roles.includes('Admin'))){const pw=await askPassword('Vas a conceder el rol de administrador.');if(!pw)return;body.password_confirm=pw;}
-      const r=await api('user_save',{body});delete pickCache.voluntarios;c(true);toast('Usuario guardado','ok');if(r.invite)await showInvite(r.invite,body.email);after();}}],{wide:true});
+      let pwConfirm=null;
+      if(roles.includes('Admin')&&!(u&&u.roles.includes('Admin'))){pwConfirm=await askPassword('Vas a conceder el rol de administrador.');if(!pwConfirm)return;body.password_confirm=pwConfirm;}
+      const r=await api('user_save',{body});
+      if(u&&pw1.value){
+        if(!pwConfirm)pwConfirm=await askPassword('Vas a cambiar la contraseña de '+u.email+'.');
+        if(pwConfirm){
+          try{const pr=await api('user_set_password',{body:{id:u.id,password:pw1.value,send_email:pwSend.checked,password_confirm:pwConfirm}});
+            toast(pr.email_enviado?'Contraseña cambiada y enviada por correo a '+u.email:'Contraseña cambiada, pero el correo no se pudo enviar: revisa el remitente en Ajustes','ok');}
+          catch(e){toast('Usuario guardado, pero la contraseña no se cambió: '+e.message,'err');}
+        }
+      }
+      delete pickCache.voluntarios;c(true);toast('Usuario guardado','ok');if(r.invite)await showInvite(r.invite,body.email);after();}}],{wide:true});
 }
 SCREENS.usuarios=async()=>{
   const box=h('div');
@@ -855,7 +1054,7 @@ SCREENS.usuarios=async()=>{
           h('button',{class:'btn sm',onclick:async()=>{const pw=await askPassword('Se generará un enlace nuevo para que esta persona fije su contraseña.');if(!pw)return;try{const x=await api('user_invite',{body:{id:u.id,password_confirm:pw}});await showInvite(x.invite,u.email);load();}catch(e){toast(e.message,'err');}}},'Enlace de acceso'),
           u.id!==S.user.id?h('button',{class:'btn sm',onclick:async()=>{if(!(await confirmBox('¿Cerrar todas las sesiones de '+u.email+'?')))return;try{await api('user_logout_all',{body:{id:u.id}});toast('Sesiones cerradas','ok');}catch(e){toast(e.message,'err');}}},'Cerrar sesiones'):null)))))));}
   await load();
-  return h('div',{},h('h1',{},'Usuarios'),h('p',{class:'hint'},'Nadie recibe contraseñas: cada persona crea la suya con un enlace de un solo uso. Admin y Editor deben activar la verificación en dos pasos.'),h('div',{class:'tools'},h('button',{class:'btn pri',onclick:()=>editUser(null,load)},'Nuevo usuario')),box);
+  return h('div',{},h('h1',{},'Usuarios'),h('p',{class:'hint'},'En la ficha de cada usuario puedes cambiar su contraseña y enviársela por correo. Al crear un usuario nuevo, recibe un enlace para crear su propia contraseña. Admin y Editor deben activar la verificación en dos pasos.'),h('div',{class:'tools'},h('button',{class:'btn pri',onclick:()=>editUser(null,load)},'Nuevo usuario')),box);
 };
 SCREENS.auditoria=async()=>{
   let off=0;const acc=h('input',{class:'sm',placeholder:'Filtrar por acción (p. ej. login_fail)','aria-label':'Filtrar por acción'}),box=h('div'),res=h('div');
@@ -888,7 +1087,7 @@ SCREENS.copias=async()=>{
         h('button',{class:'btn pri',onclick:async()=>{try{const r=await api('backup',{body:{passphrase:pp.value,password_confirm:pw.value}});download(r.name,'application/json',r.file);toast('Copia descargada','ok');pp.value='';pw.value='';}catch(e){toast(e.message,'err');}}},'Crear y descargar')),
       h('section',{class:'panel'},h('h2',{},'Restaurar una copia'),h('div',{class:'warn-box'},'Sustituye TODOS los datos actuales. Antes se guarda una copia previa en el servidor.'),
         h('div',{class:'field'},h('label',{for:'rf'},'Archivo .ggbak'),rf),h('div',{class:'field'},h('label',{for:'rp'},'Frase de la copia'),rp),h('div',{class:'field'},h('label',{for:'rw'},'Tu contraseña'),rw),h('div',{class:'field'},h('label',{for:'rc'},'Escribe RESTAURAR para confirmar'),rc),
-        h('button',{class:'btn dng',onclick:async()=>{const f=rf.files[0];if(!f){toast('Elige el archivo de la copia','err');return;}try{const r=await api('restore_backup',{body:{file:await f.text(),passphrase:rp.value,password_confirm:rw.value,confirm:rc.value}});toast(r.aviso,'ok');rp.value='';rw.value='';rc.value='';}catch(e){toast(e.message,'err');}}},'Restaurar'))));
+        h('button',{class:'btn dng',onclick:async()=>{const f=rf.files[0];if(!f){toast('Elige el archivo de la copia','err');return;}try{const fd=new FormData();fd.append('file',f);fd.append('passphrase',rp.value);fd.append('password_confirm',rw.value);fd.append('confirm',rc.value);const r=await api('restore_backup',{form:fd});toast(r.aviso,'ok');rp.value='';rw.value='';rc.value='';}catch(e){toast(e.message,'err');}}},'Restaurar'))));
 };
 SCREENS.ajustes=async()=>{
   const s=(await api('settings_get')).settings;

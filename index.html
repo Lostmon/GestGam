@@ -1043,7 +1043,9 @@ async function editUser(u,after){
       if(badU.length){toast('Falta completar los campos marcados en rojo','err');badU[0].scrollIntoView({behavior:'smooth',block:'center'});return;}
       const roles=rb.filter(b=>b.checked).map(b=>b.value);const body={id:u?u.id:0,nombre:nombre.value,email:email.value,roles,estado:es.value,socio_id:so.value?Number(so.value):null};
       let pwConfirm=null;
-      if(roles.includes('Admin')&&!(u&&u.roles.includes('Admin'))){pwConfirm=await askPassword('Vas a conceder el rol de administrador.');if(!pwConfirm)return;body.password_confirm=pwConfirm;}
+      const rolesAnt=[...(u?u.roles:[])].sort(),rolesNuevos=[...roles].sort();
+      const sensible=!u||JSON.stringify(rolesAnt)!==JSON.stringify(rolesNuevos)||es.value!==(u?u.estado:'')||(so.value?Number(so.value):null)!==(u?u.socio_id:null);
+      if(sensible){pwConfirm=await askPassword('Cambios sensibles en la cuenta: confirma tu contraseña.');if(!pwConfirm)return;body.password_confirm=pwConfirm;}
       const r=await api('user_save',{body});
       if(u&&(pw1.value||pwSend.checked)){
         if(!pwConfirm)pwConfirm=await askPassword(pwSend.checked?('Se enviará un enlace para que '+u.email+' fije su contraseña.'):'Vas a cambiar la contraseña de '+u.email+'.');

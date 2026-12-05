@@ -300,3 +300,83 @@ La línea CSP para actualizar el `.htaccess` sale con
 `test_fases.php` y `migrate_1x.php` no vuelvan a aparecer por la
 sincronización. Las menciones anteriores a `verificar.php` en este
 registro son históricas y se dejan tal cual.
+
+### Revisión externa 2 — correcciones de seguridad (diciembre de 2026)
+
+Segunda revisión estática sobre `api.php` e `index.html` de la rama main.
+Verificada punto por punto contra el código local; los 4 hallazgos eran
+reales y se corrigieron sin tocar funcionalidades:
+
+1. **Exportación RGPD.** `a_socio_export()` usaba `project()` para
+   acompañamientos y sesiones, y un Socio recibía `voluntario_email`,
+   `objetivo` y `resumen` aunque no tiene lectura sobre esas colecciones.
+   Ahora usa `gdpr_project()`: solo `fecha_inicio`/`estado` del
+   acompañamiento y `fecha`/`duracion_min`/`horas` de la sesión. Se aplica
+   también al Admin: la exportación es un documento para la persona
+   interesada; en la interfaz el Admin sigue viendo el registro completo.
+2. **Datos dentro del webroot.** `db()` ya impedía crear una BD nueva ahí,
+   pero dejaba usar una que ya existiera. Ahora falla siempre (503),
+   también en CLI (sin DOCUMENT_ROOT, compara contra `__DIR__`). Quien
+   actualice con datos dentro del webroot debe mover la carpeta fuera
+   y definir `GESTGAM_DATA_DIR` antes (aviso en INSTALACION §6).
+3. **Reautenticación en usuarios.** Antes solo se exigía al conceder
+   Admin. Ahora se exige ante cualquier cambio de roles (también quitar
+   Admin), de estado (bloquear/desbloquear) o de vinculación de cuenta,
+   y al crear una cuenta. El frontend pide la contraseña en esos mismos
+   casos; sin cambios no la pide.
+4. **Restauración.** Si `file_put_contents()` fallaba, se insertaba
+   igualmente la fila en `files` (registro huérfano). Ahora la escritura
+   se comprueba (tamaño escrito == tamaño del contenido) y un fallo
+   cancela la restauración; además se comprueba que el tamaño real
+   coincide con el declarado en la copia (si no, se omite ese archivo,
+   igual que con un sha distinto).
+
+Verificado como ya corregido: consumo atómico de TOTP, invitación y
+códigos de recuperación; frontend sin `innerHTML` ni token en
+`localStorage`; CSRF en POST. Sin cambios: el control de exposición de
+archivos del frontend queda como diagnóstico complementario (la
+garantía es `db()`), y la robustez de formularios (doble clic,
+desconexión, sesión caducada) queda como pruebas pendientes abajo.
+
+### Pruebas funcionales pendientes (sin PHP en este entorno: ejecutar en servidor o CI)
+
+- Exportación como Socio: sin `voluntario_email`, `objetivo`, `resumen`,
+  `proxima_cita` ni `proxima`; como Admin: igual en la exportación.
+- Datos dentro del webroot (BD existente) → 503; datos fuera → arranca.
+- Guardar usuario: quitar Admin / cambiar estado / cambiar socio →
+  pide contraseña; guardar sin cambios → no la pide; crear usuario →
+  la pide.
+- Restaurar copia con un archivo corrupto o con tamaño declarado
+  distinto → archivo omitido, sin fila huérfana; fallo de escritura →
+  restauración cancelada y sin registros huérfanos.
+- IDOR y permisos con los seis roles (Admin, Editor, Voluntario, Socio,
+  Lector, Junta) sobre cada colección, en lectura y escritura.
+- Formularios: doble clic en guardar, respuestas simultáneas, pérdida
+  de conexión, referencias eliminadas, sesión caducada con formulario
+  abierto.
+
+### Adopción por asociaciones (diciembre de 2026)
+
+Análisis de adoptabilidad, separado del código: GestGam encaja para
+asociaciones de 20–500 socios con grupos, actividades, voluntariado
+con horas y economía básica. No para menos de 20 (sobra) ni para más
+de 2.000, nóminas o sedes (falta).
+
+Lo que se hizo:
+
+- Nuevo `PARA_ASOCIACIONES.md`: para quién sí/no, costes reales
+  (hosting 50–100 €/año, dominio 10–15 €/año, copias, horas),
+  requisitos previos (padrino técnico, plan de copias, revisión
+  legal mínima, aceptar la gobernanza), primera semana en 5 pasos,
+  gobernanza en positivo (el DISCLAIMER.md legal no se toca) y
+  salida si el proyecto se para (GPLv2, exportación, propuesta de
+  fork comunitario, marcada como propuesta, no como hecho).
+- Nueva `plantilla_socios.xlsx`: columnas exactamente las que acepta
+  la importación (nombre, apellidos, dni, email, telefono, direccion,
+  cp, poblacion, fecha_alta, cuota, consentimiento), 3 filas de
+  ejemplo inventadas y hoja de instrucciones (CSV + Importar socios).
+- README enlaza a `PARA_ASOCIACIONES.md`.
+
+Pendiente, sin prometer: demo pública, vídeo de instalación,
+datos de ejemplo dentro de la app, asociaciones piloto (cultural,
+social, deportiva) y canal de soporte más allá de los Issues.

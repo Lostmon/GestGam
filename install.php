@@ -77,7 +77,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     if($env===false||$env===''){ if(!is_dir($cand)) @mkdir($cand,0700); }
     $dd=data_dir();
     /* Nunca crear una carpeta de datos nueva dentro del web root: impedir, no solo avisar.
-       Una BD que ya exista ahí (instalaciones antiguas) sigue funcionando. */
+       Tampoco se admite una BD que ya exista ahí: db() en api.php lo impide siempre. */
     if(!is_file($dd.'/gestgam.sqlite')){ $drI=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false; if($drI&&strpos(rtrim($dd,'/\\').DIRECTORY_SEPARATOR,$drI.DIRECTORY_SEPARATOR)===0) fail('La carpeta de datos quedaría dentro del web root («'.$dd.'»). Crea a mano la carpeta «'.dirname(__DIR__).'/gestgam_data» por FTP (o define GESTGAM_DATA_DIR) y reintenta.'); }
     if(!is_dir($dd)&&!@mkdir($dd,0700,true)) fail('No se pudo crear la carpeta de datos «'.$dd.'». Revisa los permisos.');
     foreach(['','/uploads','/backups'] as $s) if(!is_dir($dd.$s)&&!@mkdir($dd.$s,0700,true)) fail('No se pudo crear '.$dd.$s);

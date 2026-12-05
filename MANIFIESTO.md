@@ -18,7 +18,7 @@ desde la copia `*_N` más alta (que es la más reciente) y se vuelve a comprobar
 |---|---|
 | `api.php` | `subvenciones'=>['solicitadas'` · `function a_calendario` · `function is_clinical` · `function a_cuotas_generar` · `proyectos'=>['l'=>'Proyectos'` · `Sincronizar ficha de voluntario` · `pick'=>'voluntarios'` · `'voluntario_id'=>$ref('Voluntario/a'` · `function sync_sesion_horas` · `case 'documentos'` · `'voluntarios'=>$refs('Voluntarios/as'` · `'entidad'=>$en('Vinculado a'` · `totp_last_step<?` · `AND token_hash=?` · `is_uploaded_file` · `Limpieza de huérfanos` · `Política RGPD por colección` · `project('socios',$r,$u)` · `asis_fechas` · `asis_status` · `Fecha de la sesión` · `grupo_dias` · `count($out)<1200` · `refs_scrub` · `gg_rec_cache` |
 | `index.html` | `brand-logo` · `border-radius:12px` · `SCREENS.calendario=async()=>` · `function code39` · `data:image/png` · `Descargar` · `'Quitar'` · `function comboBox` · `actividadesBox` · `sociosBox` · `asistenciaGrupoBox` · `espaciosBox` · `emailForm` · `economiaBox` · `subvencionesBox` · `justificacionBox` · `documentosBox` · `voluntarioResumenBox` · `socioResumenBox` · `acompanamientoBox` · `buildIdPicker` · `mesSel` · `No hay sesiones de` |
-| `htaccess.txt` | `b4b3498a6f89` | 1020 bytes | |
+| `htaccess.txt` | `70d53629d25c` | 1020 bytes | |
 | `.htaccess` | `74054797e408` | 1020 bytes | Generado por install.php; copia corregida para el index.html actual |
 | `install.php` | `img class="logo"` · `GESTGAM_SETUP_TOKEN` · `installed.lock` |
 | `manual.html` | `<figure` · `23. Calendario` · `23. Calendari` · `subvenciones (solicitadas` · `INSTALACION.md` · `mismo estilo` · `img class="logo"` · `25. Vinculaciones` |
@@ -27,6 +27,8 @@ desde la copia `*_N` más alta (que es la más reciente) y se vuelve a comprobar
 | `LEEME_2.0.txt` | `INSTALACION.md` · `php -l api.php` |
 | `DISCLAIMER.md` | `tal cual` · `sin garantías` · `BojosXtu` |
 | `DISCLAIMER.md` | `17951e452c0b` | 2185 bytes |
+| `PARA_ASOCIACIONES.md` | `e9e01003d80b` | 4099 bytes |
+| `plantilla_socios.xlsx` | `fba41db3d228` | 6496 bytes |
 | `README.md` | `GestGam 2.0` · `hosting compartido` · `php install.php csp` |
 | `ANALISIS_Y_ADOPCION.md` | `Logo de BojosXtu` · `Rediseño visual` · `Aviso CSP` · `Revisión externa` · `Correcciones al checklist` |
 
@@ -42,16 +44,16 @@ desde la copia `*_N` más alta (que es la más reciente) y se vuelve a comprobar
 |---|---|---|
 | `DISCLAIMER.md` | `tal cual` · `sin garantías` · `BojosXtu` |
 | `README.md` | `GestGam 2.0` · `hosting compartido` · `php install.php csp` |
-| `ANALISIS_Y_ADOPCION.md` | `540bdb76d02d` | 23025 bytes |
-| `INSTALACION.md` | `8decf3de6875` | 14249 bytes |
-| `LEEME_2.0.txt` | `df6d18c01548` | 3772 bytes |
-| `api.php` | `a9161850cea5` | 139836 bytes |
-| `index.html` | `441341f2cfcd` | 176731 bytes |
-| `install.php` | `3d06e6c6543b` | 78460 bytes |
-| `manual.html` | `ca0d6d326bbc` | 1041772 bytes |
+| `ANALISIS_Y_ADOPCION.md` | `c1aaa1608fa2` | 29371 bytes |
+| `INSTALACION.md` | `1537525a957f` | 14381 bytes |
+| `LEEME_2.0.txt` | `2dae87c5af55` | 3621 bytes |
+| `api.php` | `c8993f4916d9` | 142968 bytes |
+| `index.html` | `665018c52402` | 238126 bytes |
+| `install.php` | `895f48b8691a` | 135246 bytes |
+| `manual.html` | `508bd28b67ea` | 1046194 bytes |
 | `manual_ca.html` | `5e8c6ef656dc` | 340 bytes |
 | `logo.png` | `db0b414581c3` | 49258 bytes |
 | `DISCLAIMER.md` | `tal cual` · `sin garantías` · `BojosXtu` |
-| `README.md` | `6fd18c7595b8` | 5359 bytes |
+| `README.md` | `003d72b490e2` | 6195 bytes |
 
 > Tras cada cambio, hay que actualizar los hashes de esta tabla. Los marcadores son la comprobación fiable; los hashes son referencia.

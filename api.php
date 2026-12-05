@@ -29,15 +29,15 @@ function data_dir():string{
 }
 function db():PDO{
   static $p=null; if($p) return $p;
+  /* La carpeta de datos nunca puede estar dentro del web root, ni siquiera
+     para instalaciones antiguas: una BD ahí es descargable si el servidor
+     no aplica el .htaccess. Falla siempre, no solo al crear una BD nueva. */
+  $dr=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false;
+  $rp=realpath(data_dir())?:data_dir();
+  $wr=$dr?:realpath(__DIR__); /* En CLI no hay DOCUMENT_ROOT: la app vive en __DIR__. */
+  if($wr&&strpos($rp.DIRECTORY_SEPARATOR,$wr.DIRECTORY_SEPARATOR)===0) fail('La carpeta de datos está dentro del web root. Mueve la carpeta fuera del web root o define GESTGAM_DATA_DIR.',503);
   $f=data_dir().'/gestgam.sqlite';
-  if(!is_file($f)&&!defined('GG_INSTALLING')){
-    /* Nunca crear una base nueva dentro del web root: impedir, no solo avisar.
-       Una BD que ya exista ahí (instalaciones antiguas) sigue funcionando. */
-    $dr=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false;
-    $rp=realpath(data_dir())?:data_dir();
-    if($dr&&strpos($rp.DIRECTORY_SEPARATOR,$dr.DIRECTORY_SEPARATOR)===0) fail('La carpeta de datos está dentro del web root y aún no existe la base de datos. Mueve la carpeta fuera del web root o define GESTGAM_DATA_DIR.',503);
-    fail('Aplicación no instalada. Ejecuta install.php.',503);
-  }
+  if(!is_file($f)&&!defined('GG_INSTALLING')) fail('Aplicación no instalada. Ejecuta install.php.',503);
   $p=new PDO('sqlite:'.$f,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
   $p->exec('PRAGMA foreign_keys=ON'); $p->exec('PRAGMA busy_timeout=8000');
   try{ $p->query('PRAGMA journal_mode=WAL')->fetchAll(); }catch(Throwable $e){}
@@ -1217,14 +1217,24 @@ function a_importar_socios(array $in,array $u){
   }
   return ['validas'=>count($ok),'importados'=>$n,'errores'=>$errs];
 }
+/* Proyección RGPD para la exportación: solo salen los datos propios del socio.
+   Nunca el email del voluntario (dato de un tercero) ni el objetivo, la
+   frecuencia o los resúmenes (información interna / de seguimiento).
+   Se aplica también al Admin: la exportación es un documento para la
+   persona interesada; en la interfaz el Admin sigue viendo el registro
+   completo. */
+function gdpr_project(string $col,array $r):array{
+  $allow=['acompanamientos'=>['fecha_inicio','estado'],'acompanamiento_sesiones'=>['fecha','duracion_min','horas']];
+  return array_intersect_key($r['data'],array_flip($allow[$col]??[]));
+}
 function a_socio_export(array $in,array $u){
   $id=(int)($in['id']??0); $r=rec_get('socios',$id); if(!$r) fail('Socio no encontrado',404);
   if(!is_priv($u)&&!is_own('socios',$r,$u)) fail('No tienes permiso',403);
   $em=strtolower((string)($r['data']['email']??'')); $o=['generado'=>date('c'),'socio'=>project('socios',$r,$u),'pagos'=>[],'asistencias'=>[],'reservas'=>[],'lista_espera'=>[],'donativos'=>[],'acompanamientos'=>[],'sesiones'=>[]];
   foreach(rec_all('pagos') as $x) if((int)($x['data']['socio_id']??0)===$id) $o['pagos'][]=project('pagos',$x,$u);
   foreach(rec_all('asistencias') as $x) if((int)($x['data']['socio_id']??0)===$id) $o['asistencias'][]=project('asistencias',$x,$u);
-  foreach(rec_all('acompanamientos') as $x) if((int)($x['data']['socio_id']??0)===$id){ $o['acompanamientos'][]=project('acompanamientos',$x,$u);
-    foreach(rec_all('acompanamiento_sesiones') as $s) if((int)($s['data']['acompanamiento_id']??0)===$x['id']) $o['sesiones'][]=project('acompanamiento_sesiones',$s,$u); }
+  foreach(rec_all('acompanamientos') as $x) if((int)($x['data']['socio_id']??0)===$id){ $o['acompanamientos'][]=gdpr_project('acompanamientos',$x);
+    foreach(rec_all('acompanamiento_sesiones') as $s) if((int)($s['data']['acompanamiento_id']??0)===$x['id']) $o['sesiones'][]=gdpr_project('acompanamiento_sesiones',$s); }
   if($em!==''){
     foreach(rec_all('reservas') as $x) if(strtolower((string)($x['data']['email']??''))===$em) $o['reservas'][]=project('reservas',$x,$u);
     foreach(rec_all('lista_espera') as $x) if(strtolower((string)($x['data']['email']??''))===$em) $o['lista_espera'][]=project('lista_espera',$x,$u);
@@ -1436,7 +1446,11 @@ function a_user_save(array $in,array $u){
   tx(function() use($in,$u,&$id,$nombre,$roles,$estado,$socio,&$tok){
     if($id){
       $old=q1('SELECT * FROM users WHERE id=?',[$id]); if(!$old) fail('Usuario no encontrado',404); $oldr=jd($old['roles'])?:[];
-      if(in_array('Admin',$roles,true)&&!in_array('Admin',$oldr,true)) reauth($u,$in);
+      /* Cambio sensible: cualquier cambio de roles (también quitar Admin),
+         de estado (bloquear/desbloquear) o de vinculación de cuenta exige
+         reautenticación, no solo conceder Admin. */
+      $ra=$roles; $rb=$oldr; sort($ra); sort($rb);
+      if($ra!==$rb||$estado!==($old['estado']??'')||($socio??0)!==(int)($old['socio_id']??0)) reauth($u,$in);
       if($id===(int)$u['id']&&($estado!=='Activo'||!in_array('Admin',$roles,true))) fail('No puedes quitarte tu propio acceso de administrador',422);
       q('UPDATE users SET nombre=?,roles=?,estado=?,socio_id=? WHERE id=?',[$nombre,je($roles),$estado,$socio,$id]);
       if($estado!=='Activo') q('DELETE FROM sessions WHERE user_id=?',[$id]);
@@ -1445,7 +1459,8 @@ function a_user_save(array $in,array $u){
     } else {
       $email=vfield(['t'=>'e','l'=>'Email','req'=>1],$in['email']??null);
       if(q1('SELECT id FROM users WHERE email=?',[$email])) fail('Ya existe un usuario con ese email',409);
-      if(in_array('Admin',$roles,true)) reauth($u,$in);
+      /* Crear una cuenta define sus roles y su vinculación: cambio sensible. */
+      reauth($u,$in);
       q('INSERT INTO users(email,nombre,roles,estado,socio_id,created_at) VALUES(?,?,?,?,?,?)',[$email,$nombre,je($roles),'Pendiente',$socio,time()]);
       $id=(int)db()->lastInsertId(); $tok=new_token($id); audit('user_create','users',$id,['roles'=>$roles],$u);
     }
@@ -1602,7 +1617,7 @@ function a_restore_backup(array $in,array $u){
     foreach($T['seq'] as $s) if(preg_match('/^[a-z_0-9]{1,40}$/',(string)$s['col'])) q('INSERT INTO seq(col,n) VALUES(?,?)',[$s['col'],(int)$s['n']]);
     q('DELETE FROM files'); $dir=data_dir().'/uploads'; if(!is_dir($dir)) @mkdir($dir,0700,true);
     foreach(($p['files']??[]) as $f){ $name=bin2hex(random_bytes(16)).'.bin';
-      if(!empty($f['b64'])){ $bin=base64_decode($f['b64'],true); if($bin===false||hash('sha256',$bin)!==$f['sha']) continue; file_put_contents($dir.'/'.$name,$bin); $written[]=$dir.'/'.$name; @chmod($dir.'/'.$name,0600); } else continue;
+      if(!empty($f['b64'])){ $bin=base64_decode($f['b64'],true); if($bin===false||hash('sha256',$bin)!==$f['sha']) continue; if(isset($f['size'])&&strlen($bin)!==(int)$f['size']) continue; $w=file_put_contents($dir.'/'.$name,$bin); if($w===false||$w!==strlen($bin)) fail('No se pudo restaurar un archivo de la copia; restauración cancelada',500); $written[]=$dir.'/'.$name; @chmod($dir.'/'.$name,0600); } else continue;
       q('INSERT INTO files(id,name,mime,size,sha,path,col,owner_id,ts) VALUES(?,?,?,?,?,?,?,?,?)',[(int)$f['id'],$f['name'],$f['mime'],(int)$f['size'],$f['sha'],$name,$f['col'],$f['owner_id'],(int)$f['ts']]); }
     foreach($T['users'] as $bu){
       $em=strtolower((string)($bu['email']??'')); if(!filter_var($em,FILTER_VALIDATE_EMAIL)) continue; $ro=jd($bu['roles'])?:['Lector']; $ro=array_values(array_intersect($ro,ROLES)); if(!$ro) $ro=['Lector'];

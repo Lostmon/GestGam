@@ -22,26 +22,54 @@ function jd($s){ return is_string($s)?json_decode($s,true):null; }
 
 /* ---------- Rutas, base de datos y transacciones ---------- */
 function data_dir():string{
+  /* La carpeta configurada en Ajustes (resuelta por db()): tiene prioridad. */
+  if(!empty($GLOBALS['GG_DATA_DIR_OVERRIDE'])) return $GLOBALS['GG_DATA_DIR_OVERRIDE'];
   static $d=null; if($d!==null) return $d;
   $e=getenv('GESTGAM_DATA_DIR'); if(is_string($e)&&$e!=='') return $d=rtrim($e,'/\\');
   $out=dirname(__DIR__).'/gestgam_data'; if(@is_dir($out)) return $d=$out;
   return $d=__DIR__.'/data';
 }
+/* Si la carpeta de datos queda dentro del web root: protege la carpeta
+   (la misma protección que escribe install.php) y deja arrancar. */
+function protect_data_dir():void{
+  $dd=data_dir(); if(!is_dir($dd)) return;
+  $deny="<IfModule mod_authz_core.c>\n  Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n  Order deny,allow\n  Deny from all\n</IfModule>\n";
+  if(!is_file($dd.'/.htaccess')) @file_put_contents($dd.'/.htaccess',$deny);
+  if(!is_file($dd.'/index.html')) @file_put_contents($dd.'/index.html','');
+}
 function db():PDO{
   static $p=null; if($p) return $p;
-  /* La carpeta de datos nunca puede estar dentro del web root, ni siquiera
-     para instalaciones antiguas: una BD ahí es descargable si el servidor
-     no aplica el .htaccess. Falla siempre, no solo al crear una BD nueva. */
+  /* Datos dentro del web root: avisar, proteger y seguir (no impedir).
+     El aviso aparece en «Copias y estado» (salud del sistema); la
+     protección es un .htaccess en la propia carpeta de datos. */
   $dr=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false;
   $rp=realpath(data_dir())?:data_dir();
   $wr=$dr?:realpath(__DIR__); /* En CLI no hay DOCUMENT_ROOT: la app vive en __DIR__. */
-  if($wr&&strpos($rp.DIRECTORY_SEPARATOR,$wr.DIRECTORY_SEPARATOR)===0) fail('La carpeta de datos está dentro del web root. Mueve la carpeta fuera del web root o define GESTGAM_DATA_DIR.',503);
+  if($wr&&strpos($rp.DIRECTORY_SEPARATOR,$wr.DIRECTORY_SEPARATOR)===0){ $GLOBALS['GG_DATA_IN_WEBROOT']=true; protect_data_dir(); }
   $f=data_dir().'/gestgam.sqlite';
   if(!is_file($f)&&!defined('GG_INSTALLING')) fail('Aplicación no instalada. Ejecuta install.php.',503);
   $p=new PDO('sqlite:'.$f,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
   $p->exec('PRAGMA foreign_keys=ON'); $p->exec('PRAGMA busy_timeout=8000');
   try{ $p->query('PRAGMA journal_mode=WAL')->fetchAll(); }catch(Throwable $e){}
   $p->exec('PRAGMA synchronous=FULL');
+  /* Ajuste data_dir: si en Ajustes hay una carpeta de datos configurada y
+     existe con gestgam.sqlite, se usa esa. Si no existe o no tiene la base
+     de datos, se sigue con la de por defecto (arranque). Lectura directa
+     sobre la conexión de arranque: setting() llamaría a db() (recursión). */
+  try{ $st=$p->prepare('SELECT v FROM settings WHERE k=?'); $st->execute(['data_dir']); $cfg=$st->fetchColumn(); }catch(Throwable $e){ $cfg=false; }
+  if(is_string($cfg)&&$cfg!==''){
+    $cfg=data_dir_norm($cfg); $boot=data_dir();
+    if($cfg!==''&&$cfg!==$boot&&is_file($cfg.'/gestgam.sqlite')){
+      $p2=new PDO('sqlite:'.$cfg.'/gestgam.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
+      $p2->exec('PRAGMA foreign_keys=ON'); $p2->exec('PRAGMA busy_timeout=8000');
+      try{ $p2->query('PRAGMA journal_mode=WAL')->fetchAll(); }catch(Throwable $e){}
+      $p2->exec('PRAGMA synchronous=FULL');
+      $GLOBALS['GG_DATA_DIR_OVERRIDE']=$cfg;
+      $rp2=realpath($cfg)?:$cfg;
+      if($wr&&strpos($rp2.DIRECTORY_SEPARATOR,$wr.DIRECTORY_SEPARATOR)===0){ $GLOBALS['GG_DATA_IN_WEBROOT']=true; protect_data_dir(); }
+      $p=$p2;
+    }
+  }
   return $p;
 }
 function q(string $sql,array $p=[]):PDOStatement{ $s=db()->prepare($sql); $s->execute($p); if(preg_match('/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i',$sql)) $GLOBALS['gg_rec_cache']=[]; return $s; }
@@ -330,8 +358,8 @@ function schema():array{
      'ro'=>['de_email'],'own'=>['para_email','de_email'],'r'=>P('own','own','own','own',''),'c'=>$W,'cf'=>['para_email','asunto','cuerpo'],
      'sys'=>['de_email'=>'@email'],'u'=>$W,'uf'=>['leido'],'d'=>$W],
   'documentos'=>['l'=>'Documentos','title'=>['titulo'],'f'=>[
-     'titulo'=>$s('Título',150,1),'categoria'=>$en('Categoría',['Estatutos','Actas','Memorias','Protocolos','Otros'],'Otros',1),'fecha'=>$d('Fecha'),
-     'entidad'=>$en('Vinculado a',['General','Grupo','Proyecto','Subvención','Actividad','Socio','Voluntario'],'General'),'entidad_id'=>$i('ID del registro vinculado',0,100000000),
+     'titulo'=>$s('Título',150,1),'categoria'=>$en('Categoría',['Estatutos','Actas','Memorias','Protocolos','Cartel','Para firmar','Para entregar','Otros'],'Otros',1),'fecha'=>$d('Fecha'),
+     'entidad'=>$en('Vinculado a',['General','Grupo','Proyecto','Subvención','Actividad','Socio','Voluntario','Usuario'],'General'),'entidad_id'=>$i('ID del registro vinculado',0,100000000),
      'publico'=>$b('Visible para socios y voluntarios'),'archivo'=>$f('Archivo (PDF/imagen)')],
      'r'=>P('all','all','auth','auth','auth'),'rf'=>fn($d,$u)=>!empty($d['publico']),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'economia'=>['l'=>'Economía','title'=>['concepto'],'f'=>[
@@ -650,6 +678,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
     $mapD=['Grupo'=>'grupos','Proyecto'=>'proyectos','Subvención'=>'subvenciones','Actividad'=>'actividades','Socio'=>'socios','Voluntario'=>'voluntarios'];
     $ent=(string)($d['entidad']??'General');
     if($ent==='General'){ unset($d['entidad_id']); }
+    elseif($ent==='Usuario'){ if(empty($d['entidad_id'])||!q1('SELECT id FROM users WHERE id=?',[(int)$d['entidad_id']])) fail('El usuario vinculado no existe',404); }
     elseif(!isset($mapD[$ent])||empty($d['entidad_id'])||!rec_get($mapD[$ent],(int)$d['entidad_id'])) fail('El registro vinculado no existe',404);
     break;
   case 'eventos':
@@ -1478,6 +1507,21 @@ function a_user_invite(array $in,array $u){
    Solo Admin, con reautenticación. Cierra las sesiones del usuario y registra la acción. */
 /* Dirección de la aplicación para los enlaces por correo (ajuste app_url).
    Solo https://, sin parámetros ni fragmentos; nunca se usa el encabezado Host. */
+/* Carpeta de datos (ajuste data_dir): ruta absoluta, sin barra final.
+   data_dir_norm no falla (para db(): un valor malo se ignora y se sigue
+   con la carpeta de por defecto); data_dir_valid sí falla (para Ajustes). */
+function data_dir_norm(string $v):string{
+  $v=trim($v); if($v==='') return '';
+  if(str_contains($v,"\0")) return '';
+  if(!preg_match('#^(/|[a-zA-Z]:[\\\\/]|\\\\)#',$v)) return '';
+  return rtrim($v,'/\\');
+}
+function data_dir_valid(string $v):string{
+  if(trim($v)==='') return '';
+  $n=data_dir_norm($v);
+  if($n==='') fail('La carpeta de datos debe ser una ruta absoluta (p. ej. /home/bojosxj/data/gestgam_data)',422);
+  return $n;
+}
 function app_url_valid(string $v):string{
   $v=trim($v);
   if($v==='') return '';
@@ -1527,8 +1571,9 @@ function a_user_set_password(array $in,array $u){
 }
 function a_user_logout_all(array $in,array $u){ need($u,['Admin']); $id=(int)($in['id']??0); q('DELETE FROM sessions WHERE user_id=?',[$id]); audit('user_logout_all','users',$id,null,$u); return []; }
 function settings_all():array{
-  $d=['org_nombre'=>'Asociación','mail_from'=>'','max_horas_dia'=>'12','retencion_anios'=>'5','require_2fa_privileged'=>'1','app_url'=>''];
-  foreach($d as $k=>$v) $d[$k]=(string)setting($k,$v); return $d;
+  $d=['org_nombre'=>'Asociación','mail_from'=>'','max_horas_dia'=>'12','retencion_anios'=>'5','require_2fa_privileged'=>'1','app_url'=>'','data_dir'=>''];
+  foreach($d as $k=>$v) $d[$k]=(string)setting($k,$v); $d['data_dir_actual']=data_dir(); return $d;
+
 }
 function a_settings_get(array $in,array $u){ need($u,['Admin']); return ['settings'=>settings_all()]; }
 function a_settings_save(array $in,array $u){
@@ -1536,13 +1581,16 @@ function a_settings_save(array $in,array $u){
   $new['org_nombre']=(string)vfield(['t'=>'s','l'=>'Nombre de la entidad','max'=>80,'req'=>1],$s['org_nombre']??null);
   $new['mail_from']=(string)(vfield(['t'=>'e','l'=>'Remitente de emails'],$s['mail_from']??null)??'');
   $new['app_url']=app_url_valid((string)($s['app_url']??''));
+  $new['data_dir']=data_dir_valid((string)($s['data_dir']??''));
   $new['max_horas_dia']=(string)vfield(['t'=>'n','l'=>'Máximo de horas por día','min'=>1,'max'=>24,'req'=>1],$s['max_horas_dia']??null);
   $new['retencion_anios']=(string)vfield(['t'=>'i','l'=>'Años de conservación','min'=>1,'max'=>30,'req'=>1],$s['retencion_anios']??null);
   $new['require_2fa_privileged']=(!empty($s['require_2fa_privileged'])&&$s['require_2fa_privileged']!=='0')?'1':'0';
   $new['idioma']=in_array($s['idioma']??'es',['es','ca'],true)?$s['idioma']:'es'; /* Idioma ES/CA: lo lee me_payload y el esquema */
   if($new['require_2fa_privileged']==='0'&&setting('require_2fa_privileged','1')==='1') reauth($u,$in);
   tx(function() use($new,$u){ foreach($new as $k=>$v) set_setting($k,$v); audit('settings',null,null,['claves'=>array_keys($new)],$u); });
-  return ['settings'=>settings_all()];
+  $aviso='';
+  if($new['data_dir']!==''&&!is_file($new['data_dir'].'/gestgam.sqlite')) $aviso='La carpeta de datos configurada no existe o no contiene gestgam.sqlite: se seguirá usando la actual hasta que exista.';
+  return ['settings'=>settings_all(),'aviso_data_dir'=>$aviso];
 }
 
 /* ---------- Auditoría ---------- */
@@ -1646,7 +1694,7 @@ function a_health(array $in,array $u){
   $add('Conexión HTTPS',is_https(),is_https()?'':'Accedes por HTTP');
   $dd=realpath(data_dir()); $dr=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false;
   $inside=$dd&&$dr&&strpos($dd.DIRECTORY_SEPARATOR,$dr.DIRECTORY_SEPARATOR)===0;
-  $add('Datos fuera del web root',!$inside,$inside?'Están dentro: comprueba con «Comprobar exposición» que el servidor los bloquea':'Correcto');
+  $add('Datos fuera del web root',!$inside,$inside?'Están dentro del web root. GestGam creó un .htaccess de protección en la carpeta; lo recomendado es moverla fuera (define GESTGAM_DATA_DIR)':'Correcto');
   $add('Integridad de la base de datos',qv('PRAGMA integrity_check')==='ok');
   $add('Claves foráneas',count(qa('PRAGMA foreign_key_check'))===0);
   $av=audit_verify(); $add('Cadena de auditoría',$av['ok'],$av['ok']?($av['n'].' entradas verificadas'):('Rota en la entrada '.$av['primer_error']));

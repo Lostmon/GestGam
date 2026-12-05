@@ -212,10 +212,10 @@ instalación con datos: el instalador se negará (ver apartado 6).
 4. Comprueba que puedes entrar y que los datos siguen ahí.
 
 > **Si tu instalación tiene la carpeta de datos dentro del webroot** (p. ej.
-> `GestGam/data/`): **mueve la carpeta fuera** (p. ej. `../gestgam_data`) y
-> define `GESTGAM_DATA_DIR` **antes** de actualizar. Desde esta versión la
-> app no arranca si los datos están dentro del webroot, ni siquiera con
-> una base de datos que ya exista ahí.
+> `GestGam/data/`): lo recomendado sigue siendo **mover la carpeta fuera**
+> (p. ej. `../gestgam_data`) y definir `GESTGAM_DATA_DIR` o poner la ruta en **Ajustes → Carpeta de datos**. Si no la mueves,
+> la app **avisa en «Copias y estado», crea un `.htaccess` de protección
+> en la carpeta y arranca igualmente** (antes se negaba a arrancar).
 
 > Si alguna vez necesitas reinstalar desde cero, borra la carpeta de datos
 > `gestgam_data/` y vuelve al Paso 2. **Esto borra todos los datos.**

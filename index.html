@@ -393,8 +393,8 @@ async function loadMap(col){
 function refName(c,id){const m=S.maps[c];return(m&&m.get(id))||('#'+id);}
 function cellText(sp,v){
   if(v===undefined||v===null||v==='')return '—';
-  switch(sp.t){case 'b':return v?'Sí':'No';case 'ref':return refName(sp.c,v);case 'refs':return v.map(x=>refName(sp.c,x)).join(', ');
-    case 'ms':return v.join(', ');case 'n':return /€/.test(sp.l)?money(v):String(v);case 'f':return 'Archivo #'+v;case 'd':return fmtD(v);default:return String(v);}
+  switch(sp.t){case 'b':return v?'Sí':'No';case 'ref':return refName(sp.c,v);case 'refs':return Array.isArray(v)?v.map(x=>refName(sp.c,x)).join(', '):String(v??'');
+    case 'ms':return Array.isArray(v)?v.join(', '):String(v??'');case 'n':return /€/.test(sp.l)?money(v):String(v);case 'f':return 'Archivo #'+v;case 'd':return fmtD(v);default:return String(v);}
 }
 function cellNode(sp,v){if(sp.t==='f'&&v)return h('button',{class:'btn sm',type:'button',onclick:e=>{e.stopPropagation();dlFile(v);}},'Descargar');return(sp.t==='en'&&v)?h('span',{class:'badge b-'+slug(v)},v):cellText(sp,v);}
 async function dlFile(id){
@@ -459,14 +459,14 @@ function fieldInput(col,k,sp,val){
   case 'b':{const i=h('input',{type:'checkbox',id,checked:!!val});el=i;get=()=>i.checked;break;}
   case 'x':{const i=h('textarea',{id,rows:5,maxlength:sp.max},val==null?'':val);el=i;get=()=>i.value;break;}
   case 'en':{const i=h('select',{id},h('option',{value:''},'—'),sp.v.map(o=>h('option',{value:o},o)));i.value=val==null?'':val;el=i;get=()=>i.value;break;}
-  case 'ms':{const set=new Set(val||[]);const bx=sp.v.map(o=>h('input',{type:'checkbox',value:o,checked:set.has(o)}));el=h('div',{class:'chks',id},sp.v.map((o,n)=>h('label',{class:'chk'},bx[n],o)));get=()=>bx.filter(b=>b.checked).map(b=>b.value);break;}
+  case 'ms':{const set=new Set(Array.isArray(val)?val:[]);const bx=sp.v.map(o=>h('input',{type:'checkbox',value:o,checked:set.has(o)}));el=h('div',{class:'chks',id},sp.v.map((o,n)=>h('label',{class:'chk'},bx[n],o)));get=()=>bx.filter(b=>b.checked).map(b=>b.value);break;}
   case 'ref':{const m=S.maps[sp.c];
     if(m){const cb=comboBox([...m].map(([a,t])=>({id:Number(a),label:t})),{sel:val==null?[]:[Number(val)],id});el=cb.el;get=()=>cb.get();}
     else{const i=h('input',{id,type:'number',min:1,value:val==null?'':val});el=i;get=()=>i.value===''?null:Number(i.value);}
     break;}
   case 'refs':{const m=S.maps[sp.c];
-    if(m){const cb=comboBox([...m].map(([a,t])=>({id:Number(a),label:t})),{multi:true,sel:(val||[]).map(Number),id});el=cb.el;get=()=>cb.get();}
-    else{const i=h('input',{id,value:(val||[]).join(',')});el=i;get=()=>i.value.split(',').map(x=>parseInt(x,10)).filter(x=>x>0);}
+    if(m){const cb=comboBox([...m].map(([a,t])=>({id:Number(a),label:t})),{multi:true,sel:(Array.isArray(val)?val:[]).map(Number),id});el=cb.el;get=()=>cb.get();}
+    else{const i=h('input',{id,value:(Array.isArray(val)?val:[]).join(',')});el=i;get=()=>i.value.split(',').map(x=>parseInt(x,10)).filter(x=>x>0);}
     break;}
   case 'f':{let fid=val||null,cleared=false;const st=h('span',{class:'muted'},fid?'Archivo #'+fid:'Sin archivo');
     const ver=h('button',{type:'button',class:'btn sm',onclick:()=>dlFile(fid)},'Ver actual');
@@ -533,11 +533,20 @@ async function asistenciaForm(aid,gid){
     wrap.replaceChildren(h('p',{class:'muted'},'Cargando…'));
     try{
       const g=await api('asistencia_get',{params:{actividad_id:aid,grupo_id:gid,fecha:fecha||undefined}});
+      if(!g.fechas.length){wrap.replaceChildren(h('div',{class:'panel err'},'No hay sesiones de '+(g.grupo_nombre||'este grupo')+' entre '+fmtD(g.actividad.fecha)+' y '+fmtD(g.actividad.fecha_fin)+'. Los días marcados del grupo ('+((g.grupo_dias||[]).join(', ')||'ninguno')+') no caen en ese rango. Revisa las fechas de la actividad o los días del grupo.'));return;}
       const SEM=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+      /* Mes + día: un grupo de 2 años todos los martes y miércoles son 200+ fechas;
+         con el mes primero solo salen las 8-9 sesiones de ese mes. Por defecto, el mes de hoy. */
+      const meses=[...new Set(g.fechas.map(f=>f.slice(0,7)))];
+      const mesSel=h('select');
+      mesSel.replaceChildren(...meses.map(m=>{const dt=new Date(m+'-02T12:00:00');return h('option',{value:m},dt.toLocaleDateString('es-ES',{month:'long',year:'numeric'}));}));
+      const mesActual=g.fecha.slice(0,7);
+      mesSel.value=meses.includes(mesActual)?mesActual:meses[meses.length-1];
       const fsel=h('select');
-      fsel.replaceChildren(...g.fechas.map(f=>{const dt=new Date(f+'T12:00:00');return h('option',{value:f},fmtD(f)+' · '+SEM[dt.getDay()]);}));
+      fsel.replaceChildren(...g.fechas.filter(f=>f.slice(0,7)===mesSel.value).map(f=>{const dt=new Date(f+'T12:00:00');return h('option',{value:f},fmtD(f)+' · '+SEM[dt.getDay()]);}));
       fsel.value=g.fecha;
       fsel.addEventListener('change',()=>render(fsel.value));
+      mesSel.addEventListener('change',()=>{const prim=g.fechas.find(f=>f.slice(0,7)===mesSel.value);if(prim)render(prim);});
       const socs=(await api('list',{params:{col:'socios',limit:500}})).rows.filter(x=>(x.d.grupos||[]).includes(gid)&&x.d.estado!=='Baja');
       const vols=g.voluntarios||[];
       const counts=h('p',{class:'hint'});
@@ -546,7 +555,8 @@ async function asistenciaForm(aid,gid){
       function updCounts(){let pr=0,au=0,ju=0;for(const sl of sels){if(sl.value==='Presente')pr++;else if(sl.value==='Justificada')ju++;else au++;}counts.textContent='Sesión del '+fmtD(g.fecha)+' · '+pr+' presentes · '+au+' ausentes · '+ju+' justificados.';}
       const socSel=socs.map(x=>mkSel(g.marks[String(x.id)]));
       const volSel=vols.map(v=>mkSel((g.vmarks||{})[String(v.id)]));
-      const parts=[h('div',{class:'field'},h('label',{},'Fecha de la sesión'),fsel,counts)];
+      const parts=[h('div',{class:'field'},h('label',{},'Mes'),mesSel,h('label',{},'Fecha de la sesión'),fsel,counts)];
+      if(g.grupo_dias&&!g.grupo_dias.length)parts.push(h('p',{class:'hint'},'Este grupo no tiene días marcados, por eso salen todas las fechas del rango. Márcalos en la ficha del grupo y aquí solo saldrán esos días.'));
       if(socs.length)parts.push(h('h4',{},'Socios/as del grupo'),h('div',{class:'field'},socs.map((x,i)=>h('div',{class:'field'},h('label',{},(x.d.nombre||'')+' '+(x.d.apellidos||'')),socSel[i]))));
       if(vols.length)parts.push(h('h4',{},'Voluntarios/as de la actividad'),h('div',{class:'field'},vols.map((v,i)=>h('div',{class:'field'},h('label',{},v.nombre||''),volSel[i]))));
       if(!socs.length&&!vols.length){wrap.replaceChildren(h('p',{class:'muted'},'Este grupo no tiene socios (salvo bajas) ni la actividad tiene voluntarios asignados.'));return;}
@@ -564,14 +574,14 @@ async function asistenciaGrupoBox(gid){
   try{acts=(await api('list',{params:{col:'actividades',limit:500}})).rows.filter(x=>(x.d.grupos||[]).includes(gid));}catch(e){}
   sel.replaceChildren(h('option',{value:''},'Elige una actividad…'),...acts.map(a=>h('option',{value:a.id},rangoFechas(a.d)+' · '+(a.d.titulo||''))));
   sel.addEventListener('change',async()=>{if(!sel.value){box.replaceChildren();return;}box.replaceChildren(await asistenciaForm(Number(sel.value),gid));});
-  return h('div',{},h('h3',{},'Asistencia por actividad'),h('p',{class:'hint'},'Elige la actividad y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Cada sesión guarda su propia lista.'),sel,box);
+  return h('div',{},h('h3',{},'Asistencia por actividad'),h('p',{class:'hint'},'Elige la actividad, el mes y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Cada sesión guarda su propia lista.'),sel,box);
 }
 async function asistenciaActividadBox(aid,gids){
   if(!gids.length)return h('div',{},h('h3',{},'Asistencia por grupo'),h('p',{class:'muted'},'Esta actividad aún no tiene grupos asignados.'));
   const sel=h('select'),box=h('div');
   sel.replaceChildren(h('option',{value:''},'Elige un grupo…'),...gids.map(g=>h('option',{value:g},refName('grupos',g))));
   sel.addEventListener('change',async()=>{if(!sel.value){box.replaceChildren();return;}box.replaceChildren(await asistenciaForm(aid,Number(sel.value)));});
-  return h('div',{},h('h3',{},'Asistencia por grupo'),h('p',{class:'hint'},'Elige el grupo y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Cada sesión guarda su propia lista.'),sel,box);
+  return h('div',{},h('h3',{},'Asistencia por grupo'),h('p',{class:'hint'},'Elige el grupo, el mes y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Cada sesión guarda su propia lista.'),sel,box);
 }
 async function espaciosBox(eid){
   const list=h('div');
@@ -753,7 +763,18 @@ async function editRec(col,rec,after){
     const bad=[];for(const k of editable){const msg=fieldMsg(k,d[k]);if(msg){fieldErr(k,msg);bad.push(k);}else fieldClear(k);}
     if(bad.length){toast('Falta completar '+bad.length+' campo'+(bad.length>1?'s':'')+' obligatorio'+(bad.length>1?'s':''),'err');const w=fieldEls[bad[0]];if(w){w.scrollIntoView({behavior:'smooth',block:'center'});const inp=w.querySelector('input,select,textarea');if(inp)inp.focus();}return;}
     let savedRec=null;
-    if(isNew)savedRec=(await api('create',{body:{col,d}})).rec;else await api('update',{body:{col,id:rec.id,version:rec.version,d}});
+    const doSave=async confirmed=>{
+      const body=isNew?{col,d}:{col,id:rec.id,version:rec.version,d};
+      if(confirmed)body.confirm_clinical=true;
+      if(isNew)return(await api('create',{body})).rec;
+      await api('update',{body});
+    };
+    try{savedRec=await doSave(false);}
+    catch(e){
+      if(e.code!=='clinical_warning')throw e;
+      if(!(await confirmBox(e.message+' ¿Guardar de todos modos?','Guardar de todos modos')))return;
+      savedRec=await doSave(true);
+    }
     if(col==='grupos'&&actPicker)await syncGrupoActividades(isNew?savedRec?.id:rec.id,actPicker.get());
     if(col==='voluntarios')delete pickCache.voluntarios;toast('Guardado','ok');c(true);if(after)after();}});
   await modal((isNew?'Nuevo · ':'')+sc.l+(isNew?'':' · '+titleOf(col,rec.d)),parts,actions,{wide:true});
@@ -824,35 +845,25 @@ SCREENS.dashboard=async()=>{
       h('section',{class:'panel'},h('h2',{},'Avisos'),av.length?h('ul',{class:'plain'},av.map(a=>h('li',{},h('b',{},a.d.titulo),h('div',{class:'muted'},a.d.cuerpo||'')))):h('p',{class:'muted'},'Sin avisos.'))));
 };
 SCREENS.asistencia=async()=>{
+  await loadMap('grupos');
   const r=await api('list',{params:{col:'actividades',limit:500}});
   const acts=r.rows.filter(x=>x.d.estado!=='Cancelada'&&x.d.fecha<=today()).sort((a,b)=>b.d.fecha.localeCompare(a.d.fecha));
   const sel=h('select',{id:'act','aria-label':'Actividad'},h('option',{value:''},'Elige una actividad…'),acts.map(a=>h('option',{value:a.id},rangoFechas(a.d)+' · '+(a.d.titulo||''))));
+  const gsel=h('select',{id:'grp','aria-label':'Grupo'},h('option',{value:''},'Elige primero una actividad…'));
   const box=h('div');
-  async function renderLista(fecha){
-    if(!sel.value){box.replaceChildren();return;}
-    box.replaceChildren(h('p',{class:'muted'},'Cargando…'));
-    try{const g=await api('asistencia_get',{params:{actividad_id:sel.value,fecha:fecha||undefined}});
-      const SEM=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
-      const fsel=h('select');
-      fsel.replaceChildren(...g.fechas.map(f=>{const dt=new Date(f+'T12:00:00');return h('option',{value:f},fmtD(f)+' · '+SEM[dt.getDay()]);}));
-      fsel.value=g.fecha;
-      fsel.addEventListener('change',()=>renderLista(fsel.value));
-      const counts=h('p',{class:'hint'});
-      const sels=[];
-      function mkSel(st){const sl=h('select',{},['Presente','Ausente','Justificada'].map(o=>h('option',{value:o},o)));sl.value=st||'Ausente';sl.addEventListener('change',updCounts);sels.push(sl);return sl;}
-      function updCounts(){let pr=0,au=0,ju=0;for(const sl of sels){if(sl.value==='Presente')pr++;else if(sl.value==='Justificada')ju++;else au++;}counts.textContent='Sesión del '+fmtD(g.fecha)+' · '+pr+' presentes · '+au+' ausentes · '+ju+' justificados.';}
-      const socSel=g.socios.map(x=>mkSel(g.marks[String(x.id)]));
-      updCounts();
-      box.replaceChildren(g.socios.length?h('div',{},h('div',{class:'field'},h('label',{},'Fecha de la sesión'),fsel,counts),
-        h('div',{class:'field'},g.socios.map((x,i)=>h('div',{class:'field'},h('label',{},x.nombre),socSel[i]))),
-        h('p',{},h('button',{class:'btn',type:'button',onclick:()=>{for(const sl of sels)sl.value='Presente';updCounts();}},'Marcar todos presentes'),' ',
-          h('button',{class:'btn pri',type:'button',onclick:async()=>{const marks={};g.socios.forEach((x,i)=>{marks[x.id]=socSel[i].value;});
-          try{await api('asistencia_save',{body:{actividad_id:Number(sel.value),fecha:g.fecha,marks}});toast('Asistencia guardada','ok');}catch(e){toast(e.message,'err');}}},'Guardar asistencia'))):
-        h('p',{class:'muted'},'Esta actividad no tiene grupos con personas en alta. Asigna grupos a la actividad y personas a los grupos.'));
-    }catch(e){box.replaceChildren(h('div',{class:'bad-box'},e.message));}
+  async function renderForm(){
+    if(!sel.value||!gsel.value){box.replaceChildren();return;}
+    box.replaceChildren(await asistenciaForm(Number(sel.value),Number(gsel.value)));
   }
-  sel.addEventListener('change',()=>renderLista());
-  return h('div',{},h('h1',{},'Pasar lista'),h('p',{class:'hint'},'Elige la actividad y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Solo se puede pasar lista de sesiones ya celebradas.'),h('div',{class:'panel'},h('div',{class:'field'},h('label',{for:'act'},'Actividad'),sel),box));
+  sel.addEventListener('change',async()=>{
+    const act=acts.find(x=>x.id===Number(sel.value));
+    const gids=act?(act.d.grupos||[]):[];
+    if(!gids.length){gsel.replaceChildren(h('option',{value:''},'Sin grupos'));box.replaceChildren(h('p',{class:'muted'},'Esta actividad no tiene grupos asignados. Asigna un grupo a la actividad para pasar lista.'));return;}
+    gsel.replaceChildren(...gids.map(g=>h('option',{value:g},refName('grupos',g))));
+    await renderForm();
+  });
+  gsel.addEventListener('change',renderForm);
+  return h('div',{},h('h1',{},'Pasar lista'),h('p',{class:'hint'},'Elige la actividad y el grupo, luego el mes y la fecha de la sesión: solo saldrán las sesiones de ese grupo en ese mes. Marca Presente, Ausente o Justificada para cada persona. Solo se puede pasar lista de sesiones ya celebradas.'),h('div',{class:'panel'},h('div',{class:'field'},h('label',{for:'act'},'Actividad'),sel),h('div',{class:'field'},h('label',{for:'grp'},'Grupo'),gsel),box));
 };
 /* Code39 local en canvas: sin servicios externos.
    Cada caracter son 9 elementos (barra,espacio,...) con exactamente 3 anchos. */
@@ -1014,10 +1025,10 @@ async function editUser(u,after){
   const m=S.maps.socios;const so=h('select',{id:'uso'},h('option',{value:''},'— sin vincular —'),m?[...m].map(([a,t])=>h('option',{value:String(a)},t)):null);so.value=u&&u.socio_id?String(u.socio_id):'';
   const pw1=h('input',{id:'up1',type:'password',autocomplete:'new-password',placeholder:'Mínimo 12 caracteres'});
   const pw2=h('input',{id:'up2',type:'password',autocomplete:'new-password',placeholder:'Repite la nueva contraseña'});
-  const pwSend=h('input',{id:'ups',type:'checkbox',checked:true});
+  const pwSend=h('input',{id:'ups',type:'checkbox'});
   const pw1W=h('div',{class:'field wide'},h('label',{for:'up1'},'Nueva contraseña'),pw1,h('p',{class:'hint'},'Déjala en blanco para no cambiarla.'));
   const pw2W=h('div',{class:'field'},h('label',{for:'up2'},'Repetir nueva contraseña'),pw2);
-  const pwSendW=h('div',{class:'field'},h('label',{class:'chk'},pwSend,' Enviar la nueva contraseña por correo a '+(u?u.email:'')));
+  const pwSendW=h('div',{class:'field'},h('label',{class:'chk'},pwSend,' Enviar enlace para que fije su contraseña a '+(u?u.email:'')),h('p',{class:'hint'},'La persona recibirá un enlace de un solo uso (caduca en 72 horas) para crear su contraseña. Nunca se envía una contraseña por correo.'));
   pw1.addEventListener('input',()=>clearUser(pw1W));pw2.addEventListener('input',()=>clearUser(pw2W));
   await modal(u?'Editar usuario':'Nuevo usuario',h('div',{class:'form'},
     fnW,feW,
@@ -1028,18 +1039,21 @@ async function editUser(u,after){
       if(!nombre.value.trim()){markUser(fnW,'Este campo es obligatorio.');badU.push(fnW);}
       if(!email.value.trim()){markUser(feW,'Este campo es obligatorio.');badU.push(feW);}
       else if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())){markUser(feW,'Escribe un correo válido (ejemplo: nombre@dominio.com).');badU.push(feW);}
-      if(u&&(pw1.value||pw2.value)){if(pw1.value.length<12){markUser(pw1W,'Mínimo 12 caracteres.');badU.push(pw1W);}else if(pw1.value!==pw2.value){markUser(pw2W,'Las contraseñas no coinciden.');badU.push(pw2W);}}
+      if(u&&!pwSend.checked&&(pw1.value||pw2.value)){if(pw1.value.length<12){markUser(pw1W,'Mínimo 12 caracteres.');badU.push(pw1W);}else if(pw1.value!==pw2.value){markUser(pw2W,'Las contraseñas no coinciden.');badU.push(pw2W);}}
       if(badU.length){toast('Falta completar los campos marcados en rojo','err');badU[0].scrollIntoView({behavior:'smooth',block:'center'});return;}
       const roles=rb.filter(b=>b.checked).map(b=>b.value);const body={id:u?u.id:0,nombre:nombre.value,email:email.value,roles,estado:es.value,socio_id:so.value?Number(so.value):null};
       let pwConfirm=null;
       if(roles.includes('Admin')&&!(u&&u.roles.includes('Admin'))){pwConfirm=await askPassword('Vas a conceder el rol de administrador.');if(!pwConfirm)return;body.password_confirm=pwConfirm;}
       const r=await api('user_save',{body});
-      if(u&&pw1.value){
-        if(!pwConfirm)pwConfirm=await askPassword('Vas a cambiar la contraseña de '+u.email+'.');
+      if(u&&(pw1.value||pwSend.checked)){
+        if(!pwConfirm)pwConfirm=await askPassword(pwSend.checked?('Se enviará un enlace para que '+u.email+' fije su contraseña.'):'Vas a cambiar la contraseña de '+u.email+'.');
         if(pwConfirm){
-          try{const pr=await api('user_set_password',{body:{id:u.id,password:pw1.value,send_email:pwSend.checked,password_confirm:pwConfirm}});
-            toast(pr.email_enviado?'Contraseña cambiada y enviada por correo a '+u.email:'Contraseña cambiada, pero el correo no se pudo enviar: revisa el remitente en Ajustes','ok');}
-          catch(e){toast('Usuario guardado, pero la contraseña no se cambió: '+e.message,'err');}
+          try{
+            if(pwSend.checked){const pr=await api('user_set_password',{body:{id:u.id,send_email:true,password_confirm:pwConfirm}});
+              toast(pr.email_enviado?'Enlace enviado por correo a '+u.email:'No se pudo enviar el enlace: revisa el remitente y la dirección de la aplicación en Ajustes','ok');}
+            else{await api('user_set_password',{body:{id:u.id,password:pw1.value,send_email:false,password_confirm:pwConfirm}});
+              toast('Contraseña cambiada','ok');}
+          }catch(e){toast('Usuario guardado, pero la contraseña no se cambió: '+e.message,'err');}
         }
       }
       delete pickCache.voluntarios;c(true);toast('Usuario guardado','ok');if(r.invite)await showInvite(r.invite,body.email);after();}}],{wide:true});
@@ -1054,7 +1068,7 @@ SCREENS.usuarios=async()=>{
           h('button',{class:'btn sm',onclick:async()=>{const pw=await askPassword('Se generará un enlace nuevo para que esta persona fije su contraseña.');if(!pw)return;try{const x=await api('user_invite',{body:{id:u.id,password_confirm:pw}});await showInvite(x.invite,u.email);load();}catch(e){toast(e.message,'err');}}},'Enlace de acceso'),
           u.id!==S.user.id?h('button',{class:'btn sm',onclick:async()=>{if(!(await confirmBox('¿Cerrar todas las sesiones de '+u.email+'?')))return;try{await api('user_logout_all',{body:{id:u.id}});toast('Sesiones cerradas','ok');}catch(e){toast(e.message,'err');}}},'Cerrar sesiones'):null)))))));}
   await load();
-  return h('div',{},h('h1',{},'Usuarios'),h('p',{class:'hint'},'En la ficha de cada usuario puedes cambiar su contraseña y enviársela por correo. Al crear un usuario nuevo, recibe un enlace para crear su propia contraseña. Admin y Editor deben activar la verificación en dos pasos.'),h('div',{class:'tools'},h('button',{class:'btn pri',onclick:()=>editUser(null,load)},'Nuevo usuario')),box);
+  return h('div',{},h('h1',{},'Usuarios'),h('p',{class:'hint'},'En la ficha de cada usuario puedes cambiar su contraseña o enviarle un enlace para que la fije (nunca se envía una contraseña por correo). Al crear un usuario nuevo, recibe un enlace para crear su propia contraseña. Admin y Editor deben activar la verificación en dos pasos.'),h('div',{class:'tools'},h('button',{class:'btn pri',onclick:()=>editUser(null,load)},'Nuevo usuario')),box);
 };
 SCREENS.auditoria=async()=>{
   let off=0;const acc=h('input',{class:'sm',placeholder:'Filtrar por acción (p. ej. login_fail)','aria-label':'Filtrar por acción'}),box=h('div'),res=h('div');
@@ -1091,13 +1105,13 @@ SCREENS.copias=async()=>{
 };
 SCREENS.ajustes=async()=>{
   const s=(await api('settings_get')).settings;
-  const org=h('input',{id:'so',value:s.org_nombre,maxlength:'80'}),mf=h('input',{id:'sm',type:'email',value:s.mail_from}),mh=h('input',{id:'sh',type:'number',min:1,max:24,step:'0.5',value:s.max_horas_dia}),ra=h('input',{id:'sr',type:'number',min:1,max:30,value:s.retencion_anios}),t2=h('input',{id:'st',type:'checkbox',checked:s.require_2fa_privileged==='1'});
+  const org=h('input',{id:'so',value:s.org_nombre,maxlength:'80'}),mf=h('input',{id:'sm',type:'email',value:s.mail_from}),au=h('input',{id:'sa',type:'url',value:s.app_url||'',placeholder:'https://tu-dominio/GestGam/'}),mh=h('input',{id:'sh',type:'number',min:1,max:24,step:'0.5',value:s.max_horas_dia}),ra=h('input',{id:'sr',type:'number',min:1,max:30,value:s.retencion_anios}),t2=h('input',{id:'st',type:'checkbox',checked:s.require_2fa_privileged==='1'});
   const il=h('select',{id:'si'},[h('option',{value:'es'},'Español'),h('option',{value:'ca'},'Català')]);il.value=s.idioma||'es';
   return h('div',{},h('h1',{},'Ajustes'),h('div',{class:'panel'},h('div',{class:'form'},
-    h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),
+    h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),h('div',{class:'field'},h('label',{for:'sa'},'Dirección de la aplicación (para los enlaces por correo)'),au,h('p',{class:'hint'},'Debe empezar por https://, p. ej. https://tu-dominio/GestGam/')),
     h('div',{class:'field'},h('label',{for:'sh'},'Máximo de horas de voluntariado por día'),mh),h('div',{class:'field'},h('label',{for:'sr'},'Años de conservación tras la baja'),ra),
     h('div',{class:'field'},h('label',{for:'si'},'Idioma'),il),h('div',{class:'field wide'},h('label',{class:'chk'},t2,'Exigir verificación en dos pasos a Admin y Editor (recomendado)'))),
-    h('button',{class:'btn pri',onclick:async()=>{const body={settings:{org_nombre:org.value,mail_from:mf.value,max_horas_dia:mh.value,retencion_anios:ra.value,require_2fa_privileged:t2.checked?'1':'0',idioma:il.value}};
+    h('button',{class:'btn pri',onclick:async()=>{const body={settings:{org_nombre:org.value,mail_from:mf.value,app_url:au.value,max_horas_dia:mh.value,retencion_anios:ra.value,require_2fa_privileged:t2.checked?'1':'0',idioma:il.value}};
       try{if(!t2.checked&&s.require_2fa_privileged==='1'){const p=await askPassword('Vas a desactivar una medida de seguridad.');if(!p)return;body.password_confirm=p;}await api('settings_save',{body});S.user.org=org.value;toast('Ajustes guardados','ok');if(il.value!==s.idioma)location.reload();}catch(e){toast(e.message,'err');}}},'Guardar')));
 };
 SCREENS.seguridad=async()=>{

@@ -4,7 +4,7 @@
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
  */
-const GG_VERSION='2.0.0';
+const GG_VERSION='2.0.1';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -70,6 +70,18 @@ function db():PDO{
       $p=$p2;
     }
   }
+  /* Migración ligera de índices (una sola vez por base de datos): las
+     instalaciones anteriores a la 2.0.x no tienen estos índices y migrate()
+     solo se ejecuta al instalar. Si las tablas aún no existen (instalación
+     en curso) se omite sin error; la siguiente petición ya los tendrá. */
+  try{ $uv=(int)$p->query('PRAGMA user_version')->fetchColumn();
+    if($uv<3&&(int)$p->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('records','audit')")->fetchColumn()===2){
+      $p->exec('DROP INDEX IF EXISTS idx_records_col');
+      $p->exec('CREATE INDEX IF NOT EXISTS idx_records_col_id ON records(col,deleted_at,id DESC)');
+      $p->exec('CREATE INDEX IF NOT EXISTS idx_audit_action ON audit(action,id DESC)');
+      $p->exec('PRAGMA user_version=3');
+    }
+  }catch(Throwable $e){}
   return $p;
 }
 function q(string $sql,array $p=[]):PDOStatement{ $s=db()->prepare($sql); $s->execute($p); if(preg_match('/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i',$sql)) $GLOBALS['gg_rec_cache']=[]; return $s; }
@@ -96,16 +108,18 @@ function migrate():void{
   'CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,ip TEXT,k TEXT NOT NULL,ts INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS idx_attempts ON attempts(kind,k,ts)',
   'CREATE TABLE IF NOT EXISTS records(col TEXT NOT NULL,id INTEGER NOT NULL,data TEXT NOT NULL,owner_id INTEGER,version INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,deleted_at INTEGER,PRIMARY KEY(col,id))',
-  'CREATE INDEX IF NOT EXISTS idx_records_col ON records(col,deleted_at)',
+  'DROP INDEX IF EXISTS idx_records_col',
+  'CREATE INDEX IF NOT EXISTS idx_records_col_id ON records(col,deleted_at,id DESC)',
   'CREATE TABLE IF NOT EXISTS seq(col TEXT PRIMARY KEY,n INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,ts INTEGER NOT NULL,user_id INTEGER,email TEXT,ip TEXT,action TEXT NOT NULL,col TEXT,rid INTEGER,detail TEXT,prev TEXT NOT NULL,hash TEXT NOT NULL)',
   'CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,\'audit es solo de añadir\'); END',
   'CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,\'audit es solo de añadir\'); END',
+  'CREATE INDEX IF NOT EXISTS idx_audit_action ON audit(action,id DESC)',
   'CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,mime TEXT,size INTEGER,sha TEXT,path TEXT,col TEXT,owner_id INTEGER,ts INTEGER)',
   'CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT)',
   ];
   foreach($sql as $s) $db->exec($s);
-  $db->exec('PRAGMA user_version=2');
+  $db->exec('PRAGMA user_version=3');
 }
 
 /* ---------- Utilidades de petición ---------- */
@@ -1275,23 +1289,48 @@ function a_socio_anonimizar(array $in,array $u){
   need($u,['Admin']); reauth($u,$in); $id=(int)($in['id']??0);
   tx(function() use($id,$u){
     $r=rec_get('socios',$id); if(!$r) fail('Socio no encontrado',404); $old=$r['data']; $em=strtolower((string)($old['email']??''));
+    /* No anonimizar la propia ficha: quien pide el borrado de sus datos no
+       puede ser quien lo ejecuta (lo haría otro administrador). */
+    if((int)($u['socio_id']??0)===$id) fail('No puedes anonimizar tu propia ficha de socio: pídelo a otro administrador',422);
     $d=['nombre'=>'Anonimizado','apellidos'=>'#'.$id,'estado'=>'Baja','fecha_baja'=>$old['fecha_baja']??date('Y-m-d'),'periodicidad'=>'Exento','consentimiento'=>false,'anonimizado'=>true];
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'socios',$id]);
     if($em!==''){
       foreach(['reservas','lista_espera'] as $col) foreach(rec_all($col) as $x){ if(strtolower((string)($x['data']['email']??''))!==$em) continue; $dd=$x['data']; $dd['nombre']='Anonimizado'; unset($dd['email'],$dd['telefono'],$dd['notas']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),$col,$x['id']]); }
       foreach(rec_all('donativos') as $x){ if(strtolower((string)($x['data']['donante_email']??''))!==$em) continue; $dd=$x['data']; $dd['donante_nombre']='Anonimizado'; unset($dd['donante_email'],$dd['donante_dni']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'donativos',$x['id']]); }
+      /* El email es el identificador de la persona en mensajes, avisos, tareas
+         y entradas: se borra (el contenido queda, sin a quién). En mensajes el
+         destinatario es obligatorio, así que se sustituye por un buzón neutro. */
+      foreach(rec_all('mensajes') as $x){ $dd=$x['data']; $c=false; if(strtolower((string)($dd['para_email']??''))===$em){ $dd['para_email']='anonimizado@anonimizado.local'; $c=true; } if(strtolower((string)($dd['de_email']??''))===$em){ $dd['de_email']=null; $c=true; } if($c) q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'mensajes',$x['id']]); }
+      foreach(rec_all('notificaciones') as $x){ if(strtolower((string)($x['data']['para_email']??''))!==$em) continue; $dd=$x['data']; $dd['para_email']=null; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'notificaciones',$x['id']]); }
+      foreach(rec_all('tareas') as $x){ if(strtolower((string)($x['data']['asignado_email']??''))!==$em) continue; $dd=$x['data']; $dd['asignado_email']=null; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'tareas',$x['id']]); }
+      foreach(rec_all('entradas') as $x){ if(strtolower((string)($x['data']['email']??''))!==$em) continue; $dd=$x['data']; $dd['email']=null; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'entradas',$x['id']]); }
+      foreach(rec_all('horas') as $x){ if(strtolower((string)($x['data']['persona_email']??''))!==$em) continue; $dd=$x['data']; $dd['persona_email']='anonimizado@anonimizado.local'; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'horas',$x['id']]); }
+      foreach(rec_all('acompanamientos') as $x){ if(strtolower((string)($x['data']['voluntario_email']??''))!==$em) continue; $dd=$x['data']; $dd['voluntario_email']='anonimizado@anonimizado.local'; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'acompanamientos',$x['id']]); }
     }
-    q('UPDATE users SET socio_id=NULL WHERE socio_id=?',[$id]);
+    /* Cuenta de usuario vinculada: se bloquea y se anonimiza (nombre, email,
+       contraseña, 2FA, tokens). Se conserva el id y las entradas de
+       auditoría, que siguen apuntando a una fila existente. Sus sesiones
+       se cierran. El email neutro lleva el id de usuario: único. */
+    foreach(qa('SELECT id FROM users WHERE socio_id=?',[$id]) as $uu){ $uid=(int)$uu['id'];
+      q('DELETE FROM sessions WHERE user_id=?',[$uid]);
+      q("UPDATE users SET socio_id=NULL,nombre='Anonimizado',email=?,pass_hash=NULL,totp_secret=NULL,totp_pending=NULL,totp_last_step=0,recovery=NULL,token_hash=NULL,token_exp=NULL,estado='Bloqueado' WHERE id=?",['anonimizado-'.$id.'-u'.$uid.'@anonimizado.local',$uid]); }
     /* Política RGPD por colección: acompañamientos se desvinculan y se borra el
        objetivo (puede identificar); sus sesiones pierden el resumen y conservan
-       fecha/horas para estadísticas. Voluntarios y documentos se desvinculan y
-       conservan su ficha/archivo. Pagos y asistencias se conservan por obligación
-       contable/estadística: apuntan a una ficha ya anonimizada. */
+       fecha/horas para estadísticas. La ficha de voluntario de la misma persona
+       se anonimiza; los documentos se desvinculan y conservan su archivo.
+       Pagos y asistencias se conservan por obligación
+       contable/estadística: apuntan a una ficha ya anonimizada. Las horas
+       conservan fecha e importe con el email neutralizado; el email del
+       voluntario de un acompañamiento se neutraliza si es la misma persona. */
     foreach(rec_all('acompanamientos') as $x){ if((int)($x['data']['socio_id']??0)!==$id) continue; $dd=$x['data']; $dd['socio_id']=null; unset($dd['objetivo']);
       q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'acompanamientos',$x['id']]);
       foreach(rec_all('acompanamiento_sesiones') as $s){ if((int)($s['data']['acompanamiento_id']??0)!==$x['id']) continue; $ss=$s['data']; unset($ss['resumen']);
         q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($ss),time(),'acompanamiento_sesiones',$s['id']]); } }
     foreach(rec_all('voluntarios') as $x){ if((int)($x['data']['socio_id']??0)!==$id) continue; $dd=$x['data']; $dd['socio_id']=null;
+      /* La ficha de voluntario es la misma persona (enlace por socio_id): se
+         anonimiza también (nombre, email, teléfono). El buzón neutro mantiene
+         la ficha editable (el email es obligatorio en voluntarios). */
+      $dd['nombre']='Anonimizado'; $dd['email']='anonimizado-'.$id.'@anonimizado.local'; $dd['telefono']='';
       q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'voluntarios',$x['id']]); }
     foreach(rec_all('documentos') as $x){ if(($x['data']['entidad']??'')!=='Socio'||(int)($x['data']['entidad_id']??0)!==$id) continue; $dd=$x['data']; $dd['entidad']='General'; $dd['entidad_id']=null;
       q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'documentos',$x['id']]); }

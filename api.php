@@ -30,7 +30,14 @@ function data_dir():string{
 function db():PDO{
   static $p=null; if($p) return $p;
   $f=data_dir().'/gestgam.sqlite';
-  if(!is_file($f)&&!defined('GG_INSTALLING')) fail('Aplicación no instalada. Ejecuta install.php.',503);
+  if(!is_file($f)&&!defined('GG_INSTALLING')){
+    /* Nunca crear una base nueva dentro del web root: impedir, no solo avisar.
+       Una BD que ya exista ahí (instalaciones antiguas) sigue funcionando. */
+    $dr=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false;
+    $rp=realpath(data_dir())?:data_dir();
+    if($dr&&strpos($rp.DIRECTORY_SEPARATOR,$dr.DIRECTORY_SEPARATOR)===0) fail('La carpeta de datos está dentro del web root y aún no existe la base de datos. Mueve la carpeta fuera del web root o define GESTGAM_DATA_DIR.',503);
+    fail('Aplicación no instalada. Ejecuta install.php.',503);
+  }
   $p=new PDO('sqlite:'.$f,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
   $p->exec('PRAGMA foreign_keys=ON'); $p->exec('PRAGMA busy_timeout=8000');
   try{ $p->query('PRAGMA journal_mode=WAL')->fetchAll(); }catch(Throwable $e){}

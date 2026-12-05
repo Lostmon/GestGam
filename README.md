@@ -44,12 +44,11 @@ Pensado para **hosting compartido sin terminal**.
 | Archivo | Qué es |
 |---|---|
 | `install.php` | Instalador. Crea la cuenta Admin. **Se borra solo al terminar.** |
-| `api.php` | Backend completo (1305 líneas). |
+| `api.php` | Backend completo (1738 líneas). |
 | `index.html` | Aplicación (menú ES/CA, ayuda, Code39, informe con rango). |
 | `manual.html` | Manual 2.0 ES/CA, 16 figuras, interruptor Español/Català. |
 | `manual_ca.html` | Redirección a `manual.html#ca`. |
 | `logo.png` | Logo BojosXtu (fondo transparente). |
-| `verificar.php` | Verificación en el navegador para hosting sin terminal: 86 checks + línea CSP. |
 | `LEEME_2.0.txt` | Resumen + pruebas funcionales. |
 | `INSTALACION.md` | Guía paso a paso: requisitos, instalación, email, cron, copias. |
 | `MANIFIESTO.md` | Marcadores y hashes de las últimas versiones. |
@@ -58,11 +57,11 @@ Pensado para **hosting compartido sin terminal**.
 ## Instalación (hosting compartido)
 
 1. Sube los archivos a `/GestGam/` (PHP 8.1+, SQLite).
-2. Abre `https://tu-dominio/GestGam/verificar.php`: todo en verde.
-   Si actualizas un GestGam ya instalado, sustituye la línea
+2. Comprueba la sintaxis: `php -l api.php` y `php -l install.php`.
+    Si actualizas un GestGam ya instalado, saca la línea nueva con `php install.php csp` y sustituye la línea
    `Content-Security-Policy` de tu `.htaccess` por la que muestra esta página.
 3. Abre `install.php` y crea la cuenta Admin (`install.php` se borra solo).
-4. **Borra `verificar.php`** del servidor.
+4. Comprueba que no queda `install.token` en el servidor.
 5. En **Ajustes**: pon el Remitente (`mail_from`), el idioma y el resto de ajustes.
 6. Cron diario (una sola línea: limpieza + copia + automatizaciones):
 
@@ -77,9 +76,8 @@ Guía completa en [`INSTALACION.md`](INSTALACION.md).
 
 ## Verificación
 
-- Con terminal: `php -l api.php`.
-- Sin terminal: sube `verificar.php`, ábrelo en el navegador y comprueba
-  que todo sale en verde; después **bórralo**.
+- Con terminal: `php -l api.php`, `php -l install.php` y `php install.php csp` (línea CSP para el `.htaccess`).
+- Sin terminal: la CI de GitHub corre `php -l` en cada push; en el servidor, abre la app y haz la prueba funcional.
 
 ## Despliegue (checklist)
 
@@ -109,3 +107,20 @@ no es la última versión: no se edita encima.
 ## Estado
 
 GestGam 2.0 — versión definitiva, revisión externa cerrada (diciembre 2026).
+
+## Rol Junta
+
+`Junta` es un rol de **tareas**: un usuario solo con `Junta` ve sus tareas
+asignadas (`own`) y nada más. Solo el Admin puede asignar tareas a
+miembros de la Junta. Si un miembro de la Junta necesita ver socios,
+economía o informes, combínale `Junta` con otro rol (`Lector`, `Socio`…);
+`Junta` solo no da acceso al resto de colecciones. Es intencionado, no
+un olvido: así la Junta recibe encargos sin ver datos que no le tocan.
+
+## Gobernanza: léelo antes de usarlo con datos reales
+
+GestGam es software de pruebas, tal cual, sin soporte garantizado y que
+puede abandonarse (ver `DISCLAIMER.md`). Quien lo adopte acepta por
+escrito: mantener PHP actualizado, revisar backups, y tener a alguien
+capaz de atender incidencias. Si no tienes esa capacidad, no lo uses
+con datos reales.

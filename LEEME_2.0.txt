@@ -6,8 +6,12 @@ ARCHIVOS
   index.html    Aplicación (menú ES/CA, ayuda, Code39, informe con rango)
   manual.html   Manual 2.0 ES/CA (un solo archivo, interruptor Español/Català)
   manual_ca.html Redirección a manual.html#ca
-  test_fases.php Verificación estática de las fases
+  logo.png      Logo BojosXtu (fondo transparente)
+  INSTALACION.md Guía de instalación paso a paso + email + cron
+  MANIFIESTO.md Marcadores y hashes de las últimas versiones
   ANALISIS_Y_ADOPCION.md Análisis y registro de las fases aplicadas
+  README.md       Presentación del proyecto para GitHub
+  DISCLAIMER.md   Aviso legal: software de pruebas, sin garantías ni soporte
 
 INSTALACIÓN LIMPIA
   1. Subir los archivos a /GestGam/ del hosting (PHP 8.1+, SQLite).
@@ -16,12 +20,39 @@ INSTALACIÓN LIMPIA
   4. Activar HTTPS y el .htaccess que protege la carpeta de datos.
   5. Entrar como Admin y crear el resto de usuarios (Usuarios -> Invitar).
 
+VERSIONES: ver MANIFIESTO.md (marcadores y hashes de las últimas versiones).
+
+GUÍA COMPLETA: ver INSTALACION.md (paso a paso, requisitos, copias de seguridad).
+
+COPIA AUTOMÁTICA
+  El cron diario (php /ruta/a/GestGam/api.php cron) hace copia cifrada, pero
+  SOLO si el cron lleva la frase: GESTGAM_BACKUP_PASS='tu-frase-de-14-o-mas'
+  delante del comando. Sin ella, el cron corre pero no hace copia.
+  Ver INSTALACION.md, apartado «La copia automática necesita su frase».
+
 VERIFICACIÓN EN EL SERVIDOR
-  php -l api.php
-  php test_fases.php
+  Con terminal: php -l api.php
+  SIN terminal: la CI de GitHub corre `php -l` en cada push; en el servidor, abre la app y haz la prueba funcional.
   Pruebas funcionales: instalar desde cero, entrar, guardar socio con
   "depresión" en notas (debe dar 422), actividad Realizada sin resultados
-  (422), informe con Desde/Hasta, Ajustes -> Català, emitir entrada (Code39).
+  (422), informe con Desde/Hasta, Ajustes -> Català, emitir entrada (Code39),
+  subir archivo a un documento y descargarlo desde la tabla (botón
+  Descargar), quitar el archivo (botón Quitar) y comprobar que queda vacío.
+  ficha de grupo: asignar actividad, asignar socio y pasar asistencia por
+  actividad; ficha de actividad: pasar asistencia por grupo; ficha de
+  espacio: ver dónde se usa; crear un Proyecto con responsable desde el
+  buscador de voluntarios; ficha de socio -> Enviar correo (solo si
+  mail_from está configurado); Belén: abrir su usuario en Usuarios ->
+  Guardar -> aparece en Voluntarios.
+
+MEJORAS INCLUIDAS
+  - Proyectos (menú Proyectos): estado, responsable, grupos y actividades.
+  - Ficha de grupo: asignar actividades y socios, pasar asistencia por actividad.
+  - Ficha de actividad: pasar asistencia por grupo. Espacio con buscador desplegable.
+  - Ficha de espacio: ver dónde se usa. Buscador desplegable en todas las relaciones.
+  - Enviar correo desde cada ficha (socio, voluntario, contacto, entidad, usuario).
+  - Guardar un usuario con rol Voluntario crea su ficha en Voluntarios si no existe.
+  - Corregido: ya no aparece un «null» después de las listas.
 
 REGLAS CLAVE
   - Sin datos de salud: el servidor bloquea palabras clínicas en notas de

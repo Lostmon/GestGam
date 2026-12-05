@@ -44,8 +44,6 @@ Sube **solo** estos archivos a la carpeta `/GestGam/` del hosting:
 | `install.php` | Instalador (se borra al terminar) |
 | `manual.html` | Manual completo en español y catalán |
 | `manual_ca.html` | Atajo al manual en catalán |
-| `verificar.php` | Comprobación desde el navegador (se borra al terminar) |
-| `test_fases.php` | Tests (solo si tienes terminal; **no hace falta subirlo**) |
 | `LEEME_2.0.txt` | Resumen rápido |
 | `ANALISIS_Y_ADOPCION.md` | Registro de fases y correcciones |
 | `INSTALACION.md` | Esta guía |
@@ -68,6 +66,9 @@ exige una clave:
 3. Guarda el fichero con el nombre exacto **`install.token`** (sin `.txt` al final).
    Si Windows le añade `.txt`, renómbralo a `install.token`.
 
+Sube primero `htaccess.txt` como **`.htaccess`** y después el token: así el token
+nunca queda accesible por web.
+
 > Alternativa: definir la variable de entorno `GESTGAM_SETUP_TOKEN` en el
 > hosting. En hosting compartido lo habitual es el fichero `install.token`.
 
@@ -78,7 +79,7 @@ exige una clave:
    `htdocs` o `www`).
 3. Crea la carpeta **`GestGam`** (si no existe) y entra en ella.
 4. Sube dentro: `api.php`, `index.html`, `install.php`, `manual.html`,
-   `manual_ca.html`, `verificar.php` e `install.token`.
+   `manual_ca.html` e `install.token`.
 5. Comprueba que los archivos están en `tu-dominio/GestGam/` y **no** en
    `tu-dominio/GestGam/GestGam/`.
 
@@ -118,19 +119,11 @@ Al terminar, el instalador **borra `install.token`** e intenta borrarse a sí mi
 
 ### Paso 4 — Verifica que todo está bien
 
-Sin cerrar el navegador, abre:
+Sin cerrar el navegador, comprueba:
 
-```
-https://tu-dominio/GestGam/verificar.php
-```
-
-Debe salir todo en **verde** (30 comprobaciones: entorno, archivos,
-fases 1/3/4/6/8, sin migración, y la prueba real de que `api.php` responde).
-Si algo sale en rojo, anota qué comprobación es y revísala antes de seguir.
-
-> Si tu hosting bloquea las peticiones a sí mismo, la página te dirá que
-> abras `api.php?action=me` a mano: debe mostrar un JSON de error
-> (eso es lo esperado sin sesión), no una página en blanco.
+- Sintaxis (con terminal, o la CI de GitHub en cada push): `php -l api.php` y `php -l install.php`.
+- Línea CSP (si actualizas un GestGam ya instalado): `php install.php csp` te da la línea nueva para tu `.htaccess`. En una instalación limpia el instalador ya la genera solo.
+- Prueba funcional: abre la app y haz la comprobación de la sección 4.
 
 ### Paso 5 — Borra los archivos de instalación
 
@@ -138,9 +131,7 @@ Si algo sale en rojo, anota qué comprobación es y revísala antes de seguir.
 
 - `install.php` (si sigue ahí).
 - `install.token` (normalmente ya lo borró el instalador; compruébalo).
-- `verificar.php`.
-
-Si quedan publicados, cualquiera podría intentar usarlos.
+ Si quedan publicados, cualquiera podría intentar usarlos.
 
 ### Paso 6 — Primer acceso
 
@@ -213,10 +204,8 @@ instalación con datos: el instalador se negará (ver apartado 6).
 2. Sube los archivos nuevos **encima** de los viejos (`api.php`, `index.html`,
    `manual.html`, `manual_ca.html`). **No** subas `install.php` ni lo ejecutes:
    la base de datos y los datos no se tocan.
-3. Abre `verificar.php` (súbelo si no está), comprueba que todo sale en verde
-   y **bórralo**.
-4. **Si ya tenías GestGam instalado**: `verificar.php` muestra la línea
-   `Content-Security-Policy` nueva. Sustituye con ella la línea vieja de tu
+3. Saca la línea CSP nueva con `php install.php csp`.
+4. **Si ya tenías GestGam instalado**: Esa es la línea `Content-Security-Policy` nueva. Sustituye con ella la línea vieja de tu
    `.htaccess` (la CSP fija los hashes del `index.html` del momento de la
    instalación; si no la actualizas, el `index.html` nuevo quedará bloqueado).
    En instalaciones nuevas no hace falta: `install.php` ya la genera.
@@ -231,14 +220,14 @@ instalación con datos: el instalador se negará (ver apartado 6).
 
 | Síntoma | Causa probable | Solución |
 |---|---|---|
-| Página en blanco al abrir `install.php` o `index.html` | Error de PHP o versión vieja | Comprueba que el hosting tiene PHP 8.1+. Abre `verificar.php`: si `api.php` no responde, hay un error de sintaxis o de servidor; revisa el registro de errores del panel de control. |
+| Página en blanco al abrir `install.php` o `index.html` | Error de PHP o versión vieja | Comprueba que el hosting tiene PHP 8.1+. Ejecuta `php -l api.php`: si `api.php` no responde, hay un error de sintaxis o de servidor; revisa el registro de errores del panel de control. |
 | *Se requiere HTTPS* | Entras por `http://` | Usa `https://`. Activa el certificado en el panel del hosting. |
 | *Falta la clave de instalación* | Falta `install.token` o es corto | Sube `install.token` con 16+ caracteres a la misma carpeta que `install.php`. |
 | *Faltan requisitos* | Falta una extensión PHP | Pide al hosting que active la extensión que lista la página. |
 | *GestGam ya está instalado* | Ya hay base de datos | No instales encima. Si quieres empezar de cero, borra `gestgam_data/` (pierdes los datos). |
 | No puedo entrar (contraseña incorrecta) | Contraseña olvidada o mal escrita | Revisa mayúsculas y teclado. No hay recuperación por email: la cuenta Admin la debe restablecer quien gestione el servidor. |
 | El 2FA no acepta el código | Hora del móvil desajustada | Activa la hora automática en el móvil y vuelve a intentarlo. |
-| `verificar.php` muestra FAIL en una fase | Archivo viejo o subida incompleta | Vuelve a subir `api.php` e `index.html` completos (sin cortar la subida) y repite la verificación. |
+| La app muestra un error o queda en blanco | Archivo viejo o subida incompleta | Vuelve a subir `api.php` e `index.html` completos y comprueba la línea CSP con `php install.php csp` |
 | La aplicación va lenta | Hosting compartido saturado | Normal en horas punta. Si es constante, pide al hosting más recursos o revisa cuántos registros hay. |
 | Veo archivos `GestGam-DEFINITIVO/` o `migrate_1x.php` | La sincronización los restauró | Bórralos o ignóralos: son de la versión vieja. La definitiva es `GestGam-2.0`. |
 
@@ -246,12 +235,11 @@ instalación con datos: el instalador se negará (ver apartado 6).
 
 ## 8. Seguridad (resumen)
 
-- Borra `install.php`, `install.token` y `verificar.php` al terminar.
+- Borra `install.php` e `install.token` al terminar.
 - Entra siempre por `https://`.
 - Contraseñas de 12+ caracteres y 2FA activado en las cuentas Admin.
 - No compartas cuentas: cada persona, su cuenta.
 - Copia de seguridad periódica de `gestgam_data/` (`gestgam.sqlite` + `app.key`).
-- No subas `test_fases.php` al servidor: es una herramienta de control,
   no parte de la aplicación.
 
 ---
@@ -279,6 +267,27 @@ php /ruta/a/GestGam/api.php cron
 
 Ese comando ejecuta `cleanup()` (borra sesiones caducadas, intentos viejos, enlaces
 de invitación caducados y archivos huérfanos), `auto_backup()` y las automatizaciones.
+
+### La copia automática necesita su frase (GESTGAM_BACKUP_PASS)
+
+`auto_backup()` cifra cada copia con una frase que **solo vive en el entorno del
+cron**: si no está definida, el cron corre pero **NO hace copia** (solo deja un
+aviso en el log del servidor, que nadie mira). Programa el cron así, con la
+frase delante del comando:
+
+```
+GESTGAM_BACKUP_PASS='tu-frase-de-14-o-mas-caracteres' php /ruta/a/GestGam/api.php cron
+```
+
+- Mínimo 14 caracteres. Que no sea la contraseña de nadie ni esté escrita en
+  ningún archivo del hosting (un `.htaccess` con `SetEnv` NO llega al cron).
+- Se guardan las **14 copias más recientes** en `data/backups/` (fuera de
+  `public_html`, junto a la base de datos) y se borran las viejas solas.
+- Para restaurar una: Copias → Restaurar, con esa misma frase.
+- Compruébalo: en Copias debe aparecer la copia automática.
+  Ojo: esa comprobación ve el entorno del servidor web; el del cron puede ser
+  distinto, así que si sale en rojo ahí pero tu cron tiene la frase puesta,
+  la copia sí se está haciendo.
 **No hace falta** ejecutar SQL a mano contra la base de datos (`DELETE FROM sessions…`):
 la limpieza ya la hace `cleanup()`, y tocar el SQLite con SQL externo mientras la
 aplicación corre es más arriesgado.

@@ -8,23 +8,26 @@ desde la copia `*_N` más alta (que es la más reciente) y se vuelve a comprobar
 
 ## Cómo comprobarlo
 
-- Con terminal: `php test_fases.php` (bloque VERSIONES).
-- Sin terminal: abrir `verificar.php` en el navegador (comprueba fases y CSP).
+- Con terminal: `php -l api.php`.
+- Sin terminal: la CI de GitHub corre `php -l`; la línea CSP sale con `php install.php csp`.
 - A mano: buscar en cada archivo los marcadores de la tabla de abajo.
 
 ## Marcadores de última versión (si falta uno, el archivo es viejo)
 
 | Archivo | Debe contener |
 |---|---|
-| `api.php` | `subvenciones'=>['solicitadas'` · `function a_calendario` · `function is_clinical` · `function a_cuotas_generar` |
-| `index.html` | `brand-logo` · `border-radius:12px` · `SCREENS.calendario=async()=>` · `function code39` · `data:image/png` · `Descargar` · `'Quitar'` |
+| `api.php` | `subvenciones'=>['solicitadas'` · `function a_calendario` · `function is_clinical` · `function a_cuotas_generar` · `proyectos'=>['l'=>'Proyectos'` · `Sincronizar ficha de voluntario` · `pick'=>'voluntarios'` · `'voluntario_id'=>$ref('Voluntario/a'` · `function sync_sesion_horas` · `case 'documentos'` · `'voluntarios'=>$refs('Voluntarios/as'` · `'entidad'=>$en('Vinculado a'` · `totp_last_step<?` · `AND token_hash=?` · `is_uploaded_file` · `Limpieza de huérfanos` · `Política RGPD por colección` · `project('socios',$r,$u)` · `asis_fechas` · `asis_status` · `Fecha de la sesión` · `grupo_dias` · `count($out)<1200` · `refs_scrub` · `gg_rec_cache` |
+| `index.html` | `brand-logo` · `border-radius:12px` · `SCREENS.calendario=async()=>` · `function code39` · `data:image/png` · `Descargar` · `'Quitar'` · `function comboBox` · `actividadesBox` · `sociosBox` · `asistenciaGrupoBox` · `espaciosBox` · `emailForm` · `economiaBox` · `subvencionesBox` · `justificacionBox` · `documentosBox` · `voluntarioResumenBox` · `socioResumenBox` · `acompanamientoBox` · `buildIdPicker` · `mesSel` · `No hay sesiones de` |
+| `htaccess.txt` | `b4b3498a6f89` | 1020 bytes | |
+| `.htaccess` | `74054797e408` | 1020 bytes | Generado por install.php; copia corregida para el index.html actual |
 | `install.php` | `img class="logo"` · `GESTGAM_SETUP_TOKEN` · `installed.lock` |
-| `manual.html` | `<figure` · `23. Calendario` · `23. Calendari` · `subvenciones (solicitadas` · `INSTALACION.md` · `mismo estilo` · `img class="logo"` |
+| `manual.html` | `<figure` · `23. Calendario` · `23. Calendari` · `subvenciones (solicitadas` · `INSTALACION.md` · `mismo estilo` · `img class="logo"` · `25. Vinculaciones` |
 | `manual_ca.html` | `manual.html#ca` |
-| `test_fases.php` | `Logo BojosXtu` · `Diseño visual` · `F6 manual tiene capturas` · `Bug3 tabla` · `Bug4 formulario` · `Deploy:` |
-| `verificar.php` | `csp_line` · `img class="logo"` · `a_calendario` · `Descargar` · `'Quitar'` · `__GG_CLEAR__` · `mail_from` |
-| `INSTALACION.md` | `Content-Security-Policy` · `install.token` · `copia de seguridad` · `mail_from` · `cleanup()` |
-| `LEEME_2.0.txt` | `INSTALACION.md` · `verificar.php` |
+| `INSTALACION.md` | `Content-Security-Policy` · `install.token` · `copia de seguridad` · `mail_from` · `cleanup()` · `GESTGAM_BACKUP_PASS` |
+| `LEEME_2.0.txt` | `INSTALACION.md` · `php -l api.php` |
+| `DISCLAIMER.md` | `tal cual` · `sin garantías` · `BojosXtu` |
+| `DISCLAIMER.md` | `17951e452c0b` | 2185 bytes |
+| `README.md` | `GestGam 2.0` · `hosting compartido` · `php install.php csp` |
 | `ANALISIS_Y_ADOPCION.md` | `Logo de BojosXtu` · `Rediseño visual` · `Aviso CSP` · `Revisión externa` · `Correcciones al checklist` |
 
 ## Archivos que NO son de la versión definitiva (ignorar o borrar)
@@ -33,21 +36,22 @@ desde la copia `*_N` más alta (que es la más reciente) y se vuelve a comprobar
 - `GestGam-DEFINITIVO/` y `GestGam/` (versión 1.x) — carpetas viejas.
 - Cualquier archivo `*_1`, `*_2`… — copias restauradas por la sincronización.
 
-## Hashes SHA-256 (referencia, actualizados el 2 de diciembre de 2026)
+## Hashes SHA-256 (referencia, actualizados el 5 de diciembre de 2026)
 
 | Archivo | SHA-256 (12 primeros) | Tamaño |
 |---|---|---|
-| `ANALISIS_Y_ADOPCION.md` | `1556b0b5f0a6` | 20914 bytes |
-| `INSTALACION.md` | `9be07a3df192` | 13332 bytes |
-| `LEEME_2.0.txt` | `cd69f756a8a2` | 2448 bytes |
-| `api.php` | `bef49885e9c1` | 108620 bytes |
-| `index.html` | `8d9b53a94a79` | 137093 bytes |
+| `DISCLAIMER.md` | `tal cual` · `sin garantías` · `BojosXtu` |
+| `README.md` | `GestGam 2.0` · `hosting compartido` · `php install.php csp` |
+| `ANALISIS_Y_ADOPCION.md` | `540bdb76d02d` | 23025 bytes |
+| `INSTALACION.md` | `8decf3de6875` | 14249 bytes |
+| `LEEME_2.0.txt` | `df6d18c01548` | 3772 bytes |
+| `api.php` | `a9161850cea5` | 139836 bytes |
+| `index.html` | `441341f2cfcd` | 176731 bytes |
 | `install.php` | `3d06e6c6543b` | 78460 bytes |
-| `manual.html` | `f8c7e67d28bb` | 1031621 bytes |
+| `manual.html` | `ca0d6d326bbc` | 1041772 bytes |
 | `manual_ca.html` | `5e8c6ef656dc` | 340 bytes |
-| `test_fases.php` | `a480f1f82b6b` | 11199 bytes |
-| `verificar.php` | `16065ec9c8a9` | 75260 bytes |
 | `logo.png` | `db0b414581c3` | 49258 bytes |
+| `DISCLAIMER.md` | `tal cual` · `sin garantías` · `BojosXtu` |
+| `README.md` | `6fd18c7595b8` | 5359 bytes |
 
-> Tras cada cambio, hay que actualizar los hashes de esta tabla y las comprobaciones
-> de `test_fases.php`. Los marcadores son la comprobación fiable; los hashes son referencia.
+> Tras cada cambio, hay que actualizar los hashes de esta tabla. Los marcadores son la comprobación fiable; los hashes son referencia.

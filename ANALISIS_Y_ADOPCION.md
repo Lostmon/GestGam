@@ -210,3 +210,93 @@ El revisor dio el OK a producción con un checklist de 7 puntos. Verificados con
 - **Correctos**: `GESTGAM_DATA_DIR` fuera de `public_html` (por defecto `../gestgam_data`, con aviso si queda dentro del web root); `GESTGAM_ALLOW_HTTP` sin definir en producción (`http_allowed()` lo comprueba); copia de `gestgam.sqlite` + `app.key` (sin la clave no se leen los secretos 2FA); primer admin vía `install.php` (se borra solo); prueba del flujo completo con un socio real.
 - **CORREGIDO — cron**: el revisor proponía SQL a mano (`DELETE FROM sessions WHERE expires…`). No hace falta: `php api.php cron` ya ejecuta `cleanup()`, que borra sesiones caducadas, intentos viejos, enlaces de invitación caducados y archivos huérfanos, además de la copia automática y las automatizaciones. Una sola línea en el cron.
 - **CORREGIDO — email**: el revisor pedía «fijar `GESTGAM_MAIL_FROM`». Esa variable **no existe**. El remitente es el ajuste `mail_from` en Ajustes, y la app envía con `mail()` de PHP (el SMTP es del hosting, no de GestGam). Además, las invitaciones **no envían email**: devuelven el enlace y el administrador lo comparte manualmente. Corregido en `INSTALACION.md` y fijado con 3 checks en `test_fases.php`.
+
+
+## Mejoras: ficha de grupo, proyectos, correo, asistencia, espacios + 2 bugs
+
+Bugs reportados probando la app:
+- **«null» después de las listas**: `draw()` pasaba `null` como segundo hijo a
+  `body.replaceChildren(...)` y el DOM lo convertía en el texto literal «null».
+  `h()` sí filtra nulos, `replaceChildren` no. Corregido construyendo el array
+  de hijos y añadiendo el aviso de paginación solo cuando hay más páginas.
+- **Belén no salía en Voluntarios**: tenía el *rol* Voluntario en Usuarios pero
+  no existía *ficha* en la colección Voluntarios (son dos cosas distintas: el
+  rol da acceso, la ficha es el registro de voluntariado). Ahora, al guardar un
+  usuario con rol Voluntario, si no tiene ficha se crea automáticamente con su
+  nombre y email (dedup por socio vinculado o email). Para sincronizar a Belén:
+  abrir su usuario en Usuarios y pulsar Guardar.
+
+Mejoras:
+- **Buscador desplegable** (`comboBox` en `index.html`): todos los campos de
+  relación (`ref`/`refs`) se rellenan escribiendo y eligiendo de la lista, con
+  chips en los múltiples. El coordinador del grupo y el responsable de la
+  actividad/proyecto usan el buscador de voluntarios (`pick` en el esquema):
+  el email se coge de la ficha del voluntario.
+- **Ficha de grupo**: asignar actividades (`actividadesBox`), asignar socios
+  (`sociosBox`) y pasar asistencia por actividad (`asistenciaGrupoBox`).
+- **Ficha de actividad**: pasar asistencia por grupo (`asistenciaActividadBox`).
+  Reutiliza `asistencia_get`/`asistencia_save`; solo se guardan las marcas del
+  grupo elegido, sin tocar las de los demás grupos.
+- **Ficha de espacio**: ver dónde se usa (`espaciosBox`: actividades con ese
+  `espacio_id`).
+- **Correo** (`emailForm`): botón *Enviar correo* en fichas con email y en
+  cada fila de Usuarios. Reutiliza el `a_enviar_email` que ya existía (solo a
+  personas registradas y activas, límite 50/hora, audita). Sin UI hasta ahora.
+- **Proyectos**: colección nueva con hook de fechas, búsqueda, menú y manual
+  (sección 24 ES/CA). Permisos como Actividades; el responsable la ve por `own`.
+
+### test_fases.php eliminado (diciembre 2026)
+La verificación estática `test_fases.php` ya no hace falta: se eliminó del
+paquete y se quitaron sus referencias de `MANIFIESTO.md`, `INSTALACION.md`,
+`LEEME_2.0.txt`, `README.md`, `manual.html` y `verificar.php` (que ya no
+exige que exista). La verificación en el servidor es `verificar.php`
+(navegador) o `php -l api.php` (terminal). Las menciones anteriores en este
+registro son históricas y se dejan tal cual.
+
+### Vinculaciones economía–proyectos–grupos–voluntarios (diciembre 2026)
+- **Economía** (ingresos y gastos): nuevos campos `proyecto_id`, `grupo_id`
+  (ya tenía `subvencion_id`) y `voluntario_id`. Los tres primeros valen para
+  ingresos y gastos; `voluntario_id` solo para gastos (regla en `hook()`:
+  un ingreso con voluntario da 422).
+- **Subvenciones**: nuevos campos `proyecto_id` y `grupo_id`.
+- **Fichas**: el proyecto y el grupo muestran sus ingresos, gastos y
+  subvenciones (`economiaBox`, `subvencionesBox`); el voluntario muestra sus
+  gastos. Los campos nuevos son `ref`, así que aparecen solos en los
+  formularios (buscador desplegable) y en las tablas, y la validación de
+  «el registro seleccionado no existe» es la genérica.
+- Manual: sección 25 ES/CA. Checks en `verificar.php` (bloque Vinculaciones).
+
+## Réplica a la revisión externa (diciembre de 2026)
+
+Verificado contra los archivos reales; la revisión acertó en parte y se
+equivocó en parte:
+
+- **test_fases.php (#1): NO estaba obsoleto.** Ya tenía el bloque
+  "SIN MIGRACIÓN" (sin migrate_1x.php, sin pass_legacy). Lo que fallaba
+  era que la sincronización había restaurado `migrate_1x.php` en la
+  carpeta: se eliminó. El test ahora pasa ese bloque.
+- **Rol Junta (#2): P() SÍ incluye Junta** como 6º parámetro. Su ámbito
+  intencionado es estrecho: solo `tareas` en `own`. No es un bug, era
+  falta de documentación: ahora está documentado en README y fijado
+  con checks en test_fases.php.
+- **.gitignore (#4): no existía en la carpeta.** Creado (secretos, datos,
+  backups). SECURITY.md creado. CI mínimo creado. CHANGELOG v2.0.0 creado.
+- **Discrepancias (#9): ciertas.** README decía 1305 líneas de api.php
+  (son 1738) e INSTALACION decía 30 comprobaciones (son 86). Corregidas.
+- **Gobernanza (#13): se mantiene el DISCLAIMER.** Se añadió al README
+  una aceptación explícita: quien adopte GestGam asume mantenimiento,
+  backups e incidencias.
+- **Pendiente del adoptante:** crear la release/tag v2.0.0 en GitHub con
+  las notas de CHANGELOG.md, y probar mail()/cron/autoborrado en el
+  hosting real.
+
+### verificar.php eliminado (diciembre de 2026)
+
+`verificar.php` también sale del paquete, igual que `test_fases.php`.
+La verificación pasa a ser: `php -l api.php` + `php -l install.php`,
+CI en GitHub en cada push, y pruebas funcionales en el servidor.
+La línea CSP para actualizar el `.htaccess` sale con
+`php install.php csp`. La CI además comprueba que `verificar.php`,
+`test_fases.php` y `migrate_1x.php` no vuelvan a aparecer por la
+sincronización. Las menciones anteriores a `verificar.php` en este
+registro son históricas y se dejan tal cual.

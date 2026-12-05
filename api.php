@@ -37,7 +37,7 @@ function db():PDO{
   $p->exec('PRAGMA synchronous=FULL');
   return $p;
 }
-function q(string $sql,array $p=[]):PDOStatement{ $s=db()->prepare($sql); $s->execute($p); return $s; }
+function q(string $sql,array $p=[]):PDOStatement{ $s=db()->prepare($sql); $s->execute($p); if(preg_match('/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i',$sql)) $GLOBALS['gg_rec_cache']=[]; return $s; }
 function qa(string $sql,array $p=[]):array{ return q($sql,$p)->fetchAll(); }
 function q1(string $sql,array $p=[]){ $r=q($sql,$p)->fetch(); return $r===false?null:$r; }
 function qv(string $sql,array $p=[]){ $r=q($sql,$p)->fetch(PDO::FETCH_NUM); return $r===false?null:$r[0]; }
@@ -321,7 +321,7 @@ function schema():array{
   'mensajes'=>['l'=>'Mensajes','title'=>['asunto'],'f'=>[
      'para_email'=>$em('Para',1),'asunto'=>$s('Asunto',150,1),'cuerpo'=>$x('Mensaje',3000,1),'de_email'=>$em('De'),'leido'=>$b('Leído')],
      'ro'=>['de_email'],'own'=>['para_email','de_email'],'r'=>P('own','own','own','own',''),'c'=>$W,'cf'=>['para_email','asunto','cuerpo'],
-     'force'=>['de_email'=>'@email','leido'=>false],'u'=>$W,'uf'=>['leido'],'d'=>$W],
+     'sys'=>['de_email'=>'@email'],'u'=>$W,'uf'=>['leido'],'d'=>$W],
   'documentos'=>['l'=>'Documentos','title'=>['titulo'],'f'=>[
      'titulo'=>$s('Título',150,1),'categoria'=>$en('Categoría',['Estatutos','Actas','Memorias','Protocolos','Otros'],'Otros',1),'fecha'=>$d('Fecha'),
      'entidad'=>$en('Vinculado a',['General','Grupo','Proyecto','Subvención','Actividad','Socio','Voluntario'],'General'),'entidad_id'=>$i('ID del registro vinculado',0,100000000),
@@ -376,7 +376,7 @@ function schema():array{
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'ideas'=>['l'=>'Ideas y propuestas','title'=>['titulo'],'f'=>['titulo'=>$s('Título',150,1),'descripcion'=>$x('Descripción',1500),
      'estado'=>$en('Estado',['Nueva','En estudio','Aprobada','Descartada'],'Nueva',1)],
-     'ro'=>['estado'],'r'=>P('all','all','own','own',''),'c'=>$W,'cf'=>['titulo','descripcion'],'u'=>$ST,'uf'=>['titulo','descripcion','estado'],'d'=>['Admin']],
+     'r'=>P('all','all','own','own',''),'c'=>$W,'cf'=>['titulo','descripcion'],'u'=>$ST,'uf'=>['titulo','descripcion','estado'],'d'=>['Admin']],
   'notificaciones'=>['l'=>'Avisos','title'=>['titulo'],'f'=>['titulo'=>$s('Título',150,1),'cuerpo'=>$x('Texto',1000),
      'para_rol'=>$en('Dirigido a',['Todos','Admin','Editor','Voluntario','Socio'],'Todos',1),'para_email'=>$em('O a una persona'),'fecha'=>$d('Fecha')],
      'r'=>P('all','all','auth','auth','auth'),'rf'=>fn($d,$u)=>!empty($d['para_email'])?$d['para_email']===$u['email']:(($d['para_rol']??'Todos')==='Todos'||in_array($d['para_rol'],$u['roles'],true)),
@@ -436,8 +436,12 @@ function force_val($v,array $u){ return $v==='@email'?$u['email']:($v==='@uid'?(
 /* ---------- Acceso a registros y permisos ---------- */
 function rec_cast(array $r):array{ $r['id']=(int)$r['id']; $r['version']=(int)$r['version']; $r['data']=jd($r['data'])?:[]; return $r; }
 function rec_all(string $col,bool $deleted=false):array{
+  /* Caché por petición: antes cada rec_all() releía y decodificaba toda la tabla
+     (el informe o el panel lo hacían 10+ veces). q() la invalida en cualquier escritura. */
+  $k=$col.'|'.($deleted?'1':'0');
+  if(isset($GLOBALS['gg_rec_cache'][$k])) return $GLOBALS['gg_rec_cache'][$k];
   $o=[]; foreach(qa('SELECT id,data,owner_id,version,created_at,updated_at,deleted_at FROM records WHERE col=? AND deleted_at IS '.($deleted?'NOT ':'').'NULL ORDER BY id DESC',[$col]) as $r) $o[]=rec_cast($r);
-  return $o;
+  return $GLOBALS['gg_rec_cache'][$k]=$o;
 }
 function rec_get(string $col,int $id,bool $any=false){
   $r=q1('SELECT id,data,owner_id,version,created_at,updated_at,deleted_at FROM records WHERE col=? AND id=?'.($any?'':' AND deleted_at IS NULL'),[$col,$id]);
@@ -494,9 +498,18 @@ function project(string $col,array $r,array $u):array{
 /* ---------- Reglas de negocio por colección (se ejecutan siempre en el servidor) ---------- */
 /* Filtro clínico: sin datos de salud en estas colecciones. */
 function is_clinical(string $t):bool{ $t=' '.mb_strtolower($t,'UTF-8').' ';
-  $rx='/\b(depresi|ansiedad|ansios|psiqui|psicol|terapia|trastorno|bipolar|esquizof|autismo|tdah|adicci|alcoholismo|drogodepend|demencia|alzheimer|párkinson|parkinson|cáncer|cancer|tumor|diabetes|hipertens|asma|epilepsia|fobia|anorexia|bulimia|insomnio|estrés postraum|tept|duelo patol|suicid|autolesi|medicaci|tratamiento|diagnóstico|diagnostico|síntoma|sintoma|enfermedad|patología|patologia|clínic|clinic|sanitari|hospital|médic|medic|paciente|psicó|psico)\w*/u';
+  $rx='/\b(depresi|ansiedad|ansios|trastorno|bipolar|esquizof|autismo|tdah|adicci|alcoholismo|drogodepend|demencia|alzheimer|párkinson|parkinson|cáncer|cancer|tumor|diabetes|hipertens|asma|epilepsia|fobia|anorexia|bulimia|insomnio|estrés postraum|tept|duelo patol|suicid|autolesi|patología|patologia)\w*/u';
   return (bool)preg_match($rx,$t); }
-function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id):void{
+/* Aviso clínico (no bloqueo): si el texto menciona un diagnóstico o condición
+   concreta, el servidor responde 422 con code clinical_warning, salvo que la
+   petición confirme con confirm_clinical=true. La confirmación se audita con
+   el nombre del campo, nunca con el texto. */
+function clinical_check(string $col,string $campo,string $texto,bool $confirmado,array $u,?int $id):void{
+  if(!is_clinical($texto)) return;
+  if(!$confirmado) fail('Este texto parece contener un dato clínico ('.$campo.'). Revisa que no sea información de salud; si es necesario guardarlo tal cual, confirma el aviso.',422,['code'=>'clinical_warning','campo'=>$campo]);
+  audit('clinical_override',$col,$id,['campo'=>$campo],$u);
+}
+function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,array $in=[]):void{
   $today=date('Y-m-d');
   switch($col){
   case 'socios':
@@ -506,7 +519,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id):vo
     if(($d['estado']??'')==='Baja'){ if(empty($d['fecha_baja'])) $d['fecha_baja']=$old['fecha_baja']??$today; } else unset($d['fecha_baja']);
     if(!empty($old['anonimizado'])) $d['anonimizado']=true;
     if(!empty($d['consentimiento'])&&empty($d['consentimiento_fecha'])) $d['consentimiento_fecha']=$today;
-    if(is_clinical((string)($d['notas']??''))) fail('Las notas administrativas no deben contener datos clínicos ni de salud',422);
+    clinical_check($col,'notas',(string)($d['notas']??''),!empty($in['confirm_clinical']),$u,$id);
     break;
   case 'grupos':
     if(!empty($d['hora_inicio'])&&!empty($d['hora_fin'])&&$d['hora_fin']<=$d['hora_inicio']) fail('La hora de fin debe ser posterior a la de inicio',422);
@@ -570,13 +583,13 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id):vo
   case 'acompanamientos':
     $v=user_by_email($d['voluntario_email']);
     if(!$v||$v['estado']!=='Activo'||!in_array('Voluntario',$v['roles'],true)) fail('El voluntario/a debe ser un usuario activo con rol Voluntario',422);
-    if(is_clinical((string)($d['objetivo']??''))) fail('El objetivo no debe contener datos clínicos ni de salud',422);
+    clinical_check($col,'objetivo',(string)($d['objetivo']??''),!empty($in['confirm_clinical']),$u,$id);
     break;
   case 'acompanamiento_sesiones':
     $a=rec_get('acompanamientos',(int)$d['acompanamiento_id']); if(!$a) fail('Acompañamiento no encontrado',404);
     if(!is_priv($u)&&(strcasecmp((string)($a['data']['voluntario_email']??''),$u['email'])!==0||($a['data']['estado']??'')!=='Activo')) fail('Este acompañamiento no es tuyo o no está activo',403);
     if($d['fecha']>$today) fail('No se pueden registrar sesiones futuras',422);
-    if(is_clinical((string)($d['resumen']??''))) fail('El resumen no debe contener datos clínicos ni de salud',422);
+    clinical_check($col,'resumen',(string)($d['resumen']??''),!empty($in['confirm_clinical']),$u,$id);
     break;
   case 'tareas':
     if(!is_priv($u)&&strcasecmp((string)($d['asignado_email']??''),$u['email'])!==0) fail('Solo puedes asignarte tareas a ti mismo',403);
@@ -673,9 +686,13 @@ function rec_write(string $col,string $op,?int $id,array $in,array $u):array{
       $raw=[]; foreach($S['f'] as $k=>$sp) if(isset($sp['def'])) $raw[$k]=$sp['def'];
       foreach($fields as $k) if(array_key_exists($k,$in)) $raw[$k]=$in[$k];
       if(!$priv) foreach($S['force']??[] as $k=>$v) $raw[$k]=force_val($v,$u);
+      /* sys: valores del sistema en la creación. Se aplican siempre (también a
+         privados) y después de los campos, así que un valor enviado por el
+         cliente nunca puede sobrescribirlos. */
+      foreach($S['sys']??[] as $k=>$v) $raw[$k]=force_val($v,$u);
     }
     $d=build_data($S,$raw);
-    hook($col,$op,$d,$old,$u,$id);
+    hook($col,$op,$d,$old,$u,$id,$in);
     $now=time();
     if($op==='update'){
       $ch=[]; foreach(array_unique(array_merge(array_keys($d),array_keys($old))) as $k) if(($d[$k]??null)!==($old[$k]??null)) $ch[]=$k;
@@ -696,6 +713,64 @@ function insert_rec(string $col,array $d,?int $owner=null):int{
   q('INSERT INTO records(col,id,data,owner_id,version,created_at,updated_at) VALUES(?,?,?,?,1,?,?)',[$col,$rid,je($d),$owner,$now,$now]);
   return $rid;
 }
+/* ---------- Integridad referencial al borrar: sin vínculos huérfanos ----------
+   Al mandar un registro a la papelera: 1) se quita su id de todos los campos refs
+   (listas de pertenencia: socios.grupos, actividades.grupos/voluntarios…),
+   2) los campos ref que apuntan a él se ponen a null, salvo en colecciones de
+   histórico (asistencias, pagos, horas, economía, subvenciones, donativos)
+   donde el vínculo ES el registro, 3) los hijos sin sentido sin su padre se
+   borran en cascada (sesión→horas, acompañamiento→sesiones, tarea→comentarios,
+   actividad→reservas, grupo→lista de espera, evento→entradas), 4) los documentos
+   vinculados a él pasan a General, 5) los usuarios pierden su socio_id si era ese. */
+function refs_scrub(string $col,int $id,array &$seen=[]):void{
+  $key=$col.':'.$id; if(isset($seen[$key])) return; $seen[$key]=1;
+  $S=schema();
+  $keep=['asistencias','pagos','horas','economia','subvenciones','donativos'];
+  $cascade=[
+    'acompanamiento_sesiones'=>[['horas','sesion_id']],
+    'acompanamientos'=>[['acompanamiento_sesiones','acompanamiento_id']],
+    'tareas'=>[['comentarios','tarea_id']],
+    'actividades'=>[['reservas','actividad_id']],
+    'grupos'=>[['lista_espera','grupo_id']],
+    'eventos'=>[['entradas','evento_id']],
+  ];
+  foreach($cascade[$col]??[] as [$tcol,$field]){
+    foreach(rec_all($tcol) as $r){
+      if((int)($r['data'][$field]??0)===$id){
+        q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),$tcol,(int)$r['id']]);
+        refs_scrub($tcol,(int)$r['id'],$seen);
+      }
+    }
+  }
+  foreach($S as $tcol=>$def){
+    if($tcol===$col) continue;
+    foreach($def['f'] as $field=>$sp){
+      if(($sp['t']??'')==='refs'&&($sp['c']??'')===$col){
+        foreach(rec_all($tcol) as $r){
+          $v=(array)($r['data'][$field]??[]); if(!in_array($id,$v,true)) continue;
+          $d=$r['data']; $d[$field]=array_values(array_filter($v,fn($x)=>(int)$x!==$id));
+          q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[je($d),time(),$tcol,(int)$r['id']]);
+        }
+      } elseif(($sp['t']??'')==='ref'&&($sp['c']??'')===$col&&!in_array($tcol,$keep,true)){
+        foreach(rec_all($tcol) as $r){
+          if((int)($r['data'][$field]??0)!==$id) continue;
+          $d=$r['data']; $d[$field]=null;
+          q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[je($d),time(),$tcol,(int)$r['id']]);
+        }
+      }
+    }
+  }
+  $ent=['grupos'=>'Grupo','proyectos'=>'Proyecto','subvenciones'=>'Subvención','actividades'=>'Actividad','socios'=>'Socio','voluntarios'=>'Voluntario'][$col]??null;
+  if($ent!==null){
+    foreach(rec_all('documentos') as $r){
+      if(($r['data']['entidad']??'')!==$ent||(int)($r['data']['entidad_id']??0)!==$id) continue;
+      $d=$r['data']; $d['entidad']='General'; $d['entidad_id']=null;
+      q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[je($d),time(),'documentos',(int)$r['id']]);
+    }
+  }
+  if($col==='socios') q('UPDATE users SET socio_id=NULL WHERE socio_id=?',[$id]);
+}
+
 function rec_delete(string $col,int $id,array $u):void{
   $S=schema()[$col]??fail('Colección desconocida',404);
   tx(function() use($col,$id,$u,$S){
@@ -703,7 +778,7 @@ function rec_delete(string $col,int $id,array $u):void{
     if(!role_in($u,$S['d']??[])||(!is_priv($u)&&!is_own($col,$row,$u))) fail('No puedes eliminar este registro',403);
     if($col==='horas'&&!is_priv($u)&&($row['data']['estado']??'')!=='Pendiente') fail('Solo puedes eliminar horas pendientes',403);
     q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),$col,$id]);
-    if($col==='acompanamiento_sesiones'){ foreach(rec_all('horas') as $hr){ if((int)($hr['data']['sesion_id']??0)===$id) q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),'horas',(int)$hr['id']]); } }
+    refs_scrub($col,$id);
     audit('delete',$col,$id,null,$u);
   });
 }
@@ -840,15 +915,13 @@ function vol_socio_para(array $u):array{
     foreach(rec_all('socios') as $s){ if(strtolower(trim((string)($s['data']['email']??'')))===$em) $c[]=$s; }
     if(count($c)===1) return [(int)$c[0]['id'],$c[0],'email'];
   }
-  $nm=trim((string)($u['nombre']??''));
-  if($nm!==''){ $c=[];
-    foreach(rec_all('socios') as $s){ $full=trim(trim((string)($s['data']['nombre']??'')).' '.trim((string)($s['data']['apellidos']??'')));
-      if(mb_strtolower($full)===mb_strtolower($nm)||mb_strtolower(trim((string)($s['data']['nombre']??'')))===mb_strtolower($nm)) $c[]=$s; }
-    if(count($c)===1) return [(int)$c[0]['id'],$c[0],'nombre'];
-  }
   return [null,null,null];
 }
-function heal_voluntarios():array{
+/* Autocuración de fichas de voluntario. Solo se ejecuta en puntos explícitos
+   (guardar usuario, reparar voluntarios, cron); nunca en lecturas. Cada ficha
+   autocreada o restaurada deja una entrada de auditoría. */
+function heal_voluntarios(?array $actor=null):array{
+  return tx(function() use($actor){
   $creadas=0; $restauradas=0;
   foreach(qa('SELECT * FROM users WHERE estado<>?',['Bloqueado']) as $u){
     $roles=jd($u['roles'])?:[];
@@ -869,23 +942,24 @@ function heal_voluntarios():array{
       }
     }
     if($existe) continue;
-    if($borrada){ q('UPDATE records SET deleted_at=NULL,version=version+1,updated_at=? WHERE col=? AND id=?',[time(),'voluntarios',(int)$borrada['id']]); $restauradas++; continue; }
-    insert_rec('voluntarios',['socio_id'=>$socio,'nombre'=>$vnombre,'email'=>$vemail,'estado'=>'Activo','fecha_alta'=>date('Y-m-d')],(int)$u['id']); $creadas++;
+    if($borrada){ q('UPDATE records SET deleted_at=NULL,version=version+1,updated_at=? WHERE col=? AND id=?',[time(),'voluntarios',(int)$borrada['id']]); $restauradas++; audit('voluntario_autocreado','voluntarios',(int)$borrada['id'],['usuario_id'=>(int)$u['id'],'modo'=>'restaurada'],$actor); continue; }
+    $rid=insert_rec('voluntarios',['socio_id'=>$socio,'nombre'=>$vnombre,'email'=>$vemail,'estado'=>'Activo','fecha_alta'=>date('Y-m-d')],(int)$u['id']); $creadas++; audit('voluntario_autocreado','voluntarios',$rid,['usuario_id'=>(int)$u['id'],'modo'=>'creada'],$actor);
   }
   return ['creadas'=>$creadas,'restauradas'=>$restauradas];
+  });
 }
 /* Reparar voluntarios: ejecuta la autocuración y devuelve un informe por usuario
    con rol Voluntario, para ver dentro de la app por qué alguien no aparece. */
 function a_voluntarios_reparar(array $in,array $u){
   need($u,['Admin']); $rep=['creadas'=>0,'restauradas'=>0];
-  try{ $rep=heal_voluntarios(); }catch(Throwable $e){}
+  try{ $rep=heal_voluntarios($u); }catch(Throwable $e){}
   $fichas=rec_all('voluntarios'); $informe=[];
   foreach(qa('SELECT * FROM users WHERE estado<>?',['Bloqueado']) as $usr){
     $roles=jd($usr['roles'])?:[];
     if(!in_array('Voluntario',$roles,true)) continue;
     [$socio,$srec,$modo]=vol_socio_para($usr);
     [$vnombre,$vemail]=vol_datos($usr,$srec);
-    $socio_txt=$modo==='enlazado'?'Socio enlazado':($modo==='email'?'Socio encontrado por email (se enlazó)':($modo==='nombre'?'Socio encontrado por nombre':'Sin socio: ningún socio con ese email ni nombre'));
+    $socio_txt=$modo==='enlazado'?'Socio enlazado':($modo==='email'?'Socio encontrado por email (se enlazó)':'Sin socio: ningún socio con ese email');
     $tiene=false;
     foreach($fichas as $vr){ $d=$vr['data'];
       if($socio&&(int)($d['socio_id']??0)===$socio){ $tiene=true; break; }
@@ -904,7 +978,6 @@ function a_voluntario_materializar(array $in,array $u){
   $roles=jd($usr['roles'])?:[];
   if(!in_array('Voluntario',$roles,true)) fail('Ese usuario no tiene rol Voluntario',422);
   if(!is_priv($u)&&strcasecmp((string)$u['email'],(string)$usr['email'])!==0) fail('No tienes acceso',403);
-  try{ heal_voluntarios(); }catch(Throwable $e){}
   $socio=$usr['socio_id']?(int)$usr['socio_id']:null;
   foreach(rec_all('voluntarios') as $vr){
     $d=$vr['data'];
@@ -914,13 +987,16 @@ function a_voluntario_materializar(array $in,array $u){
   $srec=$socio?rec_get('socios',$socio):null;
   [$vnombre,$vemail]=vol_datos($usr,$srec);
   if($vnombre===''||$vemail==='') fail('No se pudo crear la ficha: falta nombre o email',422);
-  $rid=insert_rec('voluntarios',['socio_id'=>$socio,'nombre'=>$vnombre,'email'=>$vemail,'estado'=>'Activo','fecha_alta'=>date('Y-m-d')],$uid);
+  $rid=tx(function() use($socio,$vnombre,$vemail,$uid,$u){
+    $rid=insert_rec('voluntarios',['socio_id'=>$socio,'nombre'=>$vnombre,'email'=>$vemail,'estado'=>'Activo','fecha_alta'=>date('Y-m-d')],$uid);
+    audit('voluntario_autocreado','voluntarios',$rid,['usuario_id'=>$uid,'modo'=>'creada'],$u);
+    return $rid;
+  });
   $vr=rec_get('voluntarios',$rid); return ['rec'=>out_rec($vr,project('voluntarios',$vr,$u))];
 }
 function a_list(array $in,array $u){
   $col=(string)($in['col']??''); $S=schema()[$col]??fail('Colección desconocida',404);
   $scope=read_scope($col,$u); if($scope==='') fail('No tienes acceso a esta sección',403);
-  if($col==='voluntarios'){ try{ heal_voluntarios(); }catch(Throwable $e){} }
   $del=!empty($in['deleted']); if($del&&!has_role($u,['Admin'])) fail('Solo el administrador puede ver la papelera',403);
   $qs=mb_strtolower(trim((string)($in['q']??''))); $lim=min(500,max(1,(int)($in['limit']??200))); $off=max(0,(int)($in['offset']??0));
   $rows=[]; foreach(rec_all($col,$del) as $r){
@@ -984,8 +1060,8 @@ function asis_fechas(array $a,?array $g):array{
   $map=['L'=>1,'M'=>2,'X'=>3,'J'=>4,'V'=>5,'S'=>6,'D'=>7]; $dias=[];
   foreach((array)($g['data']['dias']??[]) as $x) if(isset($map[$x])) $dias[]=$map[$x];
   $out=[]; $t=strtotime($ini); $end=strtotime($fin);
-  while($t!==false&&$t<=$end&&count($out)<400){ if(!$dias||in_array((int)date('N',$t),$dias,true)) $out[]=date('Y-m-d',$t); $t=strtotime('+1 day',$t); }
-  return $out?:[$ini];
+  while($t!==false&&$t<=$end&&count($out)<1200){ if(!$dias||in_array((int)date('N',$t),$dias,true)) $out[]=date('Y-m-d',$t); $t=strtotime('+1 day',$t); }
+  return $out;
 }
 function asis_fecha_defecto(array $fechas):string{
   $hoy=date('Y-m-d'); if(in_array($hoy,$fechas,true)) return $hoy;
@@ -1004,7 +1080,7 @@ function a_asistencia_get(array $in,array $u){
   if(!act_for($a,$u)) fail('No puedes gestionar la asistencia de esta actividad',403);
   $g=!empty($in['grupo_id'])?rec_get('grupos',(int)$in['grupo_id']):null;
   $fechas=asis_fechas($a,$g);
-  $fecha=(string)($in['fecha']??''); if($fecha===''||!in_array($fecha,$fechas,true)) $fecha=asis_fecha_defecto($fechas);
+  $fecha=(string)($in['fecha']??''); if($fecha===''||!in_array($fecha,$fechas,true)) $fecha=$fechas?asis_fecha_defecto($fechas):'';
   $soc=[]; foreach(act_socios($a) as $id=>$n) $soc[]=['id'=>$id,'nombre'=>$n];
   $vol=[]; $vids=[]; foreach((array)($a['data']['voluntarios']??[]) as $vid){ $vr=rec_get('voluntarios',(int)$vid); if($vr){ $vol[]=['id'=>(int)$vid,'nombre'=>trim((string)($vr['data']['nombre']??''))]; $vids[(int)$vid]=true; } }
   $resp=strtolower(trim((string)($a['data']['responsable_email']??''))); if($resp!==''){ foreach(rec_all('voluntarios') as $vr){ if(strcasecmp((string)($vr['data']['email']??''),$resp)===0&&empty($vids[(int)$vr['id']])){ $vol[]=['id'=>(int)$vr['id'],'nombre'=>trim((string)($vr['data']['nombre']??''))]; break; } } }
@@ -1013,7 +1089,9 @@ function a_asistencia_get(array $in,array $u){
     if(($r['data']['fecha']??$a['data']['fecha'])!==$fecha) continue;
     if(!empty($r['data']['voluntario_id'])) $vmarks[(string)$r['data']['voluntario_id']]=asis_estado($r['data']); elseif(!empty($r['data']['socio_id'])) $marks[(string)$r['data']['socio_id']]=asis_estado($r['data']); }
   audit('read','asistencias',$a['id'],null,$u);
-  return ['actividad'=>['id'=>$a['id'],'titulo'=>$a['data']['titulo'],'fecha'=>$a['data']['fecha']],'fechas'=>$fechas,'fecha'=>$fecha,'socios'=>$soc,'marks'=>(object)$marks,'voluntarios'=>$vol,'vmarks'=>(object)$vmarks];
+  return ['actividad'=>['id'=>$a['id'],'titulo'=>$a['data']['titulo'],'fecha'=>$a['data']['fecha'],'fecha_fin'=>$a['data']['fecha_fin']??$a['data']['fecha']],
+    'grupo_dias'=>$g?(array)($g['data']['dias']??[]):null,'grupo_nombre'=>$g?($g['data']['nombre']??''):null,
+    'fechas'=>$fechas,'fecha'=>$fecha,'socios'=>$soc,'marks'=>(object)$marks,'voluntarios'=>$vol,'vmarks'=>(object)$vmarks];
 }
 function a_asistencia_save(array $in,array $u){
   $a=rec_get('actividades',(int)($in['actividad_id']??0)); if(!$a) fail('Actividad no encontrada',404);
@@ -1331,7 +1409,7 @@ function a_users_pick(array $in,array $u){
   return ['users'=>$o];
 }
 function a_users_list(array $in,array $u){
-  need($u,['Admin']); try{ heal_voluntarios(); }catch(Throwable $e){}
+  need($u,['Admin']);
   $o=[];
   foreach(qa('SELECT id,email,nombre,roles,estado,totp_secret,last_login,socio_id,token_exp FROM users ORDER BY id') as $r)
     $o[]=['id'=>(int)$r['id'],'email'=>$r['email'],'nombre'=>$r['nombre'],'roles'=>jd($r['roles'])?:[],'estado'=>$r['estado'],'totp'=>!empty($r['totp_secret']),'last_login'=>$r['last_login']?(int)$r['last_login']:null,'socio_id'=>$r['socio_id']?(int)$r['socio_id']:null,'invite_pending'=>!empty($r['token_exp'])&&(int)$r['token_exp']>time()];
@@ -1365,17 +1443,7 @@ function a_user_save(array $in,array $u){
       $id=(int)db()->lastInsertId(); $tok=new_token($id); audit('user_create','users',$id,['roles'=>$roles],$u);
     }
     // Sincronizar ficha de voluntario: un usuario con rol Voluntario debe aparecer en Voluntarios.
-    if(in_array('Voluntario',$roles,true)){
-      [$socio,$srec,$modo]=vol_socio_para(['socio_id'=>$socio,'email'=>$old['email']??($email??''),'nombre'=>$nombre]);
-      if($modo==='email') q('UPDATE users SET socio_id=? WHERE id=?',[$socio,$id]);
-      [$vnombre,$vemail]=vol_datos(['socio_id'=>$socio,'email'=>$old['email']??($email??''),'nombre'=>$nombre],$srec);
-      $vex=false;
-      foreach(rec_all('voluntarios') as $vr){
-        if($srec&&(int)($vr['data']['socio_id']??0)===$socio){$vex=true;break;}
-        if($vemail!==''&&strtolower((string)($vr['data']['email']??''))===$vemail){$vex=true;break;}
-      }
-      if(!$vex&&$vnombre!==''&&$vemail!=='') insert_rec('voluntarios',['socio_id'=>$socio,'nombre'=>$vnombre,'email'=>$vemail,'estado'=>'Activo','fecha_alta'=>date('Y-m-d')],(int)$u['id']);
-    }
+    if(in_array('Voluntario',$roles,true)) heal_voluntarios($u);
   });
   return ['id'=>$id,'invite'=>$tok];
 }
@@ -1386,34 +1454,58 @@ function a_user_invite(array $in,array $u){
 }
 /* La ficha de usuario permite cambiar la contraseña y enviarla por correo.
    Solo Admin, con reautenticación. Cierra las sesiones del usuario y registra la acción. */
+/* Dirección de la aplicación para los enlaces por correo (ajuste app_url).
+   Solo https://, sin parámetros ni fragmentos; nunca se usa el encabezado Host. */
+function app_url_valid(string $v):string{
+  $v=trim($v);
+  if($v==='') return '';
+  $p=parse_url($v);
+  if(!$p||($p['scheme']??'')!=='https'||empty($p['host'])||!empty($p['query'])||!empty($p['fragment'])||!empty($p['user'])||!empty($p['pass'])) fail('La dirección de la aplicación debe ser una URL https:// válida, sin parámetros ni fragmentos (p. ej. https://tu-dominio/GestGam/)',422);
+  return rtrim($v,'/');
+}
+function app_url():string{
+  $v=app_url_valid((string)setting('app_url',''));
+  if($v==='') fail('Configura la dirección de la aplicación (app_url) en Ajustes antes de enviar el enlace',422);
+  return $v;
+}
 function a_user_set_password(array $in,array $u){
   need($u,['Admin']); reauth($u,$in);
   $id=(int)($in['id']??0); $x=q1('SELECT * FROM users WHERE id=?',[$id]); if(!$x) fail('Usuario no encontrado',404);
   if($id===(int)$u['id']) fail('Para cambiar tu propia contraseña usa «Seguridad de mi cuenta»',422);
-  $new=(string)($in['password']??''); pw_check($new,$x['email']);
-  $send=!empty($in['send_email']); $email_enviado=false;
+  $send=!empty($in['send_email']);
   if($send){
+    /* Enlace de un solo uso, no contraseña: mismo mecanismo que user_invite
+       (token aleatorio, solo el hash en la base de datos, caduca en 72 h). */
     $from=(string)setting('mail_from','');
     if(!filter_var($from,FILTER_VALIDATE_EMAIL)) fail('Configura el remitente en Ajustes antes de enviar emails',422);
     if(rl_hits('mail','u:'.$u['id'],3600)+1>50) fail('Límite de 50 emails por hora',429);
+    $base=app_url();
+    $tok=tx(function() use($id,$u){
+      $t=new_token($id);
+      q('DELETE FROM sessions WHERE user_id=?',[$id]);
+      audit('password_reset_link','users',$id,null,$u);
+      return $t;
+    });
+    $org=(string)setting('org_nombre','GestGam');
+    $link=$base.'/#set='.$tok;
+    $asunto='Crea tu contraseña de '.$org;
+    $cuerpo="Hola ".($x['nombre']?:$x['email']).",\n\nUn administrador de ".$org." (GestGam) te ha enviado un enlace para que crees tu contraseña de acceso.\n\n".$link."\n\nEl enlace caduca en 72 horas y solo sirve una vez.\n\nSi no esperabas este mensaje, avisa a la entidad. No respondas a este correo.";
+    $h="From: $from\r\nReply-To: $from\r\nContent-Type: text/plain; charset=UTF-8\r\nX-Mailer: GestGam";
+    $email_enviado=false;
+    if(@mail($x['email'],'=?UTF-8?B?'.base64_encode($asunto).'?=',wordwrap($cuerpo,70,"\n",false),$h)){ $email_enviado=true; rl_add('mail','u:'.$u['id']); }
+    return ['email_enviado'=>$email_enviado];
   }
+  $new=(string)($in['password']??''); pw_check($new,$x['email']);
   tx(function() use($id,$new,$u){
     q('UPDATE users SET pass_hash=?,pw_changed_at=? WHERE id=?',[pw_hash($new),time(),$id]);
     q('DELETE FROM sessions WHERE user_id=?',[$id]);
     audit('password_reset_admin','users',$id,null,$u);
   });
-  if($send){
-    $org=(string)setting('org_nombre','GestGam');
-    $asunto='Tu nueva contraseña de '.$org;
-    $cuerpo="Hola ".($x['nombre']?:$x['email']).",\n\nTu contraseña de acceso a ".$org." (GestGam) ha sido cambiada por un administrador.\n\nTu nueva contraseña es:\n\n".$new."\n\nEntra en la aplicación y cámbiala en cuanto puedas desde «Seguridad de mi cuenta».\n\nSi no esperabas este cambio, avisa a la entidad.";
-    $h="From: $from\r\nReply-To: $from\r\nContent-Type: text/plain; charset=UTF-8\r\nX-Mailer: GestGam";
-    if(@mail($x['email'],'=?UTF-8?B?'.base64_encode($asunto).'?=',wordwrap($cuerpo,70,"\n",false),$h)){ $email_enviado=true; rl_add('mail','u:'.$u['id']); }
-  }
-  return ['email_enviado'=>$email_enviado];
+  return ['email_enviado'=>false];
 }
 function a_user_logout_all(array $in,array $u){ need($u,['Admin']); $id=(int)($in['id']??0); q('DELETE FROM sessions WHERE user_id=?',[$id]); audit('user_logout_all','users',$id,null,$u); return []; }
 function settings_all():array{
-  $d=['org_nombre'=>'Asociación','mail_from'=>'','max_horas_dia'=>'12','retencion_anios'=>'5','require_2fa_privileged'=>'1'];
+  $d=['org_nombre'=>'Asociación','mail_from'=>'','max_horas_dia'=>'12','retencion_anios'=>'5','require_2fa_privileged'=>'1','app_url'=>''];
   foreach($d as $k=>$v) $d[$k]=(string)setting($k,$v); return $d;
 }
 function a_settings_get(array $in,array $u){ need($u,['Admin']); return ['settings'=>settings_all()]; }
@@ -1421,6 +1513,7 @@ function a_settings_save(array $in,array $u){
   need($u,['Admin']); $s=(array)($in['settings']??[]); $new=[];
   $new['org_nombre']=(string)vfield(['t'=>'s','l'=>'Nombre de la entidad','max'=>80,'req'=>1],$s['org_nombre']??null);
   $new['mail_from']=(string)(vfield(['t'=>'e','l'=>'Remitente de emails'],$s['mail_from']??null)??'');
+  $new['app_url']=app_url_valid((string)($s['app_url']??''));
   $new['max_horas_dia']=(string)vfield(['t'=>'n','l'=>'Máximo de horas por día','min'=>1,'max'=>24,'req'=>1],$s['max_horas_dia']??null);
   $new['retencion_anios']=(string)vfield(['t'=>'i','l'=>'Años de conservación','min'=>1,'max'=>30,'req'=>1],$s['retencion_anios']??null);
   $new['require_2fa_privileged']=(!empty($s['require_2fa_privileged'])&&$s['require_2fa_privileged']!=='0')?'1':'0';
@@ -1570,7 +1663,7 @@ function run_automations():void{
 }
 function cli(array $argv):void{
   $c=$argv[1]??'help';
-  if($c==='cron'){ cleanup(); auto_backup(); tx(function(){ run_automations(); }); echo "cron ok\n"; }
+  if($c==='cron'){ cleanup(); auto_backup(); tx(function(){ heal_voluntarios(); run_automations(); }); echo "cron ok\n"; }
   elseif($c==='cleanup'){ cleanup(); echo "ok\n"; }
   elseif($c==='backup'){ auto_backup(); echo "ok\n"; }
   else echo "Uso: php api.php cron|cleanup|backup\n";

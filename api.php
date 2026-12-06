@@ -4,7 +4,7 @@
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
  */
-const GG_VERSION='2.0.1';
+const GG_VERSION='2.0.4';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -311,12 +311,12 @@ function schema():array{
      'grupos'=>$refs('Grupos','grupos'),'roles'=>$ms('Roles',['Socio','Voluntario','Junta']),
      'consentimiento'=>$b('Consentimiento RGPD'),'consentimiento_fecha'=>$d('Fecha del consentimiento'),
      'notas'=>$x('Notas administrativas (nunca datos de salud)',500),'anonimizado'=>$b('Anonimizado')],
-     'ro'=>['fecha_baja','anonimizado'],'r'=>P('all','all','coord','own',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
+     'ro'=>['fecha_baja','anonimizado'],'r'=>P('all','all','coord','own','','auth') /* Junta: lectura */,'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'grupos'=>['l'=>'Grupos','title'=>['nombre'],'f'=>[
      'nombre'=>$s('Nombre',80,1),'descripcion'=>$x('Descripción',600),'lugar'=>$s('Lugar',120),'coordinador_email'=>$em('Email del coordinador')+['pick'=>'voluntarios'],
      'dias'=>$ms('Días',['L','M','X','J','V','S','D']),'hora_inicio'=>$tm('Hora de inicio'),'hora_fin'=>$tm('Hora de fin'),'fecha_inicio'=>$d('Fecha inicio'),'fecha_fin'=>$d('Fecha fin'),'plazas'=>$i('Plazas',0,500),
      'estado'=>$en('Estado',['Activo','Completo','Inactivo'],'Activo',1)],
-     'r'=>P('all','all','auth','auth','auth'),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
+     'r'=>P('all','all','auth','auth','auth','auth') /* Junta: lectura */,'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'espacios'=>['l'=>'Espacios','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',80,1),'ubicacion'=>$s('Ubicación',160),'aforo'=>$i('Aforo',0,2000),'notas'=>$x('Notas',400)],
      'r'=>P('all','all','auth','auth','auth'),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'actividades'=>['l'=>'Actividades','title'=>['titulo'],'f'=>[
@@ -324,7 +324,7 @@ function schema():array{
      'hora_inicio'=>$tm('Inicio'),'hora_fin'=>$tm('Fin'),'espacio_id'=>$ref('Espacio','espacios'),'grupos'=>$refs('Grupos (máx. 2)','grupos',2),'voluntarios'=>$refs('Voluntarios/as','voluntarios',20),
      'responsable_email'=>$em('Responsable')+['pick'=>'voluntarios'],'aforo'=>$i('Aforo',0,2000),'publica'=>$b('Visible en el portal público'),
      'estado'=>$en('Estado',['Planificada','Realizada','Cancelada'],'Planificada',1),'descripcion'=>$x('Descripción',1000),'resultados'=>$x('Resultados y observaciones',2000)],
-     'r'=>P('all','all','auth','auth','auth'),'hide'=>['resultados'],'own'=>['responsable_email'],
+     'r'=>P('all','all','auth','auth','auth','auth') /* Junta: lectura */,'hide'=>['resultados'],'own'=>['responsable_email'],
      'c'=>['Admin','Editor','Voluntario'],'cf'=>['titulo','tipo','fecha','fecha_fin','hora_inicio','hora_fin','espacio_id','grupos','voluntarios','aforo','descripcion'],
      'force'=>['publica'=>false,'responsable_email'=>'@email'],'u'=>['Admin','Editor','Voluntario'],'uf'=>['resultados','estado'],'d'=>['Admin']],
   'proyectos'=>['l'=>'Proyectos','title'=>['titulo'],'f'=>[
@@ -342,7 +342,7 @@ function schema():array{
   'voluntarios'=>['l'=>'Voluntarios','sens'=>1,'title'=>['nombre'],'f'=>[
      'socio_id'=>$ref('Socio vinculado','socios'),'nombre'=>$s('Nombre',120,1),'email'=>$em('Email',1),'telefono'=>$ph('Teléfono'),'areas'=>$s('Áreas',200),
      'disponibilidad'=>$s('Disponibilidad',200),'estado'=>$en('Estado',['Activo','Pausa','Baja'],'Activo',1),'fecha_alta'=>$d('Fecha de alta'),'formacion'=>$x('Formación',300)],
-     'own'=>['email'],'r'=>P('all','all','own','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
+     'own'=>['email'],'r'=>P('all','all','own','','','auth') /* Junta: lectura */,'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'horas'=>['l'=>'Horas de voluntariado','title'=>['persona_email','fecha'],'f'=>[
      'persona_email'=>$em('Voluntario/a',1),'fecha'=>$d('Fecha',1),'horas'=>$n('Horas',0.25,24,1),'tipo'=>$en('Tipo',['Actividad','Acompañamiento','Gestión','Otro'],'Actividad',1),
      'actividad_id'=>$ref('Actividad','actividades'),'acompanamiento_id'=>$ref('Acompañamiento','acompanamientos'),'sesion_id'=>$ref('Sesión','acompanamiento_sesiones'),'descripcion'=>$s('Descripción',200),
@@ -1374,7 +1374,7 @@ function a_dashboard(array $in,array $u){
   return $o;
 }
 function a_informe(array $in,array $u){
-  need($u,PRIV); $y=(int)($in['anio']??date('Y')); if($y<2000||$y>2100) fail('Año no válido',422); $ys=(string)$y;
+  need($u,array_merge(PRIV,['Junta'])); /* Junta: el informe es agregado y de solo lectura */ $y=(int)($in['anio']??date('Y')); if($y<2000||$y>2100) fail('Año no válido',422); $ys=(string)$y;
   $desde=(string)($in['desde']??''); $hasta=(string)($in['hasta']??'');
   foreach(['desde'=>$desde,'hasta'=>$hasta] as $k=>$v) if($v!==''&&!preg_match('/^\d{4}-\d{2}-\d{2}$/',$v)) fail("El campo $k debe ser una fecha AAAA-MM-DD",422);
   if($desde!==''&&$hasta!==''&&$desde>$hasta) fail('La fecha Desde no puede ser posterior a Hasta',422);
@@ -1394,6 +1394,181 @@ function a_informe(array $in,array $u){
   foreach(rec_all('subvenciones') as $x){ $d=$x['data']; if(!$inR($d['fecha_solicitud']??'')) continue; $r['subvenciones']['solicitadas']+=(float)($d['importe_solicitado']??0); if(in_array($d['estado']??'',['Concedida','Justificada'],true)) $r['subvenciones']['concedidas']+=(float)($d['importe_concedido']??0); $r['subvenciones']['justificado']+=($justPorSub[$x['id']]??0); $r['subvenciones']['n']++; }
   $r['subvenciones']['pendiente_justificar']=round($r['subvenciones']['concedidas']-$r['subvenciones']['justificado'],2);
   audit('informe',null,null,['anio'=>$y,'desde'=>$desde,'hasta'=>$hasta],$u); return ['informe'=>$r];
+}
+
+/* Informes por categoría: Económico, Usuarios, Voluntarios, Gastos, Actividades,
+   Acompañamientos, Subvenciones y Documentos. Filtros: año, rango de fechas y
+   grupo. Cada registro pasa por can_see con el alcance del usuario. */
+function a_informe_categoria(array $in,array $u){
+  need($u,array_merge(PRIV,['Junta']));
+  $cats=['economico','socios','voluntarios','gastos','actividades','acompanamientos','subvenciones','documentos'];
+  $cat=(string)($in['categoria']??'');
+  if(!in_array($cat,$cats,true)) fail('Categoría no válida',422);
+  $y=(int)($in['anio']??date('Y')); if($y<2000||$y>2100) fail('Año no válido',422); $ys=(string)$y;
+  $desde=(string)($in['desde']??''); $hasta=(string)($in['hasta']??'');
+  foreach(['desde'=>$desde,'hasta'=>$hasta] as $k=>$v) if($v!==''&&!preg_match('/^\d{4}-\d{2}-\d{2}$/',$v)) fail("El campo $k debe ser una fecha AAAA-MM-DD",422);
+  if($desde!==''&&$hasta!==''&&$desde>$hasta) fail('La fecha Desde no puede ser posterior a Hasta',422);
+  $inR=function(string $f) use($y,$ys,$desde,$hasta){ if($f==='') return false; if($desde!==''||$hasta!==''){ if($desde!==''&&$f<$desde) return false; if($hasta!==''&&$f>$hasta) return false; return true; } return substr($f,0,4)===$ys; };
+  $gid=(int)($in['grupo_id']??0);
+  if($gid>0){ $gr=rec_get('grupos',$gid); if(!$gr||!can_see('grupos',$gr,$u,read_scope('grupos',$u))) fail('Grupo no encontrado',404); }
+  $vis=function(string $c,array $r) use($u){ return can_see($c,$r,$u,read_scope($c,$u)); };
+  $all=function(string $c) use($vis){ $o=[]; foreach(rec_all($c) as $r) if($vis($c,$r)) $o[]=$r; return $o; };
+  $mk=function(string $c,array $keys) use($all){ $m=[]; foreach($all($c) as $r){ $dd=$r['data']; $p=[]; foreach($keys as $k) if(!empty($dd[$k])) $p[]=(string)$dd[$k]; $m[$r['id']]=implode(' ',$p)?:('#'.$r['id']); } return $m; };
+  $gN=$mk('grupos',['nombre']); $sN=$mk('socios',['nombre','apellidos']); $subN=$mk('subvenciones',['nombre']); $pN=$mk('proyectos',['titulo']);
+  $inIds=function($v,int $id){ foreach((array)($v??[]) as $x) if((int)$x===$id) return true; return false; };
+  $sec=function(string $t,array $cols,array $rows,array $res=[]){ return ['titulo'=>$t,'cols'=>$cols,'rows'=>$rows,'resumen'=>$res]; };
+  $eur=function(float $x){ return number_format($x,2,',','.').' €'; };
+  $miembros=[]; if($gid>0) foreach($all('socios') as $r) if($inIds($r['data']['grupos']??[],$gid)) $miembros[]=$r['id'];
+  $periodo=$desde!==''||$hasta!==''?('del '.($desde?:'inicio').' al '.($hasta?:'hoy')):('año '.$ys);
+  $gn=$gid>0?(' · Grupo: '.($gN[$gid]??'')):'';
+  $tit=''; $sub=''; $res=[]; $secs=[];
+  if($cat==='economico'){
+    $tit='Informe económico'; $sub='Ingresos, gastos, cuotas, donativos y subvenciones '.$periodo.$gn.'. Solo movimientos confirmados.';
+    $ing=0.0; $gas=0.0; $porMes=[]; $porCat=[]; $porProy=[]; $porGru=[]; $justSub=[];
+    $ag=function(array &$a,$k,$imp,$esIng){ if(!isset($a[$k])) $a[$k]=['ing'=>0.0,'gas'=>0.0]; if($esIng) $a[$k]['ing']+=$imp; else $a[$k]['gas']+=$imp; };
+    foreach($all('economia') as $r){ $dd=$r['data']; if(!$inR($dd['fecha']??'')||($dd['estado']??'')!=='Confirmado') continue; if($gid>0&&(int)($dd['grupo_id']??0)!==$gid) continue;
+      $imp=(float)($dd['importe']??0); $esIng=(($dd['tipo']??'')==='Ingreso'); $c=$dd['categoria']??''; $c=$c===''?'Sin categoría':$c;
+      if($esIng) $ing+=$imp; else { $gas+=$imp; if(!empty($dd['subvencion_id'])) $justSub[(int)$dd['subvencion_id']]=($justSub[(int)$dd['subvencion_id']]??0.0)+$imp; }
+      $ag($porMes,substr($dd['fecha']??'',0,7),$imp,$esIng); $ag($porCat,$c,$imp,$esIng); $ag($porProy,(int)($dd['proyecto_id']??0),$imp,$esIng); $ag($porGru,(int)($dd['grupo_id']??0),$imp,$esIng); }
+    $cob=0.0; $pen=0.0; $porAnio=[];
+    foreach($all('pagos') as $r){ $dd=$r['data']; if($gid>0&&!in_array((int)($dd['socio_id']??0),$miembros,true)) continue; if(!$inR($dd['fecha_pago']??((string)($dd['anio']??$y).'-01-01'))) continue; $imp=(float)($dd['importe']??0); $a=(string)($dd['anio']??$y); if(!isset($porAnio[$a])) $porAnio[$a]=['cob'=>0.0,'pen'=>0.0]; if(($dd['estado']??'')==='Pagado'){ $cob+=$imp; $porAnio[$a]['cob']+=$imp; } elseif(($dd['estado']??'')==='Pendiente'){ $pen+=$imp; $porAnio[$a]['pen']+=$imp; } }
+    $don=0.0; $ndon=0; foreach($all('donativos') as $r){ $dd=$r['data']; if(!$inR($dd['fecha']??'')||($dd['estado']??'')!=='Recibido') continue; $don+=(float)($dd['importe']??0); $ndon++; }
+    $sol=0.0; $con=0.0; foreach($all('subvenciones') as $r){ $dd=$r['data']; if(!$inR($dd['fecha_solicitud']??'')) continue; if($gid>0&&(int)($dd['grupo_id']??0)!==$gid) continue; $sol+=(float)($dd['importe_solicitado']??0); if(in_array($dd['estado']??'',['Concedida','Justificada'],true)) $con+=(float)($dd['importe_concedido']??0); }
+    $just=0.0; foreach($justSub as $v) $just+=$v;
+    $res=[['Ingresos',$eur($ing)],['Gastos',$eur($gas)],['Balance',$eur($ing-$gas)],['Cuotas cobradas',$eur($cob)],['Cuotas pendientes',$eur($pen)],['Donativos recibidos',$eur($don).' ('.$ndon.')'],['Subvenciones solicitadas',$eur($sol)],['Subvenciones concedidas',$eur($con)],['Subvenciones justificadas',$eur($just)]];
+    $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,$eur($v['ing']),$eur($v['gas']),$eur($v['ing']-$v['gas'])];
+    $secs[]=$sec('Por mes',['Mes','Ingresos','Gastos','Balance'],$rowsMes);
+    $rowsCat=[]; foreach($porCat as $k=>$v) $rowsCat[]=[$k,$eur($v['ing']),$eur($v['gas']),$eur($v['ing']-$v['gas'])];
+    $secs[]=$sec('Por categoría',['Categoría','Ingresos','Gastos','Balance'],$rowsCat);
+    $rowsProy=[]; foreach($porProy as $k=>$v) $rowsProy[]=[$k>0?($pN[$k]??'—'):'Sin proyecto',$eur($v['ing']),$eur($v['gas']),$eur($v['ing']-$v['gas'])];
+    $secs[]=$sec('Por proyecto',['Proyecto','Ingresos','Gastos','Balance'],$rowsProy);
+    $rowsGru=[]; foreach($porGru as $k=>$v) $rowsGru[]=[$k>0?($gN[$k]??'—'):'Sin grupo',$eur($v['ing']),$eur($v['gas']),$eur($v['ing']-$v['gas'])];
+    $secs[]=$sec('Por grupo',['Grupo','Ingresos','Gastos','Balance'],$rowsGru);
+    $rowsCuo=[]; ksort($porAnio); foreach($porAnio as $k=>$v) $rowsCuo[]=[$k,$eur($v['cob']),$eur($v['pen'])];
+    $secs[]=$sec('Cuotas por año',['Año','Cobradas','Pendientes'],$rowsCuo);
+  } elseif($cat==='socios'){
+    $tit='Informe de usuarios (socios)'; $sub='Altas, bajas, socios en alta y reparto por grupo y periodicidad, '.$periodo.$gn.'.';
+    $enAlta=0; $altas=0; $bajas=0; $tot=0; $porPer=[]; $porMes=[]; $rows=[];
+    foreach($all('socios') as $r){ $dd=$r['data']; if($gid>0&&!$inIds($dd['grupos']??[],$gid)) continue; $tot++;
+      if(($dd['estado']??'')==='Alta') $enAlta++;
+      if($inR($dd['fecha_alta']??'')){ $altas++; $m=substr($dd['fecha_alta']??'',0,7); $porMes[$m]=($porMes[$m]??0)+1; }
+      if($inR($dd['fecha_baja']??'')) $bajas++;
+      $per=$dd['periodicidad']??''; $per=$per===''?'Sin periodicidad':$per; if(!isset($porPer[$per])) $porPer[$per]=['n'=>0,'cuota'=>0.0]; $porPer[$per]['n']++; $porPer[$per]['cuota']+=(float)($dd['cuota']??0);
+      $rows[]=[$sN[$r['id']]??'—',$dd['email']??'',$dd['telefono']??'',$dd['estado']??'',$dd['fecha_alta']??'',implode(', ',array_map(function($x) use($gN){ return $gN[$x]??('#'.$x); },(array)($dd['grupos']??[]))),$eur((float)($dd['cuota']??0))]; }
+    $rowsGru=[]; foreach($all('grupos') as $gr){ if($gid>0&&$gr['id']!==$gid) continue; $c=0; foreach($all('socios') as $r) if($inIds($r['data']['grupos']??[],$gr['id'])) $c++; if($c>0) $rowsGru[]=[$gr['data']['nombre']??'—',$c]; }
+    $res=[['Socios en alta',$enAlta],['Altas en el periodo',$altas],['Bajas en el periodo',$bajas],['Total socios',$tot]];
+    $secs[]=$sec('Por grupo',['Grupo','Socios'],$rowsGru);
+    $rowsPer=[]; foreach($porPer as $k=>$v) $rowsPer[]=[$k,$v['n'],$eur($v['cuota'])];
+    $secs[]=$sec('Por periodicidad',['Periodicidad','Socios','Cuotas (total)'],$rowsPer);
+    $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,$v];
+    $secs[]=$sec('Altas por mes',['Mes','Altas'],$rowsMes);
+    usort($rows,function($a,$b){ return strcmp($a[0],$b[0]); });
+    $secs[]=$sec('Listado de socios',['Nombre','Email','Teléfono','Estado','Fecha de alta','Grupos','Cuota'],$rows);
+  } elseif($cat==='voluntarios'){
+    $tit='Informe de voluntarios'; $sub='Horas, acompañamientos y voluntarios/as, '.$periodo.$gn.'.';
+    $hv=0.0; $hp=0.0; $porPer=[]; $porTipo=[]; $porMes=[];
+    $volEmail=[]; foreach($all('voluntarios') as $r){ $dd=$r['data']; if($gid>0&&!in_array((int)($dd['socio_id']??0),$miembros,true)) continue; $volEmail[strtolower((string)($dd['email']??''))]=1; }
+    foreach($all('horas') as $r){ $dd=$r['data']; if(!$inR($dd['fecha']??'')) continue; if($gid>0&&!isset($volEmail[strtolower((string)($dd['persona_email']??''))])) continue;
+      $h=(float)($dd['horas']??0); $em=strtolower((string)($dd['persona_email']??'')); $tp=$dd['tipo']??''; $tp=$tp===''?'Sin tipo':$tp; $m=substr($dd['fecha']??'',0,7);
+      if(!isset($porPer[$em])) $porPer[$em]=['v'=>0.0,'p'=>0.0]; if(!isset($porTipo[$tp])) $porTipo[$tp]=['v'=>0.0,'p'=>0.0]; if(!isset($porMes[$m])) $porMes[$m]=['v'=>0.0,'p'=>0.0];
+      if(($dd['estado']??'')==='Validada'){ $hv+=$h; $porPer[$em]['v']+=$h; $porTipo[$tp]['v']+=$h; $porMes[$m]['v']+=$h; } elseif(($dd['estado']??'')==='Pendiente'){ $hp+=$h; $porPer[$em]['p']+=$h; $porTipo[$tp]['p']+=$h; $porMes[$m]['p']+=$h; } }
+    $accAct=0; $accTot=0; $rowsAcc=[];
+    foreach($all('acompanamientos') as $r){ $dd=$r['data']; if($gid>0&&!in_array((int)($dd['socio_id']??0),$miembros,true)) continue; $accTot++; if(($dd['estado']??'')==='Activo') $accAct++; $rowsAcc[]=[$sN[(int)($dd['socio_id']??0)]??'—',$dd['voluntario_email']??'',$dd['fecha_inicio']??'',$dd['estado']??'',$dd['frecuencia']??'']; }
+    $rowsVol=[]; foreach($all('voluntarios') as $r){ $dd=$r['data']; if($gid>0&&!in_array((int)($dd['socio_id']??0),$miembros,true)) continue; $rowsVol[]=[$dd['nombre']??'',$dd['email']??'',$dd['areas']??'',$dd['estado']??'',$dd['fecha_alta']??'']; }
+    $res=[['Horas validadas',number_format($hv,2,',','.')],['Horas pendientes',number_format($hp,2,',','.')],['Acompañamientos activos',$accAct],['Acompañamientos (total)',$accTot],['Voluntarios/as',count($rowsVol)]];
+    $rowsPer=[]; foreach($porPer as $k=>$v) $rowsPer[]=[$k,number_format($v['v'],2,',','.'),number_format($v['p'],2,',','.'),number_format($v['v']+$v['p'],2,',','.')];
+    $secs[]=$sec('Horas por persona',['Persona','Validadas','Pendientes','Total'],$rowsPer);
+    $rowsTipo=[]; foreach($porTipo as $k=>$v) $rowsTipo[]=[$k,number_format($v['v'],2,',','.'),number_format($v['p'],2,',','.'),number_format($v['v']+$v['p'],2,',','.')];
+    $secs[]=$sec('Horas por tipo',['Tipo','Validadas','Pendientes','Total'],$rowsTipo);
+    $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,number_format($v['v'],2,',','.'),number_format($v['p'],2,',','.'),number_format($v['v']+$v['p'],2,',','.')];
+    $secs[]=$sec('Horas por mes',['Mes','Validadas','Pendientes','Total'],$rowsMes);
+    $secs[]=$sec('Acompañamientos',['Persona acompañada','Voluntario/a','Inicio','Estado','Frecuencia'],$rowsAcc);
+    $secs[]=$sec('Listado de voluntarios',['Nombre','Email','Áreas','Estado','Fecha de alta'],$rowsVol);
+  } elseif($cat==='gastos'){
+    $tit='Informe de gastos'; $sub='Movimientos de gasto confirmados, '.$periodo.$gn.'.';
+    $tot=0.0; $n=0; $mayor=0.0; $porCat=[]; $porMes=[]; $porProy=[]; $porGru=[]; $porSub=[]; $rows=[];
+    foreach($all('economia') as $r){ $dd=$r['data']; if(!$inR($dd['fecha']??'')||($dd['estado']??'')!=='Confirmado'||($dd['tipo']??'')==='Ingreso') continue; if($gid>0&&(int)($dd['grupo_id']??0)!==$gid) continue;
+      $imp=(float)($dd['importe']??0); $tot+=$imp; $n++; if($imp>$mayor) $mayor=$imp;
+      $c=$dd['categoria']??''; $c=$c===''?'Sin categoría':$c; $m=substr($dd['fecha']??'',0,7); $pr=(int)($dd['proyecto_id']??0); $gr=(int)($dd['grupo_id']??0); $sb=(int)($dd['subvencion_id']??0);
+      $porCat[$c]=($porCat[$c]??0.0)+$imp; $porMes[$m]=($porMes[$m]??0.0)+$imp; $porProy[$pr]=($porProy[$pr]??0.0)+$imp; $porGru[$gr]=($porGru[$gr]??0.0)+$imp; if($sb>0) $porSub[$sb]=($porSub[$sb]??0.0)+$imp;
+      $rows[]=[$dd['fecha']??'',$dd['concepto']??'',$c,$pr>0?($pN[$pr]??'—'):'—',$eur($imp)]; }
+    usort($rows,function($a,$b){ return strcmp($b[0],$a[0]); });
+    $res=[['Total gastos',$eur($tot)],['Nº de movimientos',$n],['Gasto medio',$eur($n>0?$tot/$n:0)],['Mayor gasto',$eur($mayor)]];
+    $rowsCat=[]; foreach($porCat as $k=>$v) $rowsCat[]=[$k,$eur($v)];
+    $secs[]=$sec('Por categoría',['Categoría','Importe'],$rowsCat);
+    $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,$eur($v)];
+    $secs[]=$sec('Por mes',['Mes','Importe'],$rowsMes);
+    $rowsProy=[]; foreach($porProy as $k=>$v) $rowsProy[]=[$k>0?($pN[$k]??'—'):'Sin proyecto',$eur($v)];
+    $secs[]=$sec('Por proyecto',['Proyecto','Importe'],$rowsProy);
+    $rowsGru=[]; foreach($porGru as $k=>$v) $rowsGru[]=[$k>0?($gN[$k]??'—'):'Sin grupo',$eur($v)];
+    $secs[]=$sec('Por grupo',['Grupo','Importe'],$rowsGru);
+    $rowsSub=[]; foreach($porSub as $k=>$v) $rowsSub[]=[$subN[$k]??'—',$eur($v)];
+    $secs[]=$sec('Por subvención (justificado)',['Subvención','Importe'],$rowsSub);
+    $secs[]=$sec('Listado de gastos',['Fecha','Concepto','Categoría','Proyecto','Importe'],$rows);
+  } elseif($cat==='actividades'){
+    $tit='Informe de actividades'; $sub='Actividades y asistencia, '.$periodo.$gn.'.';
+    $rea=0; $can=0; $pla=0; $asisTot=0; $porTipo=[]; $porGru=[]; $porMes=[]; $rows=[]; $asisPorAct=[];
+    $actIds=[]; foreach($all('actividades') as $r){ $dd=$r['data']; if(!$inR($dd['fecha']??'')) continue; if($gid>0&&!$inIds($dd['grupos']??[],$gid)) continue; $actIds[$r['id']]=1; }
+    foreach($all('asistencias') as $r){ $dd=$r['data']; if(!empty($dd['presente'])&&isset($actIds[(int)($dd['actividad_id']??0)])) $asisPorAct[(int)($dd['actividad_id']??0)]=($asisPorAct[(int)($dd['actividad_id']??0)]??0)+1; }
+    foreach($all('actividades') as $r){ $dd=$r['data']; if(!isset($actIds[$r['id']])) continue;
+      $a=$asisPorAct[$r['id']]??0; $asisTot+=$a;
+      if(($dd['estado']??'')==='Realizada') $rea++; elseif(($dd['estado']??'')==='Cancelada') $can++; elseif(($dd['estado']??'')==='Planificada') $pla++;
+      $tp=$dd['tipo']??''; $tp=$tp===''?'Sin tipo':$tp; $m=substr($dd['fecha']??'',0,7);
+      if(!isset($porTipo[$tp])) $porTipo[$tp]=['n'=>0,'a'=>0]; $porTipo[$tp]['n']++; $porTipo[$tp]['a']+=$a;
+      if(!isset($porMes[$m])) $porMes[$m]=['n'=>0,'a'=>0]; $porMes[$m]['n']++; $porMes[$m]['a']+=$a;
+      foreach((array)($dd['grupos']??[]) as $g){ if($gid>0&&(int)$g!==$gid) continue; if(!isset($porGru[(int)$g])) $porGru[(int)$g]=['n'=>0,'a'=>0]; $porGru[(int)$g]['n']++; $porGru[(int)$g]['a']+=$a; }
+      $rows[]=[$dd['titulo']??'',$dd['fecha']??'',$tp,$dd['estado']??'',$a]; }
+    $res=[['Realizadas',$rea],['Canceladas',$can],['Planificadas',$pla],['Total actividades',count($rows)],['Asistentes (presentes)',$asisTot]];
+    $rowsTipo=[]; foreach($porTipo as $k=>$v) $rowsTipo[]=[$k,$v['n'],$v['a']];
+    $secs[]=$sec('Por tipo',['Tipo','Actividades','Asistentes'],$rowsTipo);
+    $rowsGru=[]; foreach($porGru as $k=>$v) $rowsGru[]=[$gN[$k]??'—',$v['n'],$v['a']];
+    $secs[]=$sec('Por grupo',['Grupo','Actividades','Asistentes'],$rowsGru);
+    $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,$v['n'],$v['a']];
+    $secs[]=$sec('Por mes',['Mes','Actividades','Asistentes'],$rowsMes);
+    usort($rows,function($a,$b){ return strcmp($b[1],$a[1]); });
+    $secs[]=$sec('Listado',['Título','Fecha','Tipo','Estado','Asistentes'],$rows);
+  } elseif($cat==='acompanamientos'){
+    $tit='Informe de acompañamientos'; $sub='Acompañamientos y sesiones, '.$periodo.$gn.'.';
+    $accMap=[]; $porEst=[]; $rows=[]; $accTot=0;
+    foreach($all('acompanamientos') as $r){ $dd=$r['data']; if($gid>0&&!in_array((int)($dd['socio_id']??0),$miembros,true)) continue; $accMap[$r['id']]=$r; $accTot++; $e=$dd['estado']??''; $e=$e===''?'Sin estado':$e; $porEst[$e]=($porEst[$e]??0)+1; $rows[]=[$sN[(int)($dd['socio_id']??0)]??'—',$dd['voluntario_email']??'',$dd['fecha_inicio']??'',$dd['estado']??'',$dd['frecuencia']??'',$dd['proxima_cita']??'']; }
+    $sesTot=0; $horTot=0.0; $durTot=0; $porMes=[]; $rowsSes=[];
+    foreach($all('acompanamiento_sesiones') as $r){ $dd=$r['data']; if(!$inR($dd['fecha']??'')) continue; if(!isset($accMap[(int)($dd['acompanamiento_id']??0)])) continue; $sesTot++; $horTot+=(float)($dd['horas']??0); $durTot+=(int)($dd['duracion_min']??0); $m=substr($dd['fecha']??'',0,7); if(!isset($porMes[$m])) $porMes[$m]=['n'=>0,'h'=>0.0]; $porMes[$m]['n']++; $porMes[$m]['h']+=(float)($dd['horas']??0); $acc=$accMap[(int)($dd['acompanamiento_id']??0)]; $rowsSes[]=[$dd['fecha']??'',$sN[(int)($acc['data']['socio_id']??0)]??'—',(string)($dd['duracion_min']??''),number_format((float)($dd['horas']??0),2,',','.'),$dd['resumen']??'']; }
+    $res=[['Acompañamientos (total)',$accTot],['Sesiones en el periodo',$sesTot],['Horas de sesiones',number_format($horTot,2,',','.')],['Duración total (min)',$durTot]];
+    $rowsEst=[]; foreach($porEst as $k=>$v) $rowsEst[]=[$k,$v];
+    $secs[]=$sec('Por estado',['Estado','Acompañamientos'],$rowsEst);
+    $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,$v['n'],number_format($v['h'],2,',','.')];
+    $secs[]=$sec('Sesiones por mes',['Mes','Sesiones','Horas'],$rowsMes);
+    $secs[]=$sec('Listado de acompañamientos',['Persona acompañada','Voluntario/a','Inicio','Estado','Frecuencia','Próxima cita'],$rows);
+    $secs[]=$sec('Sesiones',['Fecha','Persona acompañada','Duración (min)','Horas','Resumen'],$rowsSes);
+  } elseif($cat==='subvenciones'){
+    $tit='Informe de subvenciones'; $sub='Solicitadas, concedidas y justificadas, '.$periodo.$gn.'.';
+    $sol=0.0; $con=0.0; $n=0; $porEst=[]; $rows=[]; $justSub=[];
+    foreach($all('economia') as $r){ $dd=$r['data']; if(!$inR($dd['fecha']??'')||($dd['estado']??'')!=='Confirmado'||($dd['tipo']??'')==='Ingreso') continue; if(!empty($dd['subvencion_id'])) $justSub[(int)$dd['subvencion_id']]=($justSub[(int)$dd['subvencion_id']]??0.0)+(float)($dd['importe']??0); }
+    foreach($all('subvenciones') as $r){ $dd=$r['data']; if(!$inR($dd['fecha_solicitud']??'')) continue; if($gid>0&&(int)($dd['grupo_id']??0)!==$gid) continue; $n++; $sol+=(float)($dd['importe_solicitado']??0); $conc=(float)($dd['importe_concedido']??0); if(in_array($dd['estado']??'',['Concedida','Justificada'],true)) $con+=$conc; $e=$dd['estado']??''; $e=$e===''?'Sin estado':$e; if(!isset($porEst[$e])) $porEst[$e]=['n'=>0,'sol'=>0.0,'con'=>0.0]; $porEst[$e]['n']++; $porEst[$e]['sol']+=(float)($dd['importe_solicitado']??0); $porEst[$e]['con']+=in_array($dd['estado']??'',['Concedida','Justificada'],true)?$conc:0.0; $just=$justSub[$r['id']]??0.0; $rows[]=[$dd['nombre']??'',$dd['entidad']??'',$dd['estado']??'',$eur((float)($dd['importe_solicitado']??0)),$eur($conc),$eur($just),$eur($conc-$just),$dd['fecha_limite']??'']; }
+    $justTot=0.0; foreach($justSub as $v) $justTot+=$v;
+    $res=[['Subvenciones',$n],['Solicitadas',$eur($sol)],['Concedidas',$eur($con)],['Justificadas',$eur($justTot)],['Pendiente de justificar',$eur($con-$justTot)]];
+    $rowsEst=[]; foreach($porEst as $k=>$v) $rowsEst[]=[$k,$v['n'],$eur($v['sol']),$eur($v['con'])];
+    $secs[]=$sec('Por estado',['Estado','Nº','Solicitado','Concedido'],$rowsEst);
+    $secs[]=$sec('Listado',['Nombre','Entidad','Estado','Solicitado','Concedido','Justificado','Pendiente','Fecha límite'],$rows);
+  } else { /* documentos */
+    $tit='Informe de documentos'; $sub='Documentos subidos, '.$periodo.$gn.'.';
+    $tot=0; $pub=0; $conArch=0; $porCat=[]; $porEnt=[]; $rows=[];
+    $actGrupo=[]; if($gid>0) foreach($all('actividades') as $r) if($inIds($r['data']['grupos']??[],$gid)) $actGrupo[$r['id']]=1;
+    foreach($all('documentos') as $r){ $dd=$r['data']; if(!$inR($dd['fecha']??'')) continue;
+      if($gid>0){ $ent=$dd['entidad']??''; $eid=(int)($dd['entidad_id']??0); $ok=false; if($ent==='Grupo'&&$eid===$gid) $ok=true; elseif($ent==='Actividad'&&isset($actGrupo[$eid])) $ok=true; elseif($ent==='Socio'&&in_array($eid,$miembros,true)) $ok=true; if(!$ok) continue; }
+      $tot++; if(!empty($dd['publico'])) $pub++; if(!empty($dd['archivo'])) $conArch++;
+      $c=$dd['categoria']??''; $c=$c===''?'Sin categoría':$c; $porCat[$c]=($porCat[$c]??0)+1;
+      $e=$dd['entidad']??''; $e=$e===''?'Sin entidad':$e; $porEnt[$e]=($porEnt[$e]??0)+1;
+      $rows[]=[$dd['titulo']??'',$c,$e,$dd['fecha']??'',!empty($dd['publico'])?'Sí':'No']; }
+    $res=[['Documentos',$tot],['Públicos',$pub],['Con archivo',$conArch]];
+    $rowsCat=[]; foreach($porCat as $k=>$v) $rowsCat[]=[$k,$v];
+    $secs[]=$sec('Por categoría',['Categoría','Documentos'],$rowsCat);
+    $rowsEnt=[]; foreach($porEnt as $k=>$v) $rowsEnt[]=[$k,$v];
+    $secs[]=$sec('Por entidad',['Entidad','Documentos'],$rowsEnt);
+    $secs[]=$sec('Listado',['Título','Categoría','Entidad','Fecha','Público'],$rows);
+  }
+  audit('informe_categoria',null,null,['categoria'=>$cat,'anio'=>$y,'desde'=>$desde,'hasta'=>$hasta,'grupo_id'=>$gid],$u);
+  return ['informe_categoria'=>['titulo'=>$tit,'subtitulo'=>$sub,'resumen'=>$res,'secciones'=>$secs]];
 }
 
 /* FASE 8 — Calendario: actividades, eventos y tareas del mes, con los permisos de cada colección (can_see). */
@@ -1494,10 +1669,14 @@ function a_users_pick(array $in,array $u){
   return ['users'=>$o];
 }
 function a_users_list(array $in,array $u){
-  need($u,['Admin']);
+  /* Junta ve la lista en solo lectura y recortada (sin 2FA, sin último acceso,
+     sin socio vinculado). Crear/editar usuarios sigue siendo solo Admin (a_user_save). */
+  $junta=!has_role($u,['Admin'])&&has_role($u,['Junta']);
+  need($u,$junta?['Junta']:['Admin']);
   $o=[];
   foreach(qa('SELECT id,email,nombre,roles,estado,totp_secret,last_login,socio_id,token_exp FROM users ORDER BY id') as $r)
-    $o[]=['id'=>(int)$r['id'],'email'=>$r['email'],'nombre'=>$r['nombre'],'roles'=>jd($r['roles'])?:[],'estado'=>$r['estado'],'totp'=>!empty($r['totp_secret']),'last_login'=>$r['last_login']?(int)$r['last_login']:null,'socio_id'=>$r['socio_id']?(int)$r['socio_id']:null,'invite_pending'=>!empty($r['token_exp'])&&(int)$r['token_exp']>time()];
+    $o[]=$junta?['id'=>(int)$r['id'],'email'=>$r['email'],'nombre'=>$r['nombre'],'roles'=>jd($r['roles'])?:[],'estado'=>$r['estado'],'invite_pending'=>!empty($r['token_exp'])&&(int)$r['token_exp']>time()]
+    :['id'=>(int)$r['id'],'email'=>$r['email'],'nombre'=>$r['nombre'],'roles'=>jd($r['roles'])?:[],'estado'=>$r['estado'],'totp'=>!empty($r['totp_secret']),'last_login'=>$r['last_login']?(int)$r['last_login']:null,'socio_id'=>$r['socio_id']?(int)$r['socio_id']:null,'invite_pending'=>!empty($r['token_exp'])&&(int)$r['token_exp']>time()];
   return ['users'=>$o];
 }
 function new_token(int $uid):string{ $t=bin2hex(random_bytes(32)); q('UPDATE users SET token_hash=?,token_exp=? WHERE id=?',[hash('sha256',$t),time()+72*3600,$uid]); return $t; }
@@ -1789,7 +1968,8 @@ function routes():array{
   'asistencia_get'=>['a_asistencia_get','GET',true],'asistencia_save'=>['a_asistencia_save','POST',true],'hora_validar'=>['a_hora_validar','POST',true],
   'entrada_emitir'=>['a_entrada_emitir','POST',true],'entrada_validar'=>['a_entrada_validar','POST',true],'cuotas_generar'=>['a_cuotas_generar','POST',true],
   'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
-  'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],'calendario'=>['a_calendario','GET',true],
+  'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],
+  'informe_categoria'=>['a_informe_categoria','GET',true],'calendario'=>['a_calendario','GET',true],
   'upload'=>['a_upload','POST',true],'file'=>['a_file','GET',true],'enviar_email'=>['a_enviar_email','POST',true],
   'users_list'=>['a_users_list','GET',true],'users_pick'=>['a_users_pick','GET',true],'user_save'=>['a_user_save','POST',true],'user_invite'=>['a_user_invite','POST',true],'user_set_password'=>['a_user_set_password','POST',true],'user_logout_all'=>['a_user_logout_all','POST',true],'voluntario_materializar'=>['a_voluntario_materializar','POST',true],'voluntarios_reparar'=>['a_voluntarios_reparar','POST',true],
   'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],

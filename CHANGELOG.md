@@ -1,5 +1,58 @@
 # CHANGELOG — GestGam 2.0
 
+## v2.0.4 — Informes por categoría (6 de diciembre de 2026)
+
+- **Nuevo: Economía → Informes por categoría.** Ocho informes con
+  resumen, desgloses y listado, y descarga en CSV: **Económico**
+  (ingresos, gastos, balance, cuotas, donativos y subvenciones, por
+  mes, categoría, proyecto y grupo), **Usuarios (socios)** (en alta,
+  altas/bajas, por grupo y periodicidad, listado), **Voluntarios**
+  (horas validadas/pendientes por persona, tipo y mes, acompañamientos,
+  listado), **Gastos** (total, medio, mayor, por categoría, mes,
+  proyecto, grupo y subvención, listado), **Actividades** (realizadas,
+  canceladas, planificadas, asistencia, por tipo, grupo y mes, listado),
+  **Acompañamientos** (por estado, sesiones por mes, listados),
+  **Subvenciones** (solicitadas, concedidas, justificadas y pendiente
+  de justificar, por estado, listado) y **Documentos** (por categoría
+  y entidad, listado).
+- **Filtros:** año, rango de fechas (Desde/Hasta) y grupo. El filtro
+  de grupo muestra solo los datos de ese grupo.
+- **Permisos:** cada registro pasa por el alcance del usuario (lo que
+  no puede leer no aparece). Junta puede pedir los informes de las
+  categorías que puede leer; las de economía le saldrán vacías porque
+  no tiene acceso a esa colección.
+- **CSP:** `htaccess.txt` regenerado con el nuevo hash del `<script>`.
+
+## v2.0.3 — Junta ve Informes, Usuarios, Voluntarios, Actividades y Grupos (6 de diciembre de 2026)
+
+- **Causa:** el rol Junta tenía alcance de lectura vacío (`''`) en Socios,
+  Grupos, Actividades y Voluntarios, y el Informe y Usuarios exigían ser
+  Admin/Editor. Como el menú oculta lo que no se puede leer, a una cuenta
+  Junta le faltaban justo esos cinco apartados.
+- **Cambios (solo lectura para Junta):** lectura `auth` en Socios, Grupos,
+  Actividades y Voluntarios (sin crear, editar ni borrar: `c`/`u`/`d` sin
+  cambios; en Socios Junta sigue viendo la vista recortada, sin notas);
+  Informe y memoria abierto a Junta (datos agregados); lista de Usuarios
+  visible para Junta en solo lectura y recortada (sin 2FA, sin último
+  acceso, sin socio vinculado, sin botones de gestión).
+- **Sin cambios para el resto:** crear/editar usuarios, invitaciones y
+  cerrar sesiones siguen siendo solo Admin; Auditoría, Privacidad, Copias
+  y Ajustes siguen siendo solo Admin.
+- **CSP:** al cambiar el `<script>` de `index.html`, `htaccess.txt` se
+  regenera con el nuevo hash del script (el del estilo no cambió). Hay que
+  desplegar el nuevo `.htaccess` en el servidor; si no, el navegador
+  bloquea el script y la app queda en blanco.
+
+## v2.0.2 — Diseño como los mockups del manual (5 de diciembre de 2026)
+
+- **Restyle solo CSS** (sin tocar el JS): fondo frío `#eef2f1`, verde azulado
+  `#17a2a8` en botones principales y opción activa del menú (sólido, no
+  degradado), titulares en sans negrita (sin Georgia serif), tarjetas KPI
+  limpias sin borde superior, píldoras de estado con más aire, campos y
+  diálogos más redondeados, celdas de tabla con más aire, sombras más suaves.
+- Tema oscuro alineado con la misma paleta. `htaccess.txt` regenerado con el
+  nuevo hash del `<style>` (el hash del `<script>` no cambia: el JS está intacto).
+
 ## v2.0.1 — Auditoría de integridad y relaciones (5 de diciembre de 2026)
 
 - **Anonimización RGPD completa**: al anonimizar a un socio también se anonimiza

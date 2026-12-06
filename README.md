@@ -8,6 +8,8 @@ Instalación limpia, sin migración desde 1.x.
 Un archivo por capa: `api.php` (backend) + `index.html` (frontend).
 Pensado para **hosting compartido sin terminal**.
 
+Si eres una asociación y estás valorando adoptarlo, lee primero [PARA_ASOCIACIONES.md](PARA_ASOCIACIONES.md): costes reales, requisitos previos y primera semana.
+
 ## Características
 
 - **Socios y grupos:** altas, bajas, cuotas anuales, importación masiva (CSV/pegado)
@@ -36,8 +38,10 @@ Pensado para **hosting compartido sin terminal**.
   2FA TOTP con códigos de recuperación, rate limit en login, auditoría con
   cadena hash verificable, copias cifradas AES-GCM, re-auth para acciones
   sensibles.
-- **Sin datos de salud:** el servidor bloquea palabras clínicas en notas de socio,
-  objetivo de acompañamiento y resumen de sesión (error 422).
+- **Sin datos de salud:** el servidor avisa ante palabras clínicas en notas de socio,
+  objetivo de acompañamiento y resumen de sesión (error 422,
+  código clinical_warning): solo guarda si se confirma expresamente
+  y la confirmación queda registrada en la auditoría.
 
 ## Estructura
 

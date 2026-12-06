@@ -18,7 +18,7 @@ desde la copia `*_N` más alta (que es la más reciente) y se vuelve a comprobar
 |---|---|
 | `api.php` | `subvenciones'=>['solicitadas'` · `function a_calendario` · `function is_clinical` · `function a_cuotas_generar` · `proyectos'=>['l'=>'Proyectos'` · `Sincronizar ficha de voluntario` · `pick'=>'voluntarios'` · `'voluntario_id'=>$ref('Voluntario/a'` · `function sync_sesion_horas` · `case 'documentos'` · `'voluntarios'=>$refs('Voluntarios/as'` · `'entidad'=>$en('Vinculado a'` · `totp_last_step<?` · `AND token_hash=?` · `is_uploaded_file` · `Limpieza de huérfanos` · `Política RGPD por colección` · `project('socios',$r,$u)` · `asis_fechas` · `asis_status` · `Fecha de la sesión` · `grupo_dias` · `count($out)<1200` · `refs_scrub` · `gg_rec_cache` · `anonimizado@anonimizado.local` · `user_version=3` · `idx_records_col_id` |
 | `index.html` | `brand-logo` · `border-radius:12px` · `SCREENS.calendario=async()=>` · `function code39` · `data:image/png` · `Descargar` · `'Quitar'` · `function comboBox` · `actividadesBox` · `sociosBox` · `asistenciaGrupoBox` · `espaciosBox` · `emailForm` · `economiaBox` · `subvencionesBox` · `justificacionBox` · `documentosBox` · `voluntarioResumenBox` · `socioResumenBox` · `acompanamientoBox` · `buildIdPicker` · `mesSel` · `No hay sesiones de` |
-| `htaccess.txt` | `819512b04a84` | 1128 bytes | |
+| `htaccess.txt` | `8701014c64e3` | 1128 bytes | |
 | `.htaccess` | `74054797e408` | 1020 bytes | Generado por install.php; copia corregida para el index.html actual |
 | `install.php` | `img class="logo"` · `GESTGAM_SETUP_TOKEN` · `installed.lock` |
 | `manual.html` | `<figure` · `23. Calendario` · `23. Calendari` · `subvenciones (solicitadas` · `INSTALACION.md` · `mismo estilo` · `img class="logo"` · `25. Vinculaciones` |
@@ -46,15 +46,15 @@ desde la copia `*_N` más alta (que es la más reciente) y se vuelve a comprobar
 | `README.md` | `GestGam 2.0` · `hosting compartido` · `php install.php csp` |
 | `ANALISIS_Y_ADOPCION.md` | `4fe5618f215d` | 31702 bytes |
 | `INSTALACION.md` | `b6db5b7e16df` | 14464 bytes |
-| `LEEME_2.0.txt` | `2dae87c5af55` | 3621 bytes |
-| `api.php` | `a38400abb157` | 172539 bytes |
-| `index.html` | `85df745c0175` | 243178 bytes |
+| `LEEME_2.0.txt` | `d502ab45f638` | 3692 bytes |
+| `api.php` | `95bf586b26b0` | 184357 bytes |
+| `index.html` | `a2b446674c31` | 249128 bytes |
 | `install.php` | `b536d03dadc8` | 135360 bytes |
-| `manual.html` | `9107b8f87efd` | 1062008 bytes |
+| `manual.html` | `ce51d9324768` | 1066617 bytes |
 | `manual_ca.html` | `5e8c6ef656dc` | 340 bytes |
 | `logo.png` | `db0b414581c3` | 49258 bytes |
 | `DISCLAIMER.md` | `tal cual` · `sin garantías` · `BojosXtu` |
-| `README.md` | `1825b62cbb0e` | 6360 bytes |
+| `README.md` | `e8fbba491bec` | 6487 bytes |
 
 > Tras cada cambio, hay que actualizar los hashes de esta tabla. Los marcadores son la comprobación fiable; los hashes son referencia.
 

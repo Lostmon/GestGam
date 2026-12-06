@@ -38,17 +38,17 @@ Si eres una asociación y estás valorando adoptarlo, lee primero [PARA_ASOCIACI
   2FA TOTP con códigos de recuperación, rate limit en login, auditoría con
   cadena hash verificable, copias cifradas AES-GCM, re-auth para acciones
   sensibles.
-- **Sin datos de salud:** el servidor avisa ante palabras clínicas en notas de socio,
+- **Sin datos de salud:** el servidor **no bloquea**: avisa ante palabras clínicas en notas de socio,
   objetivo de acompañamiento y resumen de sesión (error 422,
-  código clinical_warning): solo guarda si se confirma expresamente
-  y la confirmación queda registrada en la auditoría.
+  código clinical_warning) y solo guarda si se confirma expresamente;
+  la confirmación queda registrada en la auditoría.
 
 ## Estructura
 
 | Archivo | Qué es |
 |---|---|
 | `install.php` | Instalador. Crea la cuenta Admin. **Se borra solo al terminar.** |
-| `api.php` | Backend completo (1738 líneas). |
+| `api.php` | Backend completo (2221 líneas). |
 | `index.html` | Aplicación (menú ES/CA, ayuda, Code39, informe con rango). |
 | `manual.html` | Manual 2.0 ES/CA, 16 figuras, interruptor Español/Català. |
 | `manual_ca.html` | Redirección a `manual.html#ca`. |
@@ -114,12 +114,19 @@ GestGam 2.0 — versión definitiva, revisión externa cerrada (diciembre 2026).
 
 ## Rol Junta
 
-`Junta` es un rol de **tareas**: un usuario solo con `Junta` ve sus tareas
-asignadas (`own`) y nada más. Solo el Admin puede asignar tareas a
-miembros de la Junta. Si un miembro de la Junta necesita ver socios,
-economía o informes, combínale `Junta` con otro rol (`Lector`, `Socio`…);
-`Junta` solo no da acceso al resto de colecciones. Es intencionado, no
-un olvido: así la Junta recibe encargos sin ver datos que no le tocan.
+`Junta` es un rol de **lectura + tareas**. Un usuario solo con `Junta` puede:
+- Leer socios (solo nombre, apellidos, email, teléfono, grupos y estado),
+  grupos, actividades (sin resultados) y voluntarios.
+- Ver la lista de usuarios en solo lectura y recortada.
+- Ver el informe por categoría sin los campos restringidos: en el informe
+  de socios no ve la cuota individual ni las fechas de alta y baja, y
+  tampoco las estadísticas de altas y bajas que derivan de esas fechas.
+- Ver y marcar sus tareas asignadas (`own`). Solo el Admin puede asignar
+  tareas a miembros de la Junta.
+
+Crear o editar registros y subir archivos sigue siendo solo para
+Admin/Editor (y coordinadores en sus grupos). Si un miembro de la Junta
+necesita editar, combínale `Junta` con otro rol.
 
 ## Gobernanza: léelo antes de usarlo con datos reales
 

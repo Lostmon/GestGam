@@ -2,6 +2,12 @@
 
 ## v2.0.7 — Archivos vinculados (6 de diciembre de 2026)
 
+**Addenda 4: auditoría externa sobre la 2.0.7 (privacidad, subidas, almacenamiento, docs).**
+- Informe de socios: Junta ya no ve las estadísticas de altas/bajas ni la columna «Fecha de alta» (derivaban de campos ocultos para ese rol). Los agregados se calculan desde los datos proyectados.
+- Subidas: el coordinador valida su destino ANTES de guardar el archivo (debe coordinar el grupo o la actividad); ritmo de 30 archivos/hora y 100/día por usuario; cuota de 100 MB por usuario y 500 MB en total (archivos en disco). La subida sigue limitada a PDF/PNG/JPG de 5 MB y los huérfanos se eliminan a las 24 h.
+- Almacenamiento: Ajustes ofrece «Migrar datos fuera del webroot» (solo Admin, con reauth): copia toda la carpeta de datos, verifica la copia y apunta el ajuste; la carpeta antigua queda como copia de seguridad. La app sigue arrancando con datos dentro del webroot (avisa), pero ya hay un camino de migración en un clic.
+- Docs: README y manual describen el rol Junta real (lectura + tareas, no solo tareas); la ayuda catalana dice «avisa», no «bloqueja»; MANIFIESTO regenerado con fecha 6 de diciembre.
+
 **Addenda 3: la subida estaba bloqueada en el servidor para el coordinador.**
 - `a_upload` exigía Admin/Editor: aunque el coordinador viera el formulario, al elegir el archivo la subida daba 403 y no podía adjuntar nada. Ahora el coordinador también puede subir; el permiso real sigue estando en el alta del registro (solo sus grupos y sus actividades).
 - Los formularios «Añadir documento» y «Añadir movimiento» ya no se ocultan por rol: los ve cualquier usuario con sesión y el servidor decide quién puede guardar (si no puede, avisa con 403). Así «no veo el formulario» deja de ser un modo de fallo.

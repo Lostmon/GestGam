@@ -16,12 +16,12 @@ desde la copia `*_N` más alta (que es la más reciente) y se vuelve a comprobar
 
 | Archivo | Debe contener |
 |---|---|
-| `api.php` | `subvenciones'=>['solicitadas'` · `function a_calendario` · `function is_clinical` · `function a_cuotas_generar` · `proyectos'=>['l'=>'Proyectos'` · `Sincronizar ficha de voluntario` · `pick'=>'voluntarios'` · `'voluntario_id'=>$ref('Voluntario/a'` · `function sync_sesion_horas` · `case 'documentos'` · `'voluntarios'=>$refs('Voluntarios/as'` · `'entidad'=>$en('Vinculado a'` · `totp_last_step<?` · `AND token_hash=?` · `is_uploaded_file` · `Limpieza de huérfanos` · `Política RGPD por colección` · `project('socios',$r,$u)` · `asis_fechas` · `asis_status` · `Fecha de la sesión` · `grupo_dias` · `count($out)<1200` · `refs_scrub` · `gg_rec_cache` · `anonimizado@anonimizado.local` · `user_version=3` · `idx_records_col_id` |
-| `index.html` | `brand-logo` · `border-radius:12px` · `SCREENS.calendario=async()=>` · `function code39` · `data:image/png` · `Descargar` · `'Quitar'` · `function comboBox` · `actividadesBox` · `sociosBox` · `asistenciaGrupoBox` · `espaciosBox` · `emailForm` · `economiaBox` · `subvencionesBox` · `justificacionBox` · `documentosBox` · `voluntarioResumenBox` · `socioResumenBox` · `acompanamientoBox` · `buildIdPicker` · `mesSel` · `No hay sesiones de` |
-| `htaccess.txt` | `8701014c64e3` | 1128 bytes | |
+| `api.php` | `subvenciones'=>['solicitadas'` · `function a_calendario` · `function is_clinical` · `function a_cuotas_generar` · `proyectos'=>['l'=>'Proyectos'` · `Sincronizar ficha de voluntario` · `pick'=>'voluntarios'` · `'voluntario_id'=>$ref('Voluntario/a'` · `function sync_sesion_horas` · `case 'documentos'` · `'voluntarios'=>$refs('Voluntarios/as'` · `'entidad'=>$en('Vinculado a'` · `totp_last_step<?` · `AND token_hash=?` · `is_uploaded_file` · `Limpieza de huérfanos` · `Política RGPD por colección` · `project('socios',$r,$u)` · `asis_fechas` · `asis_status` · `Fecha de la sesión` · `grupo_dias` · `count($out)<1200` · `refs_scrub` · `gg_rec_cache` · `anonimizado@anonimizado.local` · `user_version=3` · `idx_records_col_id` · `a_migrar_datos` · `Cuota de archivos alcanzada` · `Solo puedes subir archivos a los grupos que coordinas` |
+| `index.html` | `brand-logo` · `border-radius:12px` · `SCREENS.calendario=async()=>` · `function code39` · `data:image/png` · `Descargar` · `'Quitar'` · `function comboBox` · `actividadesBox` · `sociosBox` · `asistenciaGrupoBox` · `espaciosBox` · `emailForm` · `economiaBox` · `subvencionesBox` · `justificacionBox` · `documentosBox` · `voluntarioResumenBox` · `socioResumenBox` · `acompanamientoBox` · `buildIdPicker` · `mesSel` · `No hay sesiones de` · `Migrar datos fuera del webroot` · `data_en_webroot` · `confirma l'avís` |
+| `htaccess.txt` | `3f62b9cdda54` | 1128 bytes | |
 | `.htaccess` | `74054797e408` | 1020 bytes | Generado por install.php; copia corregida para el index.html actual |
 | `install.php` | `img class="logo"` · `GESTGAM_SETUP_TOKEN` · `installed.lock` |
-| `manual.html` | `<figure` · `23. Calendario` · `23. Calendari` · `subvenciones (solicitadas` · `INSTALACION.md` · `mismo estilo` · `img class="logo"` · `25. Vinculaciones` |
+| `manual.html` | `<figure` · `23. Calendario` · `23. Calendari` · `subvenciones (solicitadas` · `INSTALACION.md` · `mismo estilo` · `img class="logo"` · `25. Vinculaciones` · `estadísticas de altas y bajas` |
 | `manual_ca.html` | `manual.html#ca` |
 | `INSTALACION.md` | `Content-Security-Policy` · `install.token` · `copia de seguridad` · `mail_from` · `cleanup()` · `GESTGAM_BACKUP_PASS` |
 | `LEEME_2.0.txt` | `INSTALACION.md` · `php -l api.php` |
@@ -38,23 +38,21 @@ desde la copia `*_N` más alta (que es la más reciente) y se vuelve a comprobar
 - `GestGam-DEFINITIVO/` y `GestGam/` (versión 1.x) — carpetas viejas.
 - Cualquier archivo `*_1`, `*_2`… — copias restauradas por la sincronización.
 
-## Hashes SHA-256 (referencia, actualizados el 5 de diciembre de 2026)
+## Hashes SHA-256 (referencia, actualizados el 6 de diciembre de 2026)
 
 | Archivo | SHA-256 (12 primeros) | Tamaño |
 |---|---|---|
-| `DISCLAIMER.md` | `tal cual` · `sin garantías` · `BojosXtu` |
-| `README.md` | `GestGam 2.0` · `hosting compartido` · `php install.php csp` |
+| `DISCLAIMER.md` | `17951e452c0b` | 2185 bytes |
+| `README.md` | `42dfcfac2c2e` | 6845 bytes |
 | `ANALISIS_Y_ADOPCION.md` | `4fe5618f215d` | 31702 bytes |
 | `INSTALACION.md` | `b6db5b7e16df` | 14464 bytes |
 | `LEEME_2.0.txt` | `d502ab45f638` | 3692 bytes |
-| `api.php` | `95bf586b26b0` | 184357 bytes |
-| `index.html` | `a2b446674c31` | 249128 bytes |
+| `api.php` | `d67c687a7d65` | 189916 bytes |
+| `index.html` | `c8ccb7cb50a6` | 250259 bytes |
 | `install.php` | `b536d03dadc8` | 135360 bytes |
-| `manual.html` | `ce51d9324768` | 1066617 bytes |
+| `manual.html` | `aa26ec5591e0` | 1067405 bytes |
 | `manual_ca.html` | `5e8c6ef656dc` | 340 bytes |
 | `logo.png` | `db0b414581c3` | 49258 bytes |
-| `DISCLAIMER.md` | `tal cual` · `sin garantías` · `BojosXtu` |
-| `README.md` | `e8fbba491bec` | 6487 bytes |
 
 > Tras cada cambio, hay que actualizar los hashes de esta tabla. Los marcadores son la comprobación fiable; los hashes son referencia.
 

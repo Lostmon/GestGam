@@ -431,7 +431,7 @@ function comboBox(items,{multi=false,sel=[],placeholder='Escribe para buscar…'
   wrap.append(inp,list,chips);
   return {el:wrap,get:()=>multi?[...chosen]:chosen};
 }
-function fieldInput(col,k,sp,val){
+function fieldInput(col,k,sp,val,extra){
   const id='f_'+k;let el,get;
   if(sp.pick){ const wrap=h('div',{class:'combo'});
     const uid2='cb'+(comboSeq++);
@@ -472,7 +472,7 @@ function fieldInput(col,k,sp,val){
     const quit=h('button',{type:'button',class:'btn sm',onclick:()=>{fid=null;cleared=true;inp.value='';st.textContent='Sin archivo';upd();}},'Quitar');
     const upd=()=>{ver.style.display=fid?'':'none';quit.style.display=fid?'':'none';};
     const inp=h('input',{type:'file',id,accept:'application/pdf,image/png,image/jpeg',onchange:async()=>{const f=inp.files[0];if(!f)return;if(f.size>5*1048576){toast('El archivo supera 5 MB','err');inp.value='';return;}
-      const fd=new FormData();fd.append('col',col);fd.append('file',f);st.textContent='Subiendo…';
+      const fd=new FormData();fd.append('col',col);for(const [kk,vv] of Object.entries(extra||{})) if(vv!==null&&vv!==undefined&&vv!=='') fd.append(kk,vv);fd.append('file',f);st.textContent='Subiendo…';
       try{const r=await api('upload',{form:fd});fid=r.file.id;cleared=false;st.textContent=r.file.name+' ('+Math.round(r.file.size/1024)+' KB)';upd();}catch(e){st.textContent='Error al subir';toast(e.message,'err');}}});
     upd();el=h('div',{},inp,' ',st,' ',ver,' ',quit);get=()=>cleared?'__quitar__':fid;break;}
   default:{const tp={s:'text',e:'email',p:'tel',dni:'text',n:'number',i:'number',d:'date',t:'time'}[sp.t]||'text';
@@ -605,7 +605,7 @@ async function economiaBox(campo,id,titulo){
     const imp=h('input',{type:'number',step:'0.01',min:'0.01',placeholder:'Importe (€)'});
     const cat=h('input',{maxlength:'60',placeholder:'Categoría'});
     const est=h('select',{},['Confirmado','Previsto'].map(t=>h('option',{value:t},t)));
-    const fi=fieldInput('economia','factura',{t:'f',l:'Factura'},null);
+    const fi=fieldInput('economia','factura',{t:'f',l:'Factura'},null,{[campo]:id});
     formBox=h('div',{class:'panel'},h('div',{class:'form'},
       h('div',{class:'field'},h('label',{},'Tipo'),tipo),
       h('div',{class:'field'},h('label',{},'Fecha'),fec),
@@ -673,7 +673,7 @@ function documentosBox(entidad,id,titulo,extra){
   if(true){ /* Visible para todos: el servidor decide quién puede guardar (Admin/Editor, coordinador de ese grupo/actividad). */
     const tit=h('input',{maxlength:'150',placeholder:'Título del documento'});
     const cat=h('select',{},['Estatutos','Actas','Memorias','Protocolos','Cartel','Para firmar','Para entregar','Otros'].map(c=>h('option',{value:c},c)));
-    const fi=fieldInput('documentos','archivo',{t:'f',l:'Archivo'},null);
+    const fi=fieldInput('documentos','archivo',{t:'f',l:'Archivo'},null,{entidad,entidad_id:id});
     const pub=h('input',{type:'checkbox'});
     formBox=h('div',{class:'panel'},h('div',{class:'form'},h('div',{class:'field'},h('label',{},'Título'),tit),h('div',{class:'field'},h('label',{},'Categoría'),cat),h('div',{class:'field'},h('label',{},'Archivo (PDF, PNG o JPG, máx. 5 MB)'),fi.el),h('div',{class:'field'},h('label',{class:'chk'},pub,' Visible para socios y voluntarios (pueden descargarlo)'))),h('button',{class:'btn pri',onclick:async()=>{if(!tit.value.trim()){toast('Escribe el título del documento','err');return;}const fid=fi.get();if(!fid||fid==='__quitar__'){toast('Elige el archivo','err');return;}try{await api('create',{body:{col:'documentos',d:{titulo:tit.value.trim(),categoria:cat.value,entidad,entidad_id:id,archivo:fid,publico:pub.checked?'1':''}}});tit.value='';toast('Documento añadido','ok');load();}catch(e){toast(e.message,'err');}}},'Añadir documento'));
   }
@@ -1045,7 +1045,7 @@ SCREENS.ayuda=async()=>{
   ['Activitats','Una activitat admet com a màxim 2 grups, amb coordinadors diferents. Per marcar-la com a Realitzada cal escriure resultats. El soci no s’apunta sol: l’assigna l’equip.'],
   ['Calendari','El Calendari mostra les activitats, esdeveniments i tasques del mes. Fes clic en un esdeveniment per obrir la seva fitxa; fes clic en un dia per veure la seva llista.'],
   ['Hores','Voluntaris i socis registren hores en activitats, acompanyaments i tasques. Màxim 24 h per persona i dia. Un Admin les valida.'],
-  ['Acompanyaments','Només accions i compromisos, mai dades de salut. El sistema bloqueja paraules clíniques en objectius, resums i notes.'],
+  ['Acompanyaments','Només accions i compromisos, mai dades de salut. El sistema avisa davant de paraules clíniques en objectius, resums i notes: només desa si confirmes l\'avís, i la confirmació queda registrada.'],
   ['Entrades','A Esdeveniments, emet una entrada amb el codi de barres Code39. A la porta, valida el codi: només val una vegada.'],
   ['Quotes i informe','Genera les quotes anuals i cobra-les des de Quotes. L’Informe admet any o període Des de/Fins a i s’exporta a CSV.'],
   ['Còpies i privacitat','Còpies xifrades a «Còpies i estat». A «Privacitat (RGPD)» es gestionen sol·licituds de canvi, retirada de consentiment i esborrat.'],
@@ -1178,9 +1178,12 @@ SCREENS.copias=async()=>{
 SCREENS.ajustes=async()=>{
   const s=(await api('settings_get')).settings;
   const org=h('input',{id:'so',value:s.org_nombre,maxlength:'80'}),mf=h('input',{id:'sm',type:'email',value:s.mail_from}),au=h('input',{id:'sa',type:'url',value:s.app_url||'',placeholder:'https://tu-dominio/GestGam/'}),mh=h('input',{id:'sh',type:'number',min:1,max:24,step:'0.5',value:s.max_horas_dia}),ra=h('input',{id:'sr',type:'number',min:1,max:30,value:s.retencion_anios}),t2=h('input',{id:'st',type:'checkbox',checked:s.require_2fa_privileged==='1'});const dd=h('input',{id:'sd',value:s.data_dir||'',placeholder:'/home/bojosxj/data/gestgam_data'});
+  const migDest=h('input',{id:'smig',value:s.migracion_sugerida||'',placeholder:'/ruta/fuera/del/webroot/gestgam_data'});
+  const migBlock=s.data_en_webroot?h('div',{class:'panel err'},h('b',{},'Los datos están dentro del webroot'),h('p',{class:'hint'},'En Nginx el .htaccess no protege: migra la carpeta de datos fuera del webroot. Se copia todo (base de datos, archivos y copias) y la carpeta antigua queda como copia de seguridad.'),h('div',{class:'field'},h('label',{for:'smig'},'Carpeta de destino'),migDest),h('button',{class:'btn dng',onclick:async()=>{const p=await askPassword('Vas a migrar la carpeta de datos. Confirma con tu contraseña.');if(!p)return;try{const r=await api('migrar_datos',{body:{destino:migDest.value,password_confirm:p}});toast('Datos migrados a '+r.a+'. Recarga la página.','ok');}catch(e){toast(e.message,'err');}}},'Migrar datos fuera del webroot')):null;
   const il=h('select',{id:'si'},[h('option',{value:'es'},'Español'),h('option',{value:'ca'},'Català')]);il.value=s.idioma||'es';
   return h('div',{},h('h1',{},'Ajustes'),h('div',{class:'panel'},h('div',{class:'form'},
     h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),h('div',{class:'field'},h('label',{for:'sa'},'Dirección de la aplicación (para los enlaces por correo)'),au,h('p',{class:'hint'},'Debe empezar por https://, p. ej. https://tu-dominio/GestGam/')),h('div',{class:'field'},h('label',{for:'sd'},'Carpeta de datos (opcional)'),dd,h('p',{class:'hint'},'Ruta absoluta, p. ej. /home/bojosxj/data/gestgam_data. Si la carpeta existe y contiene gestgam.sqlite, se usa esa; si no, se usa la de por defecto.'),h('p',{class:'hint'},'En uso: '+(s.data_dir_actual||''))),
+    migBlock,
     h('div',{class:'field'},h('label',{for:'sh'},'Máximo de horas de voluntariado por día'),mh),h('div',{class:'field'},h('label',{for:'sr'},'Años de conservación tras la baja'),ra),
     h('div',{class:'field'},h('label',{for:'si'},'Idioma'),il),h('div',{class:'field wide'},h('label',{class:'chk'},t2,'Exigir verificación en dos pasos a Admin y Editor (recomendado)'))),
     h('button',{class:'btn pri',onclick:async()=>{const body={settings:{org_nombre:org.value,mail_from:mf.value,app_url:au.value,data_dir:dd.value,max_horas_dia:mh.value,retencion_anios:ra.value,require_2fa_privileged:t2.checked?'1':'0',idioma:il.value}};

@@ -1502,6 +1502,7 @@ function a_informe(array $in,array $u){
    grupo. Cada registro pasa por can_see con el alcance del usuario. */
 function a_informe_categoria(array $in,array $u){
   need($u,array_merge(PRIV,['Junta']));
+  $junta=!is_priv($u); /* Junta: sin campos restringidos ni estadísticas derivadas de ellos. */
   $cats=['economico','socios','voluntarios','gastos','actividades','acompanamientos','subvenciones','documentos'];
   $cat=(string)($in['categoria']??'');
   if(!in_array($cat,$cats,true)) fail('Categoría no válida',422);
@@ -1549,27 +1550,39 @@ function a_informe_categoria(array $in,array $u){
     $rowsCuo=[]; ksort($porAnio); foreach($porAnio as $k=>$v) $rowsCuo[]=[$k,$eur($v['cob']),$eur($v['pen'])];
     $secs[]=$sec('Cuotas por año',['Año','Cobradas','Pendientes'],$rowsCuo);
   } elseif($cat==='socios'){
-    $tit='Informe de usuarios (socios)'; $sub='Altas, bajas, socios en alta y reparto por grupo y periodicidad, '.$periodo.$gn.'.';
+    $tit='Informe de usuarios (socios)'; $sub=($junta?'Socios en alta y reparto por grupo y periodicidad, ':'Altas, bajas, socios en alta y reparto por grupo y periodicidad, ').$periodo.$gn.'.';
     $enAlta=0; $altas=0; $bajas=0; $tot=0; $porPer=[]; $porMes=[]; $rows=[];
     foreach($all('socios') as $r){ $dd=$r['data']; if($gid>0&&!$inIds($dd['grupos']??[],$gid)) continue; $tot++;
       if(($dd['estado']??'')==='Alta') $enAlta++;
-      if($inR($dd['fecha_alta']??'')){ $altas++; $m=substr($dd['fecha_alta']??'',0,7); $porMes[$m]=($porMes[$m]??0)+1; }
-      if($inR($dd['fecha_baja']??'')) $bajas++;
       $pdd=$prow('socios',$r);
+      /* Las fechas de alta/baja están ocultas para Junta, así que sus
+         estadísticas temporales tampoco se calculan: no se revela ni
+         siquiera el agregado. */
+      if(!$junta){
+        if($inR($pdd['fecha_alta']??'')){ $altas++; $m=substr($pdd['fecha_alta']??'',0,7); $porMes[$m]=($porMes[$m]??0)+1; }
+        if($inR($pdd['fecha_baja']??'')) $bajas++;
+      }
       /* Agregados desde los datos proyectados: si un campo está oculto
          para el rol (p. ej. la cuota para Junta), tampoco aparece en
          las sumas ni en los desgloses. */
       $per=$pdd['periodicidad']??''; $per=$per===''?'Sin periodicidad':$per; if(!isset($porPer[$per])) $porPer[$per]=['n'=>0,'cuota'=>0.0,'has'=>false]; $porPer[$per]['n']++; if(isset($pdd['cuota'])){ $porPer[$per]['cuota']+=(float)$pdd['cuota']; $porPer[$per]['has']=true; }
-      $rows[]=[$sN[$r['id']]??'—',$pdd['email']??'',$pdd['telefono']??'',$pdd['estado']??'',$pdd['fecha_alta']??'',implode(', ',array_map(function($x) use($gN){ return $gN[$x]??('#'.$x); },(array)($pdd['grupos']??[]))),isset($pdd['cuota'])?$eur((float)$pdd['cuota']):'—']; }
+      $fila=[$sN[$r['id']]??'—',$pdd['email']??'',$pdd['telefono']??'',$pdd['estado']??''];
+      if(!$junta) $fila[]=$pdd['fecha_alta']??'';
+      $fila[]=implode(', ',array_map(function($x) use($gN){ return $gN[$x]??('#'.$x); },(array)($pdd['grupos']??[])));
+      $fila[]=isset($pdd['cuota'])?$eur((float)$pdd['cuota']):'—';
+      $rows[]=$fila; }
     $rowsGru=[]; foreach($all('grupos') as $gr){ if($gid>0&&$gr['id']!==$gid) continue; $c=0; foreach($all('socios') as $r) if($inIds($r['data']['grupos']??[],$gr['id'])) $c++; if($c>0) $rowsGru[]=[$gr['data']['nombre']??'—',$c]; }
-    $res=[['Socios en alta',$enAlta],['Altas en el periodo',$altas],['Bajas en el periodo',$bajas],['Total socios',$tot]];
+    $res=[['Socios en alta',$enAlta]];
+    if(!$junta){ $res[]=['Altas en el periodo',$altas]; $res[]=['Bajas en el periodo',$bajas]; }
+    $res[]=['Total socios',$tot];
     $secs[]=$sec('Por grupo',['Grupo','Socios'],$rowsGru);
     $rowsPer=[]; foreach($porPer as $k=>$v) $rowsPer[]=[$k,$v['n'],$v['has']?$eur($v['cuota']):'—'];
     $secs[]=$sec('Por periodicidad',['Periodicidad','Socios','Cuotas (total)'],$rowsPer);
-    $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,$v];
-    $secs[]=$sec('Altas por mes',['Mes','Altas'],$rowsMes);
+    if(!$junta){ $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,$v];
+      $secs[]=$sec('Altas por mes',['Mes','Altas'],$rowsMes); }
     usort($rows,function($a,$b){ return strcmp($a[0],$b[0]); });
-    $secs[]=$sec('Listado de socios',['Nombre','Email','Teléfono','Estado','Fecha de alta','Grupos','Cuota'],$rows);
+    $colsSocios=['Nombre','Email','Teléfono','Estado']; if(!$junta) $colsSocios[]='Fecha de alta'; $colsSocios[]='Grupos'; $colsSocios[]='Cuota';
+    $secs[]=$sec('Listado de socios',$colsSocios,$rows);
   } elseif($cat==='voluntarios'){
     $tit='Informe de voluntarios'; $sub='Horas, acompañamientos y voluntarios/as, '.$periodo.$gn.'.';
     $hv=0.0; $hp=0.0; $porPer=[]; $porTipo=[]; $porMes=[];
@@ -1724,18 +1737,37 @@ function a_public(array $in,$u0){
 }
 
 /* ---------- Archivos adjuntos (fuera del web root, descarga autenticada) ---------- */
+/* Límites de subida: 30 archivos/hora y 100/día por usuario, cuota de
+   100 MB por usuario y 500 MB en total (archivos que siguen en disco).
+   La subida se produce antes del alta del registro, así que para el
+   coordinador se valida el destino ANTES de guardar el archivo: debe
+   coordinar el grupo o la actividad a la que va el archivo. */
 function a_upload(array $in,array $u){
   $col=(string)($_POST['col']??''); if(!in_array($col,['documentos','economia','subvenciones'],true)) fail('Destino no válido',422);
   if(!is_priv($u)&&!has_role($u,['Voluntario'])) fail('No puedes subir archivos',403);
+  /* Destino (solo coordinadores: los privados ya pueden subir a cualquier destino). */
+  $dest=null;
+  if(!is_priv($u)){
+    if($col==='documentos'){ $dest=['entidad'=>(string)($_POST['entidad']??''),'entidad_id'=>(int)($_POST['entidad_id']??0)]; if(!coord_can_add('documentos',$dest,$u)) fail('Solo puedes subir archivos a los grupos que coordinas y a sus actividades',403); }
+    elseif($col==='economia'){ $dest=['grupo_id'=>(int)($_POST['grupo_id']??0),'actividad_id'=>(int)($_POST['actividad_id']??0)]; if(!coord_can_add('economia',$dest,$u)) fail('Solo puedes subir facturas de los grupos que coordinas y de sus actividades',403); }
+    else fail('Solo puedes subir archivos a los grupos que coordinas y a sus actividades',403);
+  }
   if(empty($_FILES['file'])||$_FILES['file']['error']!==UPLOAD_ERR_OK) fail('No se recibió el archivo',422);
   $f=$_FILES['file']; if($f['size']>5*1024*1024) fail('El archivo supera 5 MB',422);
   if(!is_uploaded_file($f['tmp_name'])) fail('Subida no válida',422);
   $mime=(new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']); if(!in_array($mime,['application/pdf','image/png','image/jpeg'],true)) fail('Solo se admiten PDF, PNG o JPG',422);
-  $dir=data_dir().'/uploads'; if(!is_dir($dir)&&!@mkdir($dir,0700,true)) fail('No se pudo preparar la carpeta de archivos',500);
+  /* Ritmo y cuota, desde la tabla files (owner_id + ts). */
+  if((int)qv('SELECT COUNT(*) FROM files WHERE owner_id=? AND ts>?',[$u['id'],time()-3600])>=30) fail('Límite de 30 archivos por hora',429);
+  if((int)qv('SELECT COUNT(*) FROM files WHERE owner_id=? AND ts>?',[$u['id'],time()-86400])>=100) fail('Límite de 100 archivos por día',429);
+  $dir=data_dir().'/uploads';
+  $enDisco=function(array $rows) use($dir){ $t=0; foreach($rows as $ff){ $p=$dir.'/'.basename((string)$ff['path']); if(is_file($p)) $t+=(int)$ff['size']; } return $t; };
+  if($enDisco(qa('SELECT path,size FROM files WHERE owner_id=?',[$u['id']]))>=100*1024*1024) fail('Cuota de archivos alcanzada (100 MB por usuario)',429);
+  if($enDisco(qa('SELECT path,size FROM files'))>=500*1024*1024) fail('Almacenamiento de archivos lleno (500 MB)',429);
+  if(!is_dir($dir)&&!@mkdir($dir,0700,true)) fail('No se pudo preparar la carpeta de archivos',500);
   $name=bin2hex(random_bytes(16)).'.bin'; if(!move_uploaded_file($f['tmp_name'],$dir.'/'.$name)) fail('No se pudo guardar el archivo',500); @chmod($dir.'/'.$name,0600);
   $orig=preg_replace('/[^\p{L}\p{N} ._()-]/u','_',mb_substr(basename((string)$f['name']),0,100));
   q('INSERT INTO files(name,mime,size,sha,path,col,owner_id,ts) VALUES(?,?,?,?,?,?,?,?)',[$orig,$mime,(int)$f['size'],hash_file('sha256',$dir.'/'.$name),$name,$col,$u['id'],time()]);
-  $id=(int)db()->lastInsertId(); audit('upload','files',$id,['col'=>$col,'mime'=>$mime],$u);
+  $id=(int)db()->lastInsertId(); audit('upload','files',$id,['col'=>$col,'mime'=>$mime,'destino'=>$dest],$u);
   return ['file'=>['id'=>$id,'name'=>$orig,'size'=>(int)$f['size'],'mime'=>$mime]];
 }
 function a_file(array $in,array $u){
@@ -1912,7 +1944,11 @@ function a_user_set_password(array $in,array $u){
 function a_user_logout_all(array $in,array $u){ need($u,['Admin']); $id=(int)($in['id']??0); q('DELETE FROM sessions WHERE user_id=?',[$id]); audit('user_logout_all','users',$id,null,$u); return []; }
 function settings_all():array{
   $d=['org_nombre'=>'Asociación','mail_from'=>'','max_horas_dia'=>'12','retencion_anios'=>'5','require_2fa_privileged'=>'1','app_url'=>'','data_dir'=>''];
-  foreach($d as $k=>$v) $d[$k]=(string)setting($k,$v); $d['data_dir_actual']=data_dir(); return $d;
+  foreach($d as $k=>$v) $d[$k]=(string)setting($k,$v); $d['data_dir_actual']=data_dir();
+  $d['data_en_webroot']=!empty($GLOBALS['GG_DATA_IN_WEBROOT']);
+  $doc=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false;
+  $d['migracion_sugerida']=$doc?dirname($doc).'/gestgam_data':'';
+  return $d;
 
 }
 function a_settings_get(array $in,array $u){ need($u,['Admin']); return ['settings'=>settings_all()]; }
@@ -1930,7 +1966,47 @@ function a_settings_save(array $in,array $u){
   tx(function() use($new,$u){ foreach($new as $k=>$v) set_setting($k,$v); audit('settings',null,null,['claves'=>array_keys($new)],$u); });
   $aviso='';
   if($new['data_dir']!==''&&!is_file($new['data_dir'].'/gestgam.sqlite')) $aviso='La carpeta de datos configurada no existe o no contiene gestgam.sqlite: se seguirá usando la actual hasta que exista.';
+
   return ['settings'=>settings_all(),'aviso_data_dir'=>$aviso];
+}
+
+/* Migración de la carpeta de datos fuera del webroot (instalaciones
+   antiguas). Solo Admin, con reauth. Copia la base de datos viva y
+   toda la carpeta de datos a la ruta de destino (validada: fuera del
+   webroot), verifica la copia y apunta el ajuste data_dir a la nueva
+   ruta. La siguiente petición ya usa la nueva carpeta; la antigua
+   queda como copia de seguridad y no se borra. La app sigue arrancando
+   con datos dentro del webroot, pero Ajustes ofrece esta migración. */
+function a_migrar_datos(array $in,array $u){
+  need($u,['Admin']); reauth($u,$in);
+  $dest=data_dir_valid((string)($in['destino']??''));
+  if($dest==='') fail('Indica la carpeta de destino (ruta absoluta, fuera del webroot)',422);
+  $actual=data_dir(); if($dest===$actual) fail('La carpeta de destino es la actual',422);
+  if(is_file($dest.'/gestgam.sqlite')) fail('La carpeta de destino ya contiene una base de datos de GestGam',422);
+  if(!is_dir($dest)&&!@mkdir($dest,0700,true)) fail('No se pudo crear la carpeta de destino',500);
+  /* Punto de control: que la copia de la base de datos incluya lo último. */
+  try{ db()->exec('PRAGMA wal_checkpoint(TRUNCATE)'); }catch(Throwable $e){}
+  $copiados=0;
+  $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($actual,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
+  foreach($it as $f){
+    $rel=substr($f->getPathname(),strlen($actual)+1);
+    if(preg_match('/\.(sqlite-wal|sqlite-shm)$/',$rel)) continue;
+    $t=$dest.'/'.$rel;
+    if($f->isDir()){ if(!is_dir($t)&&!@mkdir($t,0700,true)) fail('No se pudo crear '.$rel.' en el destino',500); }
+    else{ if(!@copy($f->getPathname(),$t)) fail('No se pudo copiar '.$rel,500); @chmod($t,0600); $copiados++; }
+  }
+  if(!is_file($dest.'/gestgam.sqlite')) fail('La copia no contiene gestgam.sqlite',500);
+  if(filesize($dest.'/gestgam.sqlite')!==filesize($actual.'/gestgam.sqlite')) fail('La copia de la base de datos no coincide en tamaño',500);
+  /* El ajuste vive en la base de datos de arranque (la de por defecto),
+     no en la viva: se actualiza allí. */
+  $e=getenv('GESTGAM_DATA_DIR');
+  $boot=($e!==false&&$e!=='')?rtrim($e,'/\\'):(@is_dir(dirname(__DIR__).'/gestgam_data')?dirname(__DIR__).'/gestgam_data':__DIR__.'/data');
+  try{
+    $pb=new PDO('sqlite:'.$boot.'/gestgam.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+    $st=$pb->prepare("INSERT INTO settings(k,v) VALUES('data_dir',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v"); $st->execute([$dest]);
+  }catch(Throwable $e2){ fail('No se pudo guardar el ajuste en la base de datos de arranque: '.$e2->getMessage(),500); }
+  audit('migrar_datos',null,null,['de'=>$actual,'a'=>$dest,'archivos'=>$copiados],$u);
+  return ['migrado'=>true,'de'=>$actual,'a'=>$dest,'archivos'=>$copiados];
 }
 
 /* ---------- Auditoría ---------- */
@@ -2094,7 +2170,7 @@ function routes():array{
   'informe_categoria'=>['a_informe_categoria','GET',true],'calendario'=>['a_calendario','GET',true],
   'upload'=>['a_upload','POST',true],'file'=>['a_file','GET',true],'enviar_email'=>['a_enviar_email','POST',true],
   'users_list'=>['a_users_list','GET',true],'users_pick'=>['a_users_pick','GET',true],'user_save'=>['a_user_save','POST',true],'user_invite'=>['a_user_invite','POST',true],'user_set_password'=>['a_user_set_password','POST',true],'user_logout_all'=>['a_user_logout_all','POST',true],'voluntario_materializar'=>['a_voluntario_materializar','POST',true],'voluntarios_reparar'=>['a_voluntarios_reparar','POST',true],
-  'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],
+  'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'migrar_datos'=>['a_migrar_datos','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],
   'backup'=>['a_backup','POST',true],'restore_backup'=>['a_restore_backup','POST',true],'health'=>['a_health','GET',true],
   ];
 }

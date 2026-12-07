@@ -673,6 +673,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
         fail('Solo el administrador puede asignar tareas a miembros de la junta',403);
     }
     foreach(['grupo_id'=>'grupos','proyecto_id'=>'proyectos','actividad_id'=>'actividades'] as $k=>$c){ if(!empty($d[$k])&&!rec_get($c,(int)$d[$k])) fail('El registro vinculado no existe',404); }
+    if(!empty($d['grupo_id'])&&!empty($d['actividad_id'])){ $a=rec_get('actividades',(int)$d['actividad_id']); if($a&&!in_array((int)$d['grupo_id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('El grupo no pertenece a la actividad',422); }
     break;
   case 'actividades':
     if(!empty($d['hora_inicio'])&&!empty($d['hora_fin'])&&$d['hora_fin']<=$d['hora_inicio']) fail('La hora de fin debe ser posterior a la de inicio',422);
@@ -696,6 +697,8 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
   case 'economia':     if(!empty($d['voluntario_id'])&&($d['tipo']??'')!=='Gasto') fail('El voluntario solo se puede asignar a un gasto',422);
      if(!empty($d['actividad_id'])&&!rec_get('actividades',(int)$d['actividad_id'])) fail('Actividad no encontrada',404);
      if(!empty($d['socio_id'])&&!rec_get('socios',(int)$d['socio_id'])) fail('Socio no encontrado',404);
+     if(!empty($d['grupo_id'])&&!rec_get('grupos',(int)$d['grupo_id'])) fail('Grupo no encontrado',404);
+     if(!empty($d['grupo_id'])&&!empty($d['actividad_id'])){ $a=rec_get('actividades',(int)$d['actividad_id']); if($a&&!in_array((int)$d['grupo_id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('El grupo no pertenece a la actividad',422); }
      break;
    case 'proyectos':
      if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser posterior a la de inicio',422);
@@ -866,10 +869,7 @@ function can(array $u,string $accion,?string $col=null,array $ctx=[]):bool{
   }
   if($accion==='ver_economia'){
     $d=(array)($ctx['data']??$ctx);
-    if((int)($d['grupo_id']??0)>0&&in_array((int)$d['grupo_id'],my_groups($u),true)) return true;
-    $aid=(int)($d['actividad_id']??0);
-    if($aid>0){ $a=rec_get('actividades',$aid); if($a&&array_intersect(array_map('intval',(array)($a['data']['grupos']??[])),my_groups($u))) return true; }
-    return false;
+    return econ_link_ok((int)($d['grupo_id']??0),(int)($d['actividad_id']??0),$u);
   }
   return false;
 }
@@ -889,6 +889,25 @@ function regla_pasar_asistencia(array $a,?array $g,array $u,bool $conGrupo):?arr
 
 /* ===== 11. Escritura ===== */
 
+/* Coherencia grupo↔actividad en movimientos económicos (coordinador).
+   Si se informan los dos campos, el grupo debe pertenecer a la actividad
+   Y estar coordinado por el usuario: si no, un coordinador del grupo A
+   podría crear/ver un movimiento etiquetado como del grupo A pero ligado
+   a una actividad del grupo B (o viceversa). */
+function econ_link_ok(int $gid,int $aid,array $u):bool{
+  $mg=my_groups($u);
+  if($gid>0&&$aid>0){
+    $a=rec_get('actividades',$aid); if(!$a) return false;
+    $ag=array_map('intval',(array)($a['data']['grupos']??[]));
+    return in_array($gid,$ag,true)&&in_array($gid,$mg,true);
+  }
+  if($gid>0) return in_array($gid,$mg,true);
+  if($aid>0){
+    $a=rec_get('actividades',$aid); if(!$a) return false;
+    return !!array_intersect(array_map('intval',(array)($a['data']['grupos']??[])),$mg);
+  }
+  return false;
+}
 function coord_can_add(string $col,array $in,array $u):bool{
   if(!has_role($u,['Voluntario'])) return false;
   if($col==='documentos'){
@@ -898,9 +917,7 @@ function coord_can_add(string $col,array $in,array $u):bool{
     return false;
   }
   if($col==='economia'){
-    $gid=(int)($in['grupo_id']??0); if($gid>0&&in_array($gid,my_groups($u),true)) return true;
-    $aid=(int)($in['actividad_id']??0); if($aid>0){ $a=rec_get('actividades',$aid); return !!$a&&!!array_intersect(array_map('intval',(array)($a['data']['grupos']??[])),my_groups($u)); }
-    return false;
+    return econ_link_ok((int)($in['grupo_id']??0),(int)($in['actividad_id']??0),$u);
   }
   return false;
 }

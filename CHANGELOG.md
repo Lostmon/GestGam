@@ -1,5 +1,20 @@
 # GestGam — Cambios por versión
 
+## 2.1.4 — Auditoría 2.1.3: copias, integridad y versionado — 7 de diciembre de 2026
+
+**Copias automáticas: una incompleta ya no pasa por buena (prioridad 1).** `dump_payload()` incluye ahora los nombres de los adjuntos omitidos en el JSON (`files_omitted_names`). `auto_backup()` (cron) guarda la copia con `-INCOMPLETO` en el nombre, deja un `.txt` con los adjuntos omitidos y escribe una alerta en STDERR (log del cron). La escritura es atómica (temporal + `rename()`). La copia manual y la restauración ya avisaban de omitidos en el frontend; ahora la automática también queda marcada y la pantalla «Copias y estado» la muestra en rojo.
+
+**Integridad de archivos.** La descarga (`a_file`) comprueba el SHA-256 guardado y no sirve un archivo corrupto o manipulado (audita `file_corrupt`). Salud verifica el SHA-256 de todos los adjuntos, además de la existencia del archivo físico. `cleanup()` recupera los `.staging` que tienen registro en la base (crash entre el commit y el `rename`), en vez de borrarlos.
+
+**Paquete perfectamente versionado.** Cabecera de `api.php` (decía 2.0), cabecera de `install.php`, `.htaccess` generado, título de instalación y comentarios CSP: todos en 2.1.4. Los comentarios CSP ya no llevan un prefijo de versión caduco: dicen «desde la 2.1.2» donde corresponde.
+
+**Filtro clínico: heurístico, en castellano y catalán.** `is_clinical()` quita acentos antes de comparar y usa tallos que cubren ambas lenguas (depressió, ansietat, diabetis, fòbia…). Sigue siendo un aviso, no un bloqueo ni una garantía: no detecta todos los datos sensibles ni todos los campos. El chatbot ya dice «nunca escribas datos de salud» en acompañamientos.
+
+**CSP: sin cambio de política.** Ya tiene `object-src 'none'`, `base-uri 'none'` y `frame-ancestors 'none'`. Se mantiene `unsafe-inline` porque `index.html` es estático y lo sirve Apache: no hay dónde inyectar un nonce por petición. La protección XSS está en construir el DOM con nodos de texto, sin `innerHTML`.
+
+**Auditoría y escalabilidad (documentado, no reescrito).** La cadena SHA-256 + triggers detecta alteraciones ordinarias, no a un atacante con control de la base: exporta periódicamente el último hash a un destino externo de solo escritura. La paginación SQL real queda pendiente: no se reescribe el CRM en esta versión (`rec_all()` sigue cargando colecciones en memoria; válido para asociaciones pequeñas).
+
+
 ## 2.1.3 — Chatbot con base compartida, respuestas por rol y sugerencias por módulo — 7 de diciembre de 2026
 
 **Un solo cerebro, dos puntos de acceso.** La base de conocimiento es la misma en el manual y en la app (`CHAT_COMO`, `CHAT_ROLES`, `CHAT_ROUTES`): un cambio en una respuesta se aplica en los dos chatbots. El chatbot del manual ignora el campo `rol` (sin sesión); el de la app lo usa para adaptarse.

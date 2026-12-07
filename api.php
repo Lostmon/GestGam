@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.0 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.1.4 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.1.3';
+const GG_VERSION='2.1.4';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -641,8 +641,13 @@ function project(string $col,array $r,array $u):array{
 
 /* ---------- Reglas de negocio por colección (se ejecutan siempre en el servidor) ---------- */
 /* Filtro clínico: sin datos de salud en estas colecciones. */
-function is_clinical(string $t):bool{ $t=' '.mb_strtolower($t,'UTF-8').' ';
-  $rx='/\b(depresi|ansiedad|ansios|trastorno|bipolar|esquizof|autismo|tdah|adicci|alcoholismo|drogodepend|demencia|alzheimer|párkinson|parkinson|cáncer|cancer|tumor|diabetes|hipertens|asma|epilepsia|fobia|anorexia|bulimia|insomnio|estrés postraum|tept|duelo patol|suicid|autolesi|patología|patologia)\w*/u';
+function is_clinical(string $t):bool{
+  /* 2.1.4: detector HEURÍSTICO, no garantía. Aviso, no bloqueo. Sin acentos para
+     cubrir castellano y catalán con los mismos tallos (depressió, ansietat,
+     diabetis, fòbia...). No detecta todos los datos sensibles ni todos los campos. */
+  $t=' '.mb_strtolower($t,'UTF-8').' ';
+  $t=strtr($t,['à'=>'a','á'=>'a','è'=>'e','é'=>'e','í'=>'i','ï'=>'i','ò'=>'o','ó'=>'o','ú'=>'u','ü'=>'u','ç'=>'c']);
+  $rx='/\b(depres|ansiedad|ansietat|ansios|trastorn|bipolar|esquizof|autis|tdah|adicc|addicc|alcoholis|drogodepend|demenci|alzheimer|parkinson|cancer|tumor|diabet|hipertens|asma|epil|fob|anor|bulim|insomni|estres postraum|tept|duelo patol|dol patol|suicid|autolesi|patolog)\w*/u';
   return (bool)preg_match($rx,$t); }
 /* Aviso clínico (no bloqueo): si el texto menciona un diagnóstico o condición
    concreta, el servidor responde 422 con code clinical_warning, salvo que la
@@ -2098,6 +2103,9 @@ function a_file(array $in,array $u){
      La regla vive en can('ver_documento'). */
   if(!can($u,'ver_documento',null,['file_id'=>$id,'file'=>$f])) fail('No tienes acceso a este archivo',403);
   $p=data_dir().'/uploads/'.basename((string)$f['path']); if(!is_file($p)) fail('El archivo no está disponible en el servidor',404);
+  /* 2.1.4: la subida guarda el SHA-256; la descarga lo comprueba. Si el contenido
+     no coincide, no se sirve un archivo corrupto o manipulado. */
+  if(!empty($f['sha'])&&hash_file('sha256',$p)!==$f['sha']){ audit('file_corrupt','files',$id,['name'=>$f['name']],$u); fail('El archivo está dañado (no coincide con su hash guardado)',500); }
   audit('file_download','files',$id,null,$u);
   header_remove('Content-Type'); header('Content-Type: '.$f['mime']); header('Content-Length: '.filesize($p));
   header("Content-Disposition: attachment; filename*=UTF-8''".rawurlencode((string)$f['name'])); header('Content-Security-Policy: sandbox'); header('X-Content-Type-Options: nosniff');
@@ -2395,7 +2403,7 @@ function dump_payload():array{
   }
   $T=['records'=>qa('SELECT col,id,data,owner_id,version,created_at,updated_at,deleted_at FROM records'),'seq'=>qa('SELECT col,n FROM seq'),
       'settings'=>qa('SELECT k,v FROM settings WHERE k<>\'dummy_hash\''),'users'=>qa('SELECT id,email,nombre,roles,estado,socio_id,created_at FROM users')];
-  return ['json'=>je(['format'=>'gg-backup','v'=>2,'created'=>date('c'),'app'=>GG_VERSION,'files_omitted'=>!empty($omitidos),'tables'=>$T,'files'=>$files]),'omitidos'=>$omitidos];
+  return ['json'=>je(['format'=>'gg-backup','v'=>2,'created'=>date('c'),'app'=>GG_VERSION,'files_omitted'=>!empty($omitidos),'files_omitted_names'=>$omitidos,'tables'=>$T,'files'=>$files]),'omitidos'=>$omitidos];
 }
 function make_backup(string $pass):array{
   $dp=dump_payload(); $payload=$dp['json']; $salt=random_bytes(16); $iv=random_bytes(12); $key=hash_pbkdf2('sha256',$pass,$salt,600000,32,true);
@@ -2487,6 +2495,13 @@ function a_health(array $in,array $u){
   $add('Archivos subidos',$tUp<500*1024*1024,$nUp.' archivos · '.round($tUp/1048576,1).' MB de 500 MB');
   $faltan=0; foreach(qa('SELECT path FROM files') as $fr){ if(!is_file(data_dir().'/uploads/'.basename((string)$fr['path']))) $faltan++; }
   $add('Adjuntos con archivo físico',$faltan===0,$faltan?($faltan.' referencias sin archivo físico: revisa los adjuntos'):'Todos presentes');
+  /* 2.1.4: integridad de contenido, no solo existencia. */
+  $malos=0; $sin_sha=0; foreach(qa('SELECT path,sha FROM files') as $fr){ $fp=data_dir().'/uploads/'.basename((string)$fr['path']); if(!is_file($fp)) continue; if(empty($fr['sha'])){ $sin_sha++; continue; } if(hash_file('sha256',$fp)!==$fr['sha']) $malos++; }
+  $add('Adjuntos con SHA-256 correcto',$malos===0,$malos?($malos.' archivos con hash distinto: posible corrupción'):($sin_sha?('Todos correctos ('.$sin_sha.' sin hash legado)'):'Todos correctos'));
+  /* 2.1.4: la última copia automática puede ser incompleta (marcada -INCOMPLETO). */
+  $ultimo=null; foreach(glob(data_dir().'/backups/*.ggbak')?:[] as $bf){ if($ultimo===null||filemtime($bf)>filemtime($ultimo)) $ultimo=$bf; }
+  if($ultimo!==null){ $inc=str_contains(basename($ultimo),'-INCOMPLETO'); $add('Última copia automática completa',!$inc,$inc?('INCOMPLETA: '.basename($ultimo).' — faltan adjuntos, ver el .txt del mismo nombre'):('Completa: '.basename($ultimo))); }
+  else $add('Última copia automática completa',false,'No hay copias automáticas');
   return ['checks'=>$c,'version'=>GG_VERSION];
 }
 
@@ -2496,14 +2511,29 @@ function cleanup():void{
   q('UPDATE users SET token_hash=NULL,token_exp=NULL WHERE token_exp IS NOT NULL AND token_exp<?',[time()]);
   $used=[]; foreach(['documentos'=>'archivo','economia'=>'factura','subvenciones'=>'justificante'] as $col=>$k) foreach(rec_all($col,false) as $r) if(!empty($r['data'][$k])) $used[(int)$r['data'][$k]]=1;
   foreach(qa('SELECT id,path FROM files WHERE ts<?',[time()-86400]) as $f) if(!isset($used[(int)$f['id']])){ @unlink(data_dir().'/uploads/'.basename((string)$f['path'])); q('DELETE FROM files WHERE id=?',[$f['id']]); }
+  /* 2.1.4: subida interrumpida entre el commit y el rename. El registro existe
+     pero el archivo sigue en .staging: recuperarlo, no borrarlo. */
+  foreach(glob(data_dir().'/uploads/*.staging')?:[] as $st){ $nm=substr(basename($st),0,-strlen('.staging')); if(q1('SELECT id FROM files WHERE path=?',[$nm])) @rename($st,data_dir().'/uploads/'.$nm); }
   /* Restos de subidas interrumpidas: temporales sin publicar. */
   foreach(glob(data_dir().'/uploads/*.staging')?:[] as $st) if(is_file($st)&&filemtime($st)<time()-86400) @unlink($st);
 }
 function auto_backup():void{
   $pw=getenv('GESTGAM_BACKUP_PASS'); if(!$pw||strlen($pw)<14){ fwrite(STDERR,"GESTGAM_BACKUP_PASS no definida (min. 14 caracteres): sin copia automática\n"); return; }
   $dir=data_dir().'/backups'; if(!is_dir($dir)) @mkdir($dir,0700,true);
-  $f=$dir.'/gestgam-'.date('Ymd-His').'.ggbak'; file_put_contents($f,make_backup($pw)['enc']); @chmod($f,0600);
-  $all=glob($dir.'/*.ggbak')?:[]; sort($all); foreach(array_slice($all,0,max(0,count($all)-14)) as $old) @unlink($old);
+  $b=make_backup($pw); $omitidos=$b['omitidos']; $base='gestgam-'.date('Ymd-His');
+  /* 2.1.4: una copia automática incompleta se guarda MARCADA, nunca como buena.
+     El nombre lleva -INCOMPLETO, hay un .txt con los adjuntos omitidos y se
+     escribe una alerta en STDERR (log del cron). Salud la muestra en rojo. */
+  if(!empty($omitidos)){
+    $f=$dir.'/'.$base.'-INCOMPLETO.ggbak';
+    $tmp=$f.'.tmp'; file_put_contents($tmp,$b['enc']); @chmod($tmp,0600); @rename($tmp,$f);
+    file_put_contents($dir.'/'.$base.'-INCOMPLETO.txt',"Copia automatica incompleta (".date('c').")\nAdjuntos NO incluidos:\n".implode("\n",$omitidos)."\n");
+    fwrite(STDERR,"GestGam: copia automatica INCOMPLETA (omitidos ".count($omitidos)." adjuntos): ".implode(', ',$omitidos)."\n");
+  } else {
+    $f=$dir.'/'.$base.'.ggbak';
+    $tmp=$f.'.tmp'; file_put_contents($tmp,$b['enc']); @chmod($tmp,0600); @rename($tmp,$f);
+  }
+  $all=glob($dir.'/*.ggbak')?:[]; sort($all); foreach(array_slice($all,0,max(0,count($all)-14)) as $old){ @unlink($old); $txt=str_replace('.ggbak','.txt',$old); if(is_file($txt)) @unlink($txt); }
 }
 function run_automations():void{
   $hoy=date('Y-m-d');
@@ -2550,7 +2580,7 @@ const SW_JS=<<<'GGSW'
    descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
    Sin conexión, las navegaciones sirven la cáscara guardada y la app
    muestra el aviso de sin conexión; ninguna operación se simula guardada. */
-const CACHE='gestgam-2.1.3';
+const CACHE='gestgam-2.1.4';
 const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('gestgam-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

@@ -6,15 +6,15 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <title>GestGam</title>
-<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22GestGam%20-%20BojosXtu%22%2C%22short_name%22%3A%22GestGam%22%2C%22description%22%3A%22Gesti%5Cu00f3n%20de%20la%20asociaci%5Cu00f3n%20BojosXtu%22%2C%22id%22%3A%22.%2Findex.html%22%2C%22start_url%22%3A%22.%2Findex.html%22%2C%22scope%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23f2f5f4%22%2C%22theme_color%22%3A%22%232b5d7a%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22.%2Flogo.png%22%2C%22sizes%22%3A%22480x123%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%22%7D%5D%7D">
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22GestGam%20-%20BojosXtu%22%2C%22short_name%22%3A%22GestGam%22%2C%22description%22%3A%22Gesti%C3%B3n%20de%20la%20asociaci%C3%B3n%20BojosXtu%22%2C%22id%22%3A%22.%2Findex.html%22%2C%22start_url%22%3A%22.%2Findex.html%22%2C%22scope%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23f2f5f4%22%2C%22theme_color%22%3A%22%232b5d7a%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22.%2Ficon-192.png%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%22%7D%2C%7B%22src%22%3A%22.%2Ficon-512.png%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%22%7D%2C%7B%22src%22%3A%22.%2Ficon-512.png%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22maskable%22%7D%5D%7D">
 <meta name="theme-color" content="#2b5d7a">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="GestGam">
-<link rel="apple-touch-icon" href="./logo.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <style>
-/* ===== GestGam 2.1.0 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
+/* ===== GestGam 2.1.2 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
 :root{--bg:#f2f5f4;--sf:#fff;--ink:#1d2b30;--mu:#5b6b70;--ln:#d5dedd;--pri:#2b5d7a;--pri2:#2b5d7a;--pk:#fff;--ac:#5f8a73;--ac2:#5f8a73;--wn:#a8641a;--bd:#a63a47;--ok:#2f7a55;--sh:#e8eeed;--shd:0 1px 2px rgba(29,43,48,.05),0 10px 24px rgba(29,43,48,.07);--ring:rgba(43,93,122,.30);--errbg:#fdf2f2;--sel:#d5dfe4}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#3fa8b3;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#6cc79b;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}}
 :root[data-theme=dark]{--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#2bb3bc;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#4cc38d;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}
@@ -32,7 +32,9 @@ a{color:var(--pri)}p{margin:.4em 0 .8em}
 .brand-txt{display:flex;flex-direction:column;line-height:1.2}
 .brand-name{font:700 1.3rem inherit;color:var(--pri);letter-spacing:-.02em}
 .brand-sub{font-size:.7rem;color:var(--mu);letter-spacing:.08em;text-transform:uppercase}
-.brand-logo{height:42px;width:auto;display:block}
+.brand-logo{height:36px;width:auto;max-width:140px;object-fit:contain;display:block}
+.brand-txt{min-width:0}
+.brand-sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-logo{height:48px;width:auto;display:block;margin-bottom:14px}
 :root[data-theme=dark] .brand-logo,:root[data-theme=dark] .card-logo{filter:invert(1)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .brand-logo,:root:not([data-theme=light]) .card-logo{filter:invert(1)}}
@@ -70,7 +72,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .btn.pri{background:var(--pri2);color:#fff;border-color:transparent;box-shadow:0 4px 14px rgba(23,162,168,.35)}.btn.pri:hover{box-shadow:0 6px 18px rgba(23,162,168,.45)}
 .btn.dng{background:var(--bd);color:#fff;border-color:transparent}.btn.dng:hover{box-shadow:0 4px 12px rgba(217,85,85,.35)}
 .btn:disabled{opacity:.5;cursor:default;transform:none}
-.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 16px}.tools input[type=search]{width:260px;border-radius:999px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 16px}.tools input[type=search]{width:100%;max-width:260px;border-radius:999px}
 .twrap{overflow-x:auto;background:var(--sf);border:1px solid var(--ln);border-radius:16px;box-shadow:var(--shd)}
 table{border-collapse:separate;border-spacing:0;width:100%}th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--ln);vertical-align:top}
 th{font-size:.78rem;color:var(--mu);font-weight:700;white-space:nowrap;background:var(--sh);letter-spacing:.06em;text-transform:uppercase}
@@ -104,7 +106,7 @@ body.auth #app{display:grid;place-items:center;min-height:100vh;padding:20px}
 .warn-box{border:1px solid var(--wn);border-left:4px solid var(--wn);padding:11px 14px;border-radius:12px;margin:10px 0}
 .cert{border:2px solid var(--ink);padding:26px;line-height:1.7;border-radius:8px}
 .skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--sf);padding:6px;z-index:99}
-@media(max-width:860px){.shell{grid-template-columns:1fr}.side{position:fixed;left:0;top:0;bottom:0;width:272px;transform:translateX(-105%);transition:transform .2s;z-index:20;box-shadow:var(--shd)}.side.open{transform:none}.menu-btn{display:inline-block}main{padding:16px 14px 60px}.top{padding:10px 14px}}
+@media(max-width:860px){.shell{grid-template-columns:1fr}.side{position:fixed;left:0;top:0;bottom:0;width:272px;transform:translateX(-105%);transition:transform .2s;z-index:20;box-shadow:var(--shd)}.side.open{transform:none}.menu-btn{display:inline-block}main{padding:16px 14px 60px}.top{flex-wrap:wrap;padding:10px 14px}.top form{order:3;flex-basis:100%;max-width:none}.top form input[type=search]{max-width:none}}
 @media print{#app,#toasts{display:none!important}.noprint{display:none!important}dialog.dlg{position:static;border:0;width:100%;max-height:none;overflow:visible;box-shadow:none}dialog::backdrop{display:none}body{background:#fff;color:#000}}
 .field label.req{font-weight:700}
 .field label.req .req-star{color:var(--bd);font-weight:800}
@@ -138,25 +140,66 @@ main{padding-bottom:calc(64px + env(safe-area-inset-bottom));padding-left:calc(3
   .menu-btn{display:inline-flex;align-items:center;justify-content:center;height:44px;min-width:44px;padding:0 10px;border-radius:999px}
 }
 @media(max-width:420px){ .menu-logo{height:19px;max-width:64px} }
+
+.offline-banner{position:fixed;top:0;left:0;right:0;z-index:200;background:var(--bd);color:#fff;text-align:center;padding:calc(8px + env(safe-area-inset-top)) 12px 8px;font-size:14px;font-weight:600}
+
+/* Render móvil: sin el nombre en la barra, los botones no se cortan. */
+@media(max-width:420px){.top>span.muted{display:none}}
+
+/* Aviso si el JS no arranca (p. ej. CSP de un .htaccess viejo): aparece a los 6 s; el JS lo borra al pintar. */
+.boot-hint{opacity:0;visibility:hidden;max-width:560px;margin:0 auto;padding:48px 20px;text-align:center;color:var(--mu);animation:bootHint 0s linear 6s forwards}
+@keyframes bootHint{to{opacity:1;visibility:visible}}
+.gg-chat-btn{position:fixed;right:16px;bottom:16px;z-index:90;width:52px;height:52px;border-radius:50%;background:#2563eb;color:#fff;font-size:24px;font-weight:700;border:0;box-shadow:0 8px 24px rgba(0,0,0,.25);cursor:pointer}
+.gg-chat{position:fixed;right:16px;bottom:76px;z-index:90;width:min(380px,calc(100vw - 32px));max-height:min(560px,calc(100vh - 100px));display:flex;flex-direction:column;background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 12px 32px rgba(0,0,0,.2);overflow:hidden;font-size:15px;line-height:1.5}
+.gg-chat.hide{display:none}
+.gg-chat-head{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid #e5e7eb}
+.gg-chat-head button{border:0;background:none;font-size:20px;cursor:pointer}
+.gg-chat-msgs{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.gg-msg{max-width:90%;padding:8px 10px;border-radius:12px}
+.gg-msg.user{align-self:flex-end;background:#2563eb;color:#fff}
+.gg-msg.bot{align-self:flex-start;background:#f3f4f6}
+.gg-msg ol{margin:6px 0 0 18px;padding:0}
+.gg-msg p{margin:4px 0}
+.gg-chips{display:flex;flex-wrap:wrap;gap:6px}
+.gg-chips button{padding:6px 10px;border:1px solid #2563eb;border-radius:999px;background:#fff;color:#2563eb;cursor:pointer;font-size:13px}
+.gg-chat-form{display:flex;gap:6px;padding:10px;border-top:1px solid #e5e7eb}
+.gg-chat-form input{flex:1;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:15px}
+.gg-chat-form button{padding:8px 14px;border:0;border-radius:8px;background:#2563eb;color:#fff;cursor:pointer}
+.gg-msg a{color:#2563eb}
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Saltar al contenido</a>
-<div id="app"></div>
-<div id="toasts" aria-live="polite" role="status"></div>
+<div id="app"><p class="boot-hint">Cargando GestGam… Si este mensaje no desaparece, el navegador está sirviendo una copia antigua o el .htaccess del servidor no es el de la 2.1.2: recarga con Ctrl+F5 y comprueba que el .htaccess es el de esta versión.</p></div>
+<div id="offline-banner" class="offline-banner hide" role="status"></div><div id="toasts" aria-live="polite" role="status"></div>
 <noscript>GestGam necesita JavaScript.</noscript>
 <script>
-/* GestGam 2.1.0 — 7 de diciembre de 2026. Al cambiar este bloque hay que regenerar el CSP: php install.php csp (o copiar htaccess.txt como .htaccess). */
+/* GestGam 2.1.2 — 7 de diciembre de 2026. El CSP ya no usa hashes de script/style, así que este bloque puede cambiar sin regenerar el .htaccess. */
 'use strict';
+/* Vigilante de arranque (2.1.2): si algo falla antes de boot() o la respuesta
+   de api('me') se queda colgada, la pantalla no puede quedarse en "Cargando…"
+   para siempre. Un error no capturado muestra el diagnóstico, y a los 12 s sin
+   arrancar aparece un botón para ir al login. */
+function ggBootFail(msg){try{var a=document.getElementById('app');if(!a||!a.querySelector('.boot-hint'))return;var d=document.createElement('div');d.className='card';var h1=document.createElement('h1');h1.textContent='GestGam';var box=document.createElement('div');box.className='bad-box';box.textContent=msg;var b=document.createElement('button');b.className='btn pri';b.type='button';b.textContent='Ir al login';b.onclick=function(){showLogin();};d.append(h1,box,b);a.replaceChildren(d);}catch(_){}}
+window.addEventListener('error',function(e){if(!e||!e.message)return;ggBootFail('No se pudo arrancar la app: '+e.message+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.2.');});
+window.addEventListener('unhandledrejection',function(e){var m=e&&e.reason&&e.reason.message?e.reason.message:'';if(!m)return;ggBootFail('No se pudo arrancar la app: '+m+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.2.');});
+setTimeout(function(){ggBootFail('GestGam no pudo conectar con el servidor (la respuesta de api.php no llega). Puedes entrar igualmente: al pulsar "Ir al login" se vuelve a intentar.');},12000);
 /* PWA: registra el service worker que sirve api.php (sin archivo extra). */
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('./api.php?action=sw').catch(()=>{}); }
+/* PWA: botón de instalar (solo cuando el navegador ofrece instalar) y aviso de sin conexión. */
+let deferredPrompt=null;
+async function instalarApp(){ if(!deferredPrompt) return; deferredPrompt.prompt(); try{ await deferredPrompt.userChoice; }catch(e){} deferredPrompt=null; document.getElementById('install-btn')?.classList.add('hide'); }
+window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); deferredPrompt=e; document.getElementById('install-btn')?.classList.remove('hide'); });
+window.addEventListener('appinstalled',()=>{ deferredPrompt=null; document.getElementById('install-btn')?.classList.add('hide'); });
+function updOnline(){ const b=document.getElementById('offline-banner'); if(!b) return; b.textContent=t('Sin conexión: la app muestra la última cáscara guardada. Los datos necesitan conexión.'); b.classList.toggle('hide',navigator.onLine); }
+window.addEventListener('online',updOnline); window.addEventListener('offline',updOnline);
 /* ===== Utilidades (sin innerHTML: todo se construye con nodos de texto, a prueba de XSS) ===== */
 const $=s=>document.querySelector(s);
 const S={user:null,schema:null,maps:{}};
 const LOGO='logo.png';
-let LANG='es';
+let LANG=(function(){try{return localStorage.getItem('gg_lang')||'es';}catch(e){return 'es';}})();
 const CA={
-  'Inicio':'Inici',
+  'Inicio':'Inici','Instalar app':'Instal·lar l’app','Sin conexión: la app muestra la última cáscara guardada. Los datos necesitan conexión.':'Sense connexió: l’app mostra l’última carcassa desada. Les dades necessiten connexió.',
   'Estadísticas':'Estadístiques',
   'Fases':'Fases',
   'Fases de proyecto':'Fases de projecte',
@@ -258,19 +301,657 @@ const CA={
   'Código de verificación':'Codi de verificació',
   'Los 6 dígitos de tu app de autenticación. Si has perdido el móvil, escribe un código de recuperación (xxxxx-xxxxx).':'Els 6 dígits de la teva app d’autenticació. Si has perdut el mòbil, escriu un codi de recuperació (xxxxx-xxxxx).',
   'Introduce el código de verificación.':'Introdueix el codi de verificació.',
-};
-function t(s){ return (LANG==='ca'&&CA[s])?CA[s]:s; }
 
-function h(t,a,...k){
-  const e=document.createElement(t);let val;
+  'Actividades realizadas':'Activitats realitzades',
+  'Avance':'Avanç',
+  'Diferencia':'Diferència',
+  'Estado':'Estat',
+  'Pendientes':'Pendents',
+  'Previsto':'Previsat',
+  'Proyecto':'Projecte',
+  'Real':'Real',
+  'Socios en alta':'Socis en alta',
+  'Tipo':'Tipus',
+  'Total':'Total',
+  'Actividades del grupo':'Activitats del grup',
+  'Al asignar un socio al grupo, aparece en la asistencia de las actividades del grupo.':'En assignar un soci al grup, apareix a l’assistència de les activitats del grup.',
+  'Analizando…':'Analitzant…',
+  'Anonimizado':'Anonimitzat',
+  'Anonimizar':'Anonimitzar',
+  'Anteriores →':'Anteriors →',
+  'Archivo':'Fitxer',
+  'Archivo .ggbak':'Fitxer .ggbak',
+  'Archivo CSV':'Fitxer CSV',
+  'Asignar':'Assignar',
+  'Asistencia guardada':'Assistència desada',
+  'Asistencia por actividad':'Assistència per activitat',
+  'Asistencia por grupo':'Assistència per grup',
+  'Asistencias registradas':'Assistències registrades',
+  'Asunto':'Assumpte',
+  'Ausente':'Absent',
+  'Añadir documento':'Afegir document',
+  'Añadir movimiento':'Afegir moviment',
+  'Años de conservación tras la baja':'Anys de conservació després de la baixa',
+  'Baja':'Baixa',
+  'Bloqueado':'Bloquejat',
+  'Busca y elige el registro vinculado.':'Cerca i tria el registre vinculat.',
+  'Busca y elige las actividades de este grupo. Al guardar se actualizan las actividades. Cada actividad admite como máximo 2 grupos.':'Cerca i tria les activitats d’aquest grup. En desar s’actualitzen les activitats. Cada activitat admet com a màxim 2 grups.',
+  'Buscar en esta lista':'Cercar en aquesta llista',
+  'Buscar socio para asignar…':'Cercar soci per assignar…',
+  'Buscar…':'Cercar…',
+  'Búsqueda global':'Cerca global',
+  'CERTIFICADO DE DONATIVO Nº ':'CERTIFICAT DE DONATIU NÚM. ',
+  'Cadena íntegra: ':'Cadena íntegra: ',
+  'Cambiar':'Canviar',
+  'Cambiar contraseña':'Canviar contrasenya',
+  'Cambiar tema':'Canviar tema',
+  'Cambios sensibles en la cuenta: confirma tu contraseña.':'Canvis sensibles al compte: confirma la teva contrasenya.',
+  'Cancelada':'Cancel·lada',
+  'Cancelado':'Cancel·lat',
+  'Cancelar':'Cancel·lar',
+  'Carpeta de destino':'Carpeta de destinació',
+  'Cartel':'Cartell',
+  'Categoría':'Categoria',
+  'Cerrar':'Tancar',
+  'Cerrar sesiones':'Tancar sessions',
+  'Certificado':'Certificat',
+  'Certificado de donativo':'Certificat de donatiu',
+  'Cobradas':'Cobrades',
+  'Cobrado':'Cobrat',
+  'Colección':'Col·lecció',
+  'Columnas admitidas: ':'Columnes admeses: ',
+  'Comentar':'Comentar',
+  'Comentarios':'Comentaris',
+  'Completa destinatario, asunto y mensaje':'Completa destinatari, assumpte i missatge',
+  'Comprobar exposición':'Comprovar exposició',
+  'Concedidas':'Concedides',
+  'Concedido: ':'Concedit: ',
+  'Concepto':'Concepte',
+  'Confirma tu contraseña':'Confirma la teva contrasenya',
+  'Confirmada':'Confirmada',
+  'Confirmado':'Confirmat',
+  'Confirmar':'Confirmar',
+  'Consentimiento: la ficha guarda si lo dio y cuándo.':'Consentiment: la fitxa desa si el va donar i quan.',
+  'Contraseña actual':'Contrasenya actual',
+  'Contraseña cambiada':'Contrasenya canviada',
+  'Contraseña cambiada. Se cerraron tus otras sesiones.':'Contrasenya canviada. S’han tancat les teves altres sessions.',
+  'Contraseña guardada. Ya puedes entrar.':'Contrasenya desada. Ja pots entrar.',
+  'Copia completa: incluye todos los adjuntos.':'Còpia completa: inclou tots els adjunts.',
+  'Copia descargada':'Còpia descarregada',
+  'Copiado':'Copiat',
+  'Copiar':'Copiar',
+  'Copias de seguridad y estado':'Còpies de seguretat i estat',
+  'Correo':'Correu',
+  'Correo enviado':'Correu enviat',
+  'Crea tu contraseña':'Crea la teva contrasenya',
+  'Crea una cuota pendiente para cada socio en alta con cuota anual. Es seguro repetirlo: no duplica las que ya existen.':'Crea una quota pendent per a cada soci en alta amb quota anual. És segur repetir-ho: no duplica les que ja existeixen.',
+  'Creadas: ':'Creades: ',
+  'Crear y descargar':'Crear i descarregar',
+  'Cuotas pagadas: ':'Quotes pagades: ',
+  'Cuotas pendientes':'Quotes pendents',
+  'Código':'Codi',
+  'Código actual':'Codi actual',
+  'Código de entrada':'Codi d’entrada',
+  'Códigos de recuperación':'Codis de recuperació',
+  'Datos migrados a ':'Dades migrades a ',
+  'Datos sensibles: los accesos a esta sección quedan registrados en la auditoría. No registres datos clínicos.':'Dades sensibles: els accessos a aquesta secció queden registrats a l’auditoria. No registris dades clíniques.',
+  'De la actividad «':'De l’activitat «',
+  'Derechos de las personas':'Drets de les persones',
+  'Desactivar':'Desactivar',
+  'Descargar':'Descarregar',
+  'Descargar CSV':'Descarregar CSV',
+  'Descargar copia cifrada':'Descarregar còpia xifrada',
+  'Desde':'Des de',
+  'Detalle':'Detall',
+  'Documento añadido':'Document afegit',
+  'Documento en papelera':'Document a la paperera',
+  'Documentos de la actividad':'Documents de l’activitat',
+  'Documentos de la subvención':'Documents de la subvenció',
+  'Documentos del grupo':'Documents del grup',
+  'Documentos del proyecto':'Documents del projecte',
+  'Documentos del socio':'Documents del soci',
+  'Documentos del usuario':'Documents de l’usuari',
+  'Donativos de la campaña':'Donatius de la campanya',
+  'Donativos del proyecto':'Donatius del projecte',
+  'Donativos recibidos':'Donatius rebuts',
+  'Déjala en blanco para no cambiarla.':'Deixa-la en blanc per no canviar-la.',
+  'Día ':'Dia ',
+  'Dónde se usa este espacio':'On s’utilitza aquest espai',
+  'ENTRADA VÁLIDA':'ENTRADA VÀLIDA',
+  'Económico':'Econòmic',
+  'Editar':'Editar',
+  'Editar usuario':'Editar usuari',
+  'Editor':'Editor',
+  'El archivo debe tener cabecera y al menos una fila.':'El fitxer ha de tenir capçalera i com a mínim una fila.',
+  'El archivo supera 5 MB':'El fitxer supera els 5 MB',
+  'El lector de códigos de barras de la puerta lee este código. También vale escribirlo. Se valida una sola vez.':'El lector de codis de barres de la porta llegeix aquest codi. També val escriure’l. Es valida una sola vegada.',
+  'Elige el archivo':'Tria el fitxer',
+  'Elige el archivo de la copia':'Tria el fitxer de la còpia',
+  'Elige el grupo, el mes y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Cada sesión guarda su propia lista.':'Tria el grup, el mes i la data de la sessió, i marca Present, Absent o Justificada per a cada persona. Cada sessió desa la seva pròpia llista.',
+  'Elige la actividad y el grupo, luego el mes y la fecha de la sesión: solo saldrán las sesiones de ese grupo en ese mes. Marca Presente, Ausente o Justificada para cada persona. Solo se puede pasar lista de sesiones ya celebradas.':'Tria l’activitat i el grup, després el mes i la data de la sessió: només sortiran les sessions d’aquest grup en aquest mes. Marca Present, Absent o Justificada per a cada persona. Només es pot passar llista de sessions ja celebrades.',
+  'Elige la actividad, el mes y la fecha de la sesión, y marca Presente, Ausente o Justificada para cada persona. Cada sesión guarda su propia lista.':'Tria l’activitat, el mes i la data de la sessió, i marca Present, Absent o Justificada per a cada persona. Cada sessió desa la seva pròpia llista.',
+  'Elige primero una actividad…':'Tria primer una activitat…',
+  'Elige un grupo…':'Tria un grup…',
+  'Elige un socio de la lista':'Tria un soci de la llista',
+  'Elige una actividad…':'Tria una activitat…',
+  'Eliminado':'Eliminat',
+  'Eliminar':'Eliminar',
+  'Email':'Correu electrònic',
+  'Emitir':'Emetre',
+  'Emitir entrada':'Emetre entrada',
+  'Empezar':'Començar',
+  'En uso: ':'En ús: ',
+  'Enlace':'Enllaç',
+  'Enlace de acceso':'Enllaç d’accés',
+  'Enlace enviado por correo a ':'Enllaç enviat per correu a ',
+  'Enlace para ':'Enllaç per a ',
+  'Entrada emitida para ':'Entrada emesa per a ',
+  'Enviar':'Enviar',
+  'Enviar correo':'Enviar correu',
+  'Envía este enlace a la persona por un canal seguro. Caduca en 72 horas y sirve para crear su contraseña.':'Envia aquest enllaç a la persona per un canal segur. Cadca en 72 hores i serveix per crear la seva contrasenya.',
+  'Error':'Error',
+  'Error al subir':'Error en pujar',
+  'Es obligatoria para administradores y editores porque manejan datos personales sensibles.':'És obligatòria per a administradors i editors perquè gestionen dades personals sensibles.',
+  'Escribe RESTAURAR para confirmar':'Escriu RESTAURAR per confirmar',
+  'Escribe el concepto':'Escriu el concepte',
+  'Escribe el mensaje…':'Escriu el missatge…',
+  'Escribe el nombre del usuario…':'Escriu el nom de l’usuari…',
+  'Escribe el nombre del voluntario…':'Escriu el nom del voluntari…',
+  'Escribe el título del documento':'Escriu el títol del document',
+  'Escribe para buscar…':'Escriu per cercar…',
+  'Esta actividad aún no tiene grupos asignados.':'Aquesta activitat encara no té grups assignats.',
+  'Esta actividad no tiene grupos asignados. Asigna un grupo a la actividad para pasar lista.':'Aquesta activitat no té grups assignats. Assigna un grup a l’activitat per passar llista.',
+  'Esta copia NO incluye ':'Aquesta còpia NO inclou ',
+  'Esta sesión · ':'Aquesta sessió · ',
+  'Estado del sistema · v':'Estat del sistema · v',
+  'Estatutos':'Estatuts',
+  'Este campo es obligatorio.':'Aquest camp és obligatori.',
+  'Este espacio no se usa en ninguna actividad.':'Aquest espai no s’utilitza en cap activitat.',
+  'Este grupo aún no tiene actividades asignadas.':'Aquest grup encara no té activitats assignades.',
+  'Este grupo aún no tiene socios asignados.':'Aquest grup encara no té socis assignats.',
+  'Este grupo no tiene días marcados, por eso salen todas las fechas del rango. Márcalos en la ficha del grupo y aquí solo saldrán esos días.':'Aquest grup no té dies marcats, per això surten totes les dates del rang. Marca’ls a la fitxa del grup i aquí només sortiran aquests dies.',
+  'Evento':'Esdeveniment',
+  'Exportar':'Exportar',
+  'Exportar CSV':'Exportar CSV',
+  'Factura':'Factura',
+  'Falta completar ':'Falta completar ',
+  'Falta completar los campos marcados en rojo':'Falta completar els camps marcats en vermell',
+  'Faltan las columnas «nombre» y «apellidos».':'Falten les columnes «nom» i «cognoms».',
+  'Fecha':'Data',
+  'Fecha de la sesión':'Data de la sessió',
+  'Ficha de socio vinculada':'Fitxa de soci vinculada',
+  'Fila':'Fila',
+  'Filas válidas: ':'Files vàlides: ',
+  'Filtrar por acción':'Filtrar per acció',
+  'Frase de la copia':'Frase de la còpia',
+  'Gasto':'Despesa',
+  'General':'General',
+  'Generar':'Generar',
+  'Generar cuotas anuales':'Generar quotes anuals',
+  'GestGam v2.1.2 · Tu rol: ':'GestGam v2.1.2 · El teu rol: ',
+  'Gestiona datos de la entidad, sin administración':'Gestiona dades de l’entitat, sense administració',
+  'Grupo':'Grup',
+  'Grupos activos':'Grups actius',
+  'Guarda primero: después podrás subir archivos y añadir gastos desde la ficha.':'Desa primer: després podràs pujar fitxers i afegir despeses des de la fitxa.',
+  'Guardado':'Desat',
+  'Guardar':'Desar',
+  'Guardar asistencia':'Desar assistència',
+  'Guardar de todos modos':'Desar de totes maneres',
+  'Guárdalos en un lugar seguro. Cada uno sirve una sola vez si pierdes el móvil. No se volverán a mostrar.':'Desa’ls en un lloc segur. Cadascun serveix una sola vegada si perds el mòbil. No es tornaran a mostrar.',
+  'Hasta':'Fins a',
+  'He guardado los códigos':'He desat els codis',
+  'Hecha':'Feta',
+  'Horas del acompañamiento':'Hores de l’acompanyament',
+  'Horas por validar':'Hores per validar',
+  'Horas validadas por persona':'Hores validades per persona',
+  'Horas validadas: ':'Hores validades: ',
+  'Horas vinculadas: ':'Hores vinculades: ',
+  'Idioma':'Idioma',
+  'Importados: ':'Importats: ',
+  'Importar':'Importar',
+  'Importar solo las filas válidas y omitir las erróneas':'Importar només les files vàlides i ometre les errònies',
+  'Importe':'Import',
+  'Imprimir':'Imprimir',
+  'Indica el motivo':'Indica el motiu',
+  'Indica un importe mayor que 0':'Indica un import superior a 0',
+  'Informes por categoría':'Informes per categoria',
+  'Ingreso':'Ingrés',
+  'Ingresos y gastos de la actividad':'Ingressos i despeses de l’activitat',
+  'Ingresos y gastos del grupo':'Ingressos i despeses del grup',
+  'Ingresos y gastos del proyecto':'Ingressos i despeses del projecte',
+  'Ir a Ajustes':'Anar a Paràmetres',
+  'Ir a la lista de cuotas':'Anar a la llista de quotes',
+  'Junta':'Junta',
+  'Justificación':'Justificació',
+  'Justificada':'Justificada',
+  'Justificado':'Justificat',
+  'Justificante':'Justificant',
+  'La copia restaurada NO incluía ':'La còpia restaurada NO incloïa ',
+  'La papelera está vacía.':'La paperera és buida.',
+  'Las actividades se vinculan desde el campo «Actividades» del formulario de este grupo.':'Les activitats es vinculen des del camp «Activitats» del formulari d’aquest grup.',
+  'Las contraseñas no coinciden':'Les contrasenyes no coincideixen',
+  'Las contraseñas no coinciden.':'Les contrasenyes no coincideixen.',
+  'Las sesiones con horas generan el registro de horas automáticamente.':'Les sessions amb hores generen el registre d’hores automàticament.',
+  'Lector':'Lector',
+  'Leído':'Llegit',
+  'Lista de cuentas de la aplicación en solo lectura. Solo Admin puede crear usuarios o cambiar roles, estados y accesos.':'Llista de comptes de l’aplicació en només lectura. Només Admin pot crear usuaris o canviar rols, estats i accessos.',
+  'Los campos con ':'Els camps amb ',
+  'Los datos están dentro del webroot':'Les dades són dins del webroot',
+  'Marcar todos presentes':'Marcar tots presents',
+  'Memorias':'Memòries',
+  'Mes':'Mes',
+  'Mes anterior':'Mes anterior',
+  'Mes siguiente':'Mes següent',
+  'Miembro de la junta: recibe tareas asignadas y las marca como hechas':'Membre de la junta: rep tasques assignades i les marca com a fetes',
+  'Migrar datos fuera del webroot':'Migrar dades fora del webroot',
+  'Mis horas pendientes de validar':'Les meves hores pendents de validar',
+  'Mis tareas abiertas':'Les meves tasques obertes',
+  'Motivo del rechazo':'Motiu del rebuig',
+  'Movimiento añadido':'Moviment afegit',
+  'Movimientos del socio':'Moviments del soci',
+  'Movimientos imputados':'Moviments imputats',
+  'Máximo de horas de voluntariado por día':'Màxim d’hores de voluntariat per dia',
+  'Mínimo 12 caracteres':'Mínim 12 caràcters',
+  'Mínimo 12 caracteres.':'Mínim 12 caràcters.',
+  'Mínimo 12 caracteres. No uses tu email ni palabras previsibles.':'Mínim 12 caràcters. No facis servir el teu correu ni paraules previsibles.',
+  'Ninguno de los archivos sensibles habituales responde desde internet.':'Cap dels fitxers sensibles habituals respon des d’internet.',
+  'No hay actividades planificadas.':'No hi ha activitats planificades.',
+  'No hay actividades públicas programadas.':'No hi ha activitats públiques programades.',
+  'No hay eventos abiertos. Crea uno en «Eventos».':'No hi ha esdeveniments oberts. Crea’n un a «Esdeveniments».',
+  'No hay registros.':'No hi ha registres.',
+  'No hay sesiones de ':'No hi ha sessions de ',
+  'No hay usuarios con rol Voluntario.':'No hi ha usuaris amb rol Voluntari.',
+  'No se pudieron sincronizar las actividades: ':'No s’han pogut sincronitzar les activitats: ',
+  'No se pudo conectar con el servidor':'No s’ha pogut connectar amb el servidor',
+  'No se pudo descargar el archivo':'No s’ha pogut descarregar el fitxer',
+  'No se pudo enviar el enlace: revisa el remitente y la dirección de la aplicación en Ajustes':'No s’ha pogut enviar l’enllaç: revisa el remitent i l’adreça de l’aplicació a Paràmetres',
+  'No se pudo enviar: revisa que la persona esté registrada y activa':'No s’ha pogut enviar: revisa que la persona estigui registrada i activa',
+  'No se volverá a mostrar. Si se pierde, genera otro.':'No es tornarà a mostrar. Si es perd, genera’n un altre.',
+  'No tienes acceso a esta sección.':'No tens accés a aquesta secció.',
+  'Nombre':'Nom',
+  'Nombre de la entidad':'Nom de l’entitat',
+  'Noticias y transparencia':'Notícies i transparència',
+  'Nueva contraseña':'Nova contrasenya',
+  'Nuevo':'Nou',
+  'Nuevo comentario':'Nou comentari',
+  'Nuevo usuario':'Nou usuari',
+  'Nuevo · ':'Nou · ',
+  'Nº de donativos':'Núm. de donatius',
+  'Nº de subvenciones':'Núm. de subvencions',
+  'O abre este enlace desde el móvil: ':'O obre aquest enllaç des del mòbil: ',
+  'Otros':'Altres',
+  'Pagado':'Pagat',
+  'Pantalla no encontrada.':'Pantalla no trobada.',
+  'Papelera':'Paperera',
+  'Para':'Per a',
+  'Para entregar':'Per entregar',
+  'Para firmar':'Per signar',
+  'Pendiente':'Pendent',
+  'Pendiente de justificar':'Pendent de justificar',
+  'Persona':'Persona',
+  'Planificado':'Planificat',
+  'Plazo de conservación configurado en Ajustes.':'Termini de conservació configurat a Paràmetres.',
+  'Por seguridad, confirma tu contraseña para continuar.':'Per seguretat, confirma la teva contrasenya per continuar.',
+  'Presente':'Present',
+  'Principal':'Principal',
+  'Protocolos':'Protocols',
+  'Proyectos':'Projectes',
+  'Próximas actividades':'Pròximes activitats',
+  'Quitar':'Treure',
+  'Realizado':'Realitzat',
+  'Rechazada':'Rebutjada',
+  'Rechazar':'Rebutjar',
+  'Recibido':'Rebut',
+  'Rectificación: edita la ficha del socio.':'Rectificació: edita la fitxa del soci.',
+  'Registra horas y tareas, pasa lista, ve sus acompañamientos':'Registra hores i tasques, passa llista, veu els seus acompanyaments',
+  'Registro encadenado y solo de añadir. No guarda los valores de los datos personales, solo qué campos cambiaron.':'Registre encadenat i només d’afegir. No desa els valors de les dades personals, només quins camps han canviat.',
+  'Remitente de emails':'Remitent dels correus',
+  'Reparar voluntarios':'Reparar voluntaris',
+  'Repetir nueva contraseña':'Repetir nova contrasenya',
+  'Repite la contraseña':'Repeteix la contrasenya',
+  'Repite la nueva':'Repeteix la nova',
+  'Repite la nueva contraseña':'Repeteix la nova contrasenya',
+  'Restaurado':'Restaurat',
+  'Restaurar':'Restaurar',
+  'Restaurar una copia':'Restaurar una còpia',
+  'Resumen':'Resum',
+  'Roles':'Rols',
+  'Se enviará un enlace para que ':'S’enviarà un enllaç perquè ',
+  'Se generará un enlace nuevo para que esta persona fije su contraseña.':'Es generarà un enllaç nou perquè aquesta persona fixi la seva contrasenya.',
+  'Se muestran ':'Es mostren ',
+  'Sección':'Secció',
+  'Sección no disponible: ':'Secció no disponible: ',
+  'Selecciona y copia el enlace':'Selecciona i copia l’enllaç',
+  'Sesiones':'Sessions',
+  'Sesiones abiertas':'Sessions obertes',
+  'Sesiones cerradas':'Sessions tancades',
+  'Sesión del ':'Sessió del ',
+  'Sin archivo':'Sense fitxer',
+  'Sin avisos.':'Sense avisos.',
+  'Sin comentarios.':'Sense comentaris.',
+  'Sin documentos vinculados.':'Sense documents vinculats.',
+  'Sin donativos recibidos.':'Sense donatius rebuts.',
+  'Sin grupos':'Sense grups',
+  'Sin horas vinculadas a este acompañamiento.':'Sense hores vinculades a aquest acompanyament.',
+  'Sin movimientos vinculados.':'Sense moviments vinculats.',
+  'Sin registro vinculado.':'Sense registre vinculat.',
+  'Sin registros.':'Sense registres.',
+  'Sin sesiones registradas.':'Sense sessions registrades.',
+  'Sin subvenciones vinculadas.':'Sense subvencions vinculades.',
+  'Sin tareas vinculadas.':'Sense tasques vinculades.',
+  'Sin voluntarios asignados a las actividades de este grupo.':'Sense voluntaris assignats a les activitats d’aquest grup.',
+  'Socio':'Soci',
+  'Socio asignado':'Soci assignat',
+  'Socio desasignado':'Soci desassignat',
+  'Socios de baja pendientes de anonimizar':'Socis de baixa pendents d’anonimitzar',
+  'Socios del grupo':'Socis del grup',
+  'Solicitadas':'Sol·licitades',
+  'Solo consulta información general':'Només consulta informació general',
+  'Solo cuentan los gastos Confirmados imputados a esta subvención.':'Només compten les despeses Confirmades imputades a aquesta subvenció.',
+  'Subiendo…':'Pujant…',
+  'Subvenciones del grupo':'Subvencions del grup',
+  'Subvenciones del proyecto':'Subvencions del projecte',
+  'Subvención':'Subvenció',
+  'Sustituye TODOS los datos actuales. Antes se guarda una copia previa en el servidor.':'Substitueix TOTES les dades actuals. Abans es desa una còpia prèvia al servidor.',
+  'Tareas de la actividad':'Tasques de l’activitat',
+  'Tareas del grupo':'Tasques del grup',
+  'Tareas del proyecto':'Tasques del projecte',
+  'Todo, incluidas usuarios, copias y auditoría':'Tot, inclosos usuaris, còpies i auditoria',
+  'Todos los grupos':'Tots els grups',
+  'Total recibido: ':'Total rebut: ',
+  'Tu contraseña':'La teva contrasenya',
+  'Tu sesión ha caducado. Vuelve a entrar.':'La teva sessió ha caducat. Torna a entrar.',
+  'Título':'Títol',
+  'Título del documento':'Títol del document',
+  'Usuario':'Usuari',
+  'Usuario guardado':'Usuari desat',
+  'Usuario guardado, pero la contraseña no se cambió: ':'Usuari desat, però la contrasenya no s’ha canviat: ',
+  'Usuarios con rol Voluntario: ':'Usuaris amb rol Voluntari: ',
+  'Validada':'Validada',
+  'Validar':'Validar',
+  'Validar en puerta':'Validar a la porta',
+  'Valor':'Valor',
+  'Vas a cambiar la contraseña de ':'Canviaràs la contrasenya de ',
+  'Vas a desactivar una medida de seguridad.':'Desactivaràs una mesura de seguretat.',
+  'Vas a migrar la carpeta de datos. Confirma con tu contraseña.':'Migraràs la carpeta de dades. Confirma amb la teva contrasenya.',
+  'Ve sus datos, reserva actividades':'Veu les seves dades, reserva activitats',
+  'Ver actual':'Veure actual',
+  'Ver informe':'Veure informe',
+  'Ver todas las entradas emitidas':'Veure totes les entrades emeses',
+  'Verificación en dos pasos':'Verificació en dos passos',
+  'Verificación en dos pasos activada.':'Verificació en dos passos activada.',
+  'Verificar integridad':'Verificar integritat',
+  'Voluntario':'Voluntari',
+  'Voluntarios asignados a las actividades del grupo, más el coordinador.':'Voluntaris assignats a les activitats del grup, més el coordinador.',
+  'Voluntarios del grupo':'Voluntaris del grup',
+  'año ':'any ',
+  'sin email':'sense correu',
+  '¡Accesibles desde internet!: ':'Accessibles des d’internet!: ',
+  '¡Cadena rota en la entrada ':'Cadena trencada a l’entrada ',
+  '»? Quedará en la papelera y podrás restaurarlo.':'»? Quedarà a la paperera i podràs restaurar-lo.',
+  '¿Cerrar todas las sesiones de ':'Tancar totes les sessions de ',
+  '¿Eliminar este registro? Irá a la papelera y solo un administrador podrá restaurarlo.':'Eliminar aquest registre? Anirà a la paperera i només un administrador podrà restaurar-lo.',
+  '¿Eliminar «':'Eliminar «',
+  '¿Generar las cuotas de ':'Generar les quotes de ',
+  '¿Importar los socios del archivo?':'Importar els socis del fitxer?',
+  'Último acceso':'Últim accés',
+  '— sin vincular —':'— sense vincular —',
+  '← Más recientes':'← Més recents',
+  '⚠ Los datos están dentro del webroot. Te recomendamos migrar la carpeta desde Ajustes. ':'⚠ Les dades són dins del webroot. Et recomanem migrar la carpeta des de Paràmetres. ',
+  '📅 Próximas actividades':'📅 Pròximes activitats',
+  '🔔 Avisos':'🔔 Avisos',
+  ' · Acompañamientos activos: ':' · Acompanyaments actius: ',
+  ' · Acompañamientos: ':' · Acompanyaments: ',
+  ' · Asistencias: ':' · Assistències: ',
+  ' · Con errores: ':' · Amb errors: ',
+  ' · Corrige los errores y vuelve a intentarlo':' · Corregeix els errors i torna-ho a intentar',
+  ' · Creadas ahora: ':' · Creades ara: ',
+  ' · Donativos: ':' · Donatius: ',
+  ' · Fichas en Voluntarios: ':' · Fitxes a Voluntaris: ',
+  ' · Gratuito':' · Gratuït',
+  ' · Justificado: ':' · Justificat: ',
+  ' · Pendiente de justificar: ':' · Pendent de justificar: ',
+  ' · Pendientes: ':' · Pendents: ',
+  ' · Restauradas de la papelera: ':' · Restaurades de la paperera: ',
+  ' · Sesiones: ':' · Sessions: ',
+  ' · Ya existían: ':' · Ja existien: ',
+  ' · invitación pendiente':' · invitació pendent',
+  ' · vence ':' · venç ',
+  ' ausentes · ':' absents · ',
+  ' campo':' camp',
+  ' certifica que ':' certifica que ',
+  ' con fecha ':' amb data ',
+  ' entradas verificadas.':' entrades verificades.',
+  ' entre ':' entre ',
+  ' fije su contraseña.':' fixi la seva contrasenya.',
+  ' h de voluntariado':' h de voluntariat',
+  ' h · Tareas abiertas: ':' h · Tasques obertes: ',
+  ' ha realizado un donativo de ':' ha fet un donatiu de ',
+  ' justificados.':' justificats.',
+  ' mediante ':' mitjançant ',
+  ' más':' més',
+  ' no recuperadas':' no recuperades',
+  ' obligatorio':' obligatori',
+  ' presentes · ':' presents · ',
+  ' registros':' registres',
+  ' relaciones recuperadas, ':' relacions recuperades, ',
+  ' son obligatorios. Si falta alguno, se marca en rojo y no se guarda.':' són obligatoris. Si en falta algun, es marca en vermell i no es desa.',
+  ' y ':' i ',
+  ' Enviar enlace para que fije su contraseña a ':' Enviar enllaç perquè fixi la seva contrasenya a ',
+  'Respuesta no válida del servidor (':'Resposta no vàlida del servidor (',
+  'Acción':'Acció',
+  'Aceptar':'Acceptar',
+  'Actas':'Actes',
+  'Activar':'Activar',
+  'Activo':'Actiu',
+  'Actualizar':'Actualitzar',
+  'Ajustes guardados':'Paràmetres desats',
+  'Acceso para socios y equipo':'Accés per a socis i equip',
+  'Català':'Català',
+  'Español':'Espanyol',
+  '. Esas descargas no están disponibles.':'. Aquestes baixades no estan disponibles.',
+  '. La restauración no los recuperará. Para un respaldo completo, copia la carpeta de datos.':'. La restauració no els recuperarà. Per a una còpia de seguretat completa, copia la carpeta de dades.',
+  '. Recarga la página.':'. Torna a carregar la pàgina.',
+  'Acción desconocida':'Acció desconeguda',
+  'Acompañamiento no encontrado':'Acompanyament no trobat',
+  'Actividad no encontrada':'Activitat no trobada',
+  'Aforo completo':'Aforament complet',
+  'Almacenamiento de archivos lleno (500 MB)':'Emmagatzematge de fitxers ple (500 MB)',
+  'Aplicación no instalada. Ejecuta install.php.':'Aplicació no instal·lada. Executa install.php.',
+  'Archivo no encontrado':'Fitxer no trobat',
+  'Año no válido':'Any no vàlid',
+  'Campaña no encontrada':'Campanya no trobada',
+  'Categoría no válida':'Categoria no vàlida',
+  'Colección desconocida':'Col·lecció desconeguda',
+  'Configura el remitente en Ajustes antes de enviar emails':'Configura el remitent a Paràmetres abans d’enviar correus',
+  'Configura la dirección de la aplicación (app_url) en Ajustes antes de enviar el enlace':'Configura l’adreça de l’aplicació (app_url) a Paràmetres abans d’enviar l’enllaç',
+  'Conflicto de edición. Recarga el registro.':'Conflicte d’edició. Torna a carregar el registre.',
+  'Conflicto de espacio con «':'Conflicte d’espai amb «',
+  'Contenido de la copia no válido':'Contingut de la còpia no vàlid',
+  'Contraseña demasiado larga.':'Contrasenya massa llarga.',
+  'Contraseña demasiado previsible.':'Contrasenya massa previsible.',
+  'Contraseña demasiado simple.':'Contrasenya massa simple.',
+  'Contraseña incorrecta.':'Contrasenya incorrecta.',
+  'Copia dañada':'Còpia malmesa',
+  'Cuota de archivos alcanzada (100 MB por usuario)':'Quota de fitxers assolida (100 MB per usuari)',
+  'Código incorrecto':'Codi incorrecte',
+  'Código incorrecto. Comprueba la hora de tu móvil.':'Codi incorrecte. Comprova l’hora del teu mòbil.',
+  'Código no encontrado':'Codi no trobat',
+  'Código no válido':'Codi no vàlid',
+  'DNI/NIE duplicado':'DNI/NIE duplicat',
+  'Debe quedar al menos un administrador activo':'Ha de quedar com a mínim un administrador actiu',
+  'Debes activar la verificación en dos pasos para continuar':'Has d’activar la verificació en dos passos per continuar',
+  'Demasiadas peticiones. Inténtalo en unos minutos.':'Massa peticions. Torna-ho a intentar d’aquí a uns minuts.',
+  'Demasiadas validaciones por minuto':'Massa validacions per minut',
+  'Demasiados intentos. Espera 15 minutos.':'Massa intents. Espera 15 minuts.',
+  'Destino no válido':'Destinació no vàlida',
+  'Dos grupos en una actividad exigen coordinadores distintos':'Dos grups en una activitat exigeixen coordinadors diferents',
+  'El 2FA ya está activo':'La 2FA ja està activa',
+  'El acompañamiento no es de este voluntario/a':'L’acompanyament no és d’aquest voluntari/a',
+  'El archivo no es una copia válida de GestGam':'El fitxer no és una còpia vàlida de GestGam',
+  'El archivo no está disponible en el servidor':'El fitxer no està disponible al servidor',
+  'El asunto (máx. 150) y el mensaje (máx. 5000) son obligatorios':'L’assumpte (màx. 150) i el missatge (màx. 5000) són obligatoris',
+  'El destinatario no existe o no está activo':'El destinatari no existeix o no està actiu',
+  'El enlace no es válido o ha caducado. Pide uno nuevo a la administración.':'L’enllaç no és vàlid o ha caducat. Demana’n un de nou a l’administració.',
+  'El enlace ya se utilizó o ha caducado. Pide uno nuevo a la administración.':'L’enllaç ja s’ha utilitzat o ha caducat. Demana’n un de nou a l’administració.',
+  'El evento no admite más entradas':'L’esdeveniment no admet més entrades',
+  'El grupo no pertenece a la actividad':'El grup no pertany a l’activitat',
+  'El registro es demasiado grande':'El registre és massa gran',
+  'El registro vinculado no existe':'El registre vinculat no existeix',
+  'El socio indicado no existe':'El soci indicat no existeix',
+  'El tipo de contenido debe ser application/json':'El tipus de contingut ha de ser application/json',
+  'El usuario vinculado no existe':'L’usuari vinculat no existeix',
+  'El voluntario solo se puede asignar a un gasto':'El voluntari només es pot assignar a una despesa',
+  'El voluntario/a debe ser un usuario activo con rol Voluntario':'El voluntari/a ha de ser un usuari actiu amb rol Voluntari',
+  'Email duplicado':'Correu duplicat',
+  'Email o contraseña incorrectos':'Correu o contrasenya incorrectes',
+  'Entrada ya utilizada el ':'Entrada ja utilitzada el ',
+  'Envía entre 1 y 1000 filas':'Envia entre 1 i 1000 files',
+  'Esa fecha no es una sesión de esta actividad':'Aquesta data no és una sessió d’aquesta activitat',
+  'Ese grupo no pertenece a la actividad':'Aquest grup no pertany a l’activitat',
+  'Ese usuario no tiene rol Voluntario':'Aquest usuari no té rol Voluntari',
+  'Estado no válido':'Estat no vàlid',
+  'Estas horas ya fueron revisadas':'Aquestes hores ja s’han revisat',
+  'Este acompañamiento no es tuyo o no está activo':'Aquest acompanyament no és teu o no està actiu',
+  'Este texto parece contener un dato clínico (':'Aquest text sembla contenir una dada clínica (',
+  'Evento no encontrado':'Esdeveniment no trobat',
+  'Falta la clave de la aplicación (app.key).':'Falta la clau de l’aplicació (app.key).',
+  'Frase incorrecta o copia manipulada':'Frase incorrecta o còpia manipulada',
+  'Grupo no encontrado':'Grup no trobat',
+  'Has alcanzado el límite de mensajes por hora':'Has assolit el límit de missatges per hora',
+  'Indica al menos un rol':'Indica com a mínim un rol',
+  'Indica el motivo del rechazo':'Indica el motiu del rebuig',
+  'Indica entre 1 y 50 destinatarios':'Indica entre 1 i 50 destinataris',
+  'Indica la carpeta de destino (ruta absoluta, fuera del webroot)':'Indica la carpeta de destinació (ruta absoluta, fora del webroot)',
+  'Inicia primero la activación del 2FA':'Inicia primer l’activació de la 2FA',
+  'Introduce el código de tu app de autenticación':'Introdueix el codi de la teva app d’autenticació',
+  'Introduce tu email y tu contraseña':'Introdueix el teu correu i la teva contrasenya',
+  'JSON no válido':'JSON no vàlid',
+  'La actividad no admite reservas':'L’activitat no admet reserves',
+  'La asistencia debe indicar un socio o un voluntario':'L’assistència ha d’indicar un soci o un voluntari',
+  'La carpeta de datos debe estar fuera de la web (fuera de la carpeta de la aplicación)':'La carpeta de dades ha d’estar fora del web (fora de la carpeta de l’aplicació)',
+  'La carpeta de datos debe estar fuera del webroot (DOCUMENT_ROOT: ':'La carpeta de dades ha d’estar fora del webroot (DOCUMENT_ROOT: ',
+  'La carpeta de datos debe ser una ruta absoluta (p. ej. /home/bojosxj/data/gestgam_data)':'La carpeta de dades ha de ser una ruta absoluta (p. ex. /home/bojosxj/data/gestgam_data)',
+  'La carpeta de datos no tiene permisos de escritura para el servidor (':'La carpeta de dades no té permisos d’escriptura per al servidor (',
+  'La carpeta de destino es la actual':'La carpeta de destinació és l’actual',
+  'La carpeta de destino ya contiene una base de datos de GestGam':'La carpeta de destinació ja conté una base de dades de GestGam',
+  'La contraseña actual no es correcta.':'La contrasenya actual no és correcta.',
+  'La contraseña debe tener al menos 12 caracteres.':'La contrasenya ha de tenir com a mínim 12 caràcters.',
+  'La contraseña no puede contener tu email.':'La contrasenya no pot contenir el teu correu.',
+  'La copia no coincide en esquema':'La còpia no coincideix en esquema',
+  'La copia no coincide en recuentos (':'La còpia no coincideix en recomptes (',
+  'La copia no contiene gestgam.sqlite':'La còpia no conté gestgam.sqlite',
+  'La copia no pasa integrity_check':'La còpia no passa integrity_check',
+  'La copia supera 64 MB':'La còpia supera els 64 MB',
+  'La dirección de la aplicación debe ser una URL https:// válida, sin parámetros ni fragmentos (p. ej. https://tu-dominio/GestGam/)':'L’adreça de l’aplicació ha de ser una URL https:// vàlida, sense paràmetres ni fragments (p. ex. https://tu-dominio/GestGam/)',
+  'La fecha Desde no puede ser posterior a Hasta':'La data Des de no pot ser posterior a Fins a',
+  'La fecha de fin debe ser igual o posterior a la de inicio':'La data de fi ha de ser igual o posterior a la d’inici',
+  'La fecha de fin debe ser posterior a la de inicio':'La data de fi ha de ser posterior a la d’inici',
+  'La frase de la copia debe tener al menos 14 caracteres':'La frase de la còpia ha de tenir com a mínim 14 caràcters',
+  'La hora de fin debe ser posterior a la de inicio':'L’hora de fi ha de ser posterior a la d’inici',
+  'La política exige 2FA para tu rol.':'La política exigeix 2FA per al teu rol.',
+  'La restauración dejaría el sistema sin administradores activos; cancelada':'La restauració deixaria el sistema sense administradors actius; cancel·lada',
+  'La web debe empezar por http:// o https://':'El web ha de començar per http:// o https://',
+  'Límite de 100 archivos por día':'Límit de 100 fitxers per dia',
+  'Límite de 30 archivos por hora':'Límit de 30 fitxers per hora',
+  'Límite de 50 emails por hora':'Límit de 50 correus per hora',
+  'Marcas no válidas':'Marques no vàlides',
+  'Mes no válido':'Mes no vàlid',
+  'Método no permitido':'Mètode no permès',
+  'No autenticado':'No autenticat',
+  'No puedes anonimizar tu propia ficha de socio: pídelo a otro administrador':'No pots anonimitzar la teva pròpia fitxa de soci: demana-ho a un altre administrador',
+  'No puedes crear registros aquí':'No pots crear registres aquí',
+  'No puedes eliminar este registro':'No pots eliminar aquest registre',
+  'No puedes modificar este registro':'No pots modificar aquest registre',
+  'No puedes quitarte tu propio acceso de administrador':'No pots treure’t el teu propi accés d’administrador',
+  'No puedes subir archivos':'No pots pujar fitxers',
+  'No puedes validar tus propias horas':'No pots validar les teves pròpies hores',
+  'No se pudo copiar ':'No s’ha pogut copiar ',
+  'No se pudo crear ':'No s’ha pogut crear ',
+  'No se pudo crear la carpeta de copias':'No s’ha pogut crear la carpeta de còpies',
+  'No se pudo crear la carpeta de destino':'No s’ha pogut crear la carpeta de destinació',
+  'No se pudo crear la ficha: falta nombre o email':'No s’ha pogut crear la fitxa: falta nom o correu',
+  'No se pudo guardar el ajuste en la base de datos de arranque: ':'No s’ha pogut desar l’ajust a la base de dades d’arrencada: ',
+  'No se pudo guardar el archivo':'No s’ha pogut desar el fitxer',
+  'No se pudo guardar la copia previa; restauración cancelada':'No s’ha pogut desar la còpia prèvia; restauració cancel·lada',
+  'No se pudo preparar la carpeta de archivos':'No s’ha pogut preparar la carpeta de fitxers',
+  'No se pudo restaurar un archivo de la copia; restauración cancelada':'No s’ha pogut restaurar un fitxer de la còpia; restauració cancel·lada',
+  'No se pudo subir el archivo de la copia':'No s’ha pogut pujar el fitxer de la còpia',
+  'No se puede pasar lista de una sesión futura':'No es pot passar llista d’una sessió futura',
+  'No se pueden registrar horas futuras':'No es poden registrar hores futures',
+  'No se pueden registrar sesiones futuras':'No es poden registrar sessions futures',
+  'No se recibió el archivo':'No s’ha rebut el fitxer',
+  'No tienes acceso':'No tens accés',
+  'No tienes acceso a esta sección':'No tens accés a aquesta secció',
+  'No tienes acceso a este archivo':'No tens accés a aquest fitxer',
+  'No tienes permiso':'No tens permís',
+  'No tienes permiso para esta acción':'No tens permís per a aquesta acció',
+  'Origen no permitido':'Origen no permès',
+  'Otra persona modificó este registro. Recarga y vuelve a intentarlo.':'Una altra persona ha modificat aquest registre. Torna a carregar i torna-ho a intentar.',
+  'Para cambiar tu propia contraseña usa «Seguridad de mi cuenta»':'Per canviar la teva pròpia contrasenya fes servir «Seguretat del meu compte»',
+  'Petición demasiado grande':'Petició massa gran',
+  'Proyecto no encontrado':'Projecte no trobat',
+  'Registro no encontrado':'Registre no trobat',
+  'Registro no encontrado en la papelera':'Registre no trobat a la paperera',
+  'Rol no válido':'Rol no vàlid',
+  'Se requiere HTTPS.':'Es requereix HTTPS.',
+  'Sesión caducada':'Sessió caducada',
+  'Socio no encontrado':'Soci no trobat',
+  'Solo el administrador puede asignar tareas a miembros de la junta':'Només l’administrador pot assignar tasques a membres de la junta',
+  'Solo el administrador puede ver la papelera':'Només l’administrador pot veure la paperera',
+  'Solo el destinatario puede marcar como leído':'Només el destinatari pot marcar com a llegit',
+  'Solo puedes asignarte tareas a ti mismo':'Només pots assignar-te tasques a tu mateix',
+  'Solo puedes cancelar tu reserva':'Només pots cancel·lar la teva reserva',
+  'Solo puedes eliminar horas pendientes':'Només pots eliminar hores pendents',
+  'Solo puedes modificar horas pendientes':'Només pots modificar hores pendents',
+  'Solo se admiten PDF, PNG o JPG':'Només s’admeten PDF, PNG o JPG',
+  'Subida no válida':'Pujada no vàlida',
+  'Superas el máximo de ':'Superes el màxim de ',
+  'Tarea no encontrada':'Tasca no trobada',
+  'Token de seguridad no válido. Recarga la página.':'Testimoni de seguretat no vàlid. Torna a carregar la pàgina.',
+  'Tu cuenta no está activa. Contacta con la administración.':'El teu compte no està actiu. Contacta amb l’administració.',
+  'Un grupo ya tiene «':'Un grup ja té «',
+  'Un voluntario marcado no está asignado a la actividad':'Un voluntari marcat no està assignat a l’activitat',
+  'Una actividad Realizada exige resultados':'Una activitat Realitzada exigeix resultats',
+  'Una actividad admite como máximo 2 grupos':'Una activitat admet com a màxim 2 grups',
+  'Una persona marcada no pertenece al grupo de la actividad':'Una persona marcada no pertany al grup de l’activitat',
+  'Usuario no encontrado':'Usuari no trobat',
+  'Voluntario/a no encontrado':'Voluntari/a no trobat',
+  'Ya estás en la lista de espera de este grupo':'Ja ets a la llista d’espera d’aquest grup',
+  'Ya existe un registro idéntico':'Ja existeix un registre idèntic',
+  'Ya existe un socio con ese DNI/NIE':'Ja existeix un soci amb aquest DNI/NIE',
+  'Ya existe un socio con ese email':'Ja existeix un soci amb aquest correu',
+  'Ya existe un usuario con ese email':'Ja existeix un usuari amb aquest correu',
+  'Ya existe una reserva con ese email para esta actividad':'Ja existeix una reserva amb aquest correu per a aquesta activitat',
+  'la carpeta o la base de datos no son escribibles por el servidor, o la base está incompleta':'la carpeta o la base de dades no són escrivibles pel servidor, o la base és incompleta',
+  ' horas al día':' hores al dia',
+  'Demasiados intentos. Espera una hora.':'Massa intents. Espera una hora.',
+  '¿Has olvidado tu contraseña?':'Has oblidat la teva contrasenya?',
+  'Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.':'Si el correu està registrat, rebràs un enllaç per restablir la teva contrasenya.',
+  'Enviar enlace':'Enviar enllaç','Correo de la cuenta':'Correu del compte','Tu correo':'El teu correu',};
+/* 2.1.2: updOnline() usa t(), que lee LANG y CA. Llamarlo antes de que LANG/CA existan lanzaba ReferenceError por TDZ, el script moría antes de boot() y la app se quedaba en «Cargando…» sin mostrar el login. */
+updOnline();
+function t(s){ return (LANG==='ca'&&CA[s])?CA[s]:s; }
+/* Traduce un mensaje del servidor: primero exacto; si no, sustituye los
+   fragmentos que el servidor construye concatenando (p. ej. 'Superas el
+   máximo de 24 horas al día'). Solo se tocan claves con borde (espacio,
+   ·, «, ( o :) para no tocar nombres o datos dentro del mensaje. */
+function tMsg(s){ if(LANG!=='ca'||!s) return s; if(CA[s]) return CA[s];
+  let out=s; for(const k of Object.keys(CA)){ if(k.length>3&&(k[0]===' '||k[0]==='·'||k.slice(-1)===' '||k.slice(-1)==='«'||k.slice(-1)==='('||k.slice(-1)===':')&&out.includes(k)) out=out.split(k).join(CA[k]); } return out; }
+
+/* 2.1.2: el primer parámetro de h NO puede llamarse 't': tapaba al traductor
+   global t() y t(v)/t(c) llamaban a la etiqueta ('div'(...) -> "t is not a
+   function"). Con 'tag', t(v)/t(c) son el traductor. */
+function h(tag,a,...k){
+  const e=document.createElement(tag);let val;
   for(const[n,v]of Object.entries(a||{})){
     if(v==null||v===false)continue;
     if(n==='class')e.className=v;else if(n==='value')val=v;
     else if(n.slice(0,2)==='on')e.addEventListener(n.slice(2),v);
     else if(['checked','disabled','required','multiple','selected','open','readOnly'].includes(n))e[n]=!!v;
-    else e.setAttribute(n,v===true?'':String(v));
+    else e.setAttribute(n,v===true?'':String(['placeholder','aria-label','title','alt'].includes(n)&&typeof v==='string'?t(v):v));
   }
-  for(const c of k.flat(Infinity)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)));}
+  for(const c of k.flat(Infinity)){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(typeof c==='string'?t(c):String(c)));}
   if(val!==undefined)e.value=val;return e;
 }
 const money=v=>new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(v);
@@ -304,9 +985,10 @@ async function api(action,o={}){
   if(!post&&o.params)for(const[k,v]of Object.entries(o.params))if(v!==undefined&&v!==null&&v!=='')url+='&'+encodeURIComponent(k)+'='+encodeURIComponent(v);
   const init={method:post?'POST':'GET',credentials:'same-origin',headers:{}};
   if(post){if(S.user)init.headers['X-CSRF-Token']=S.user.csrf;if(o.form)init.body=o.form;else{init.headers['Content-Type']='application/json';init.body=JSON.stringify(o.body);}}
-  let r;try{r=await fetch(url,init);}catch(e){throw new Error('No se pudo conectar con el servidor');}
-  let j;try{j=await r.json();}catch(e){j={ok:false,error:'Respuesta no válida del servidor ('+r.status+')'};}
-  if(!j.ok){const e=new Error(j.error||'Error');e.code=j.code;e.status=r.status;e.data=j;
+  const ctl=new AbortController();init.signal=ctl.signal;const to=setTimeout(()=>ctl.abort(),o.form?120000:20000);
+  let r;try{r=await fetch(url,init);}catch(e){throw new Error(t('No se pudo conectar con el servidor'));}finally{clearTimeout(to);}
+  let j;try{j=await r.json();}catch(e){j={ok:false,error:t('Respuesta no válida del servidor (')+r.status+')'};}
+  if(!j.ok){const e=new Error(tMsg(j.error||'Error'));e.code=j.code;e.status=r.status;e.data=j;
     if(r.status===401&&j.code==='auth'&&S.user){S.user=null;S.schema=null;showLogin('Tu sesión ha caducado. Vuelve a entrar.');}
     if(j.code==='2fa_enroll'&&S.user&&!S.user.must_enroll_2fa){S.user.must_enroll_2fa=true;showEnroll();}
     throw e;}
@@ -339,6 +1021,7 @@ async function confirmBox(msg,label){return !!(await modal('Confirmar',h('p',{},
 function authPage(card){document.body.className='auth';const a=$('#app');a.replaceChildren(card);}
 function showFatal(m){authPage(h('div',{class:'card'},h('img',{class:'card-logo',src:LOGO,alt:'BojosXtu'}),h('h1',{},'GestGam'),h('div',{class:'bad-box'},m)));}
 function showLogin(msg){
+  if(window.ggChatSync)window.ggChatSync();
   const email=h('input',{id:'em',type:'email',autocomplete:'username',required:true}),pass=h('input',{id:'pw',type:'password',autocomplete:'current-password',required:true});
   const code=h('input',{id:'cd',inputmode:'text',autocomplete:'one-time-code',maxlength:'14'});
   const f2=h('div',{class:'field hide'},h('label',{for:'cd'},t('Código de verificación')),code,h('p',{class:'hint'},t('Los 6 dígitos de tu app de autenticación. Si has perdido el móvil, escribe un código de recuperación (xxxxx-xxxxx).')));
@@ -346,13 +1029,23 @@ function showLogin(msg){
   const form=h('form',{onsubmit:async e=>{e.preventDefault();err.textContent='';btn.disabled=true;
     try{const body={email:email.value,password:pass.value};const v=code.value.trim();
       if(need2&&v){if(/^\d{6}$/.test(v.replace(/\s/g,'')))body.code=v.replace(/\s/g,'');else body.recovery=v;}
-      const r=await api('login',{body});S.user=r.user;LANG=S.user.idioma||'es';pass.value='';if(location.hash==='#/portal')location.hash='';await boot();}
+      const r=await api('login',{body});S.user=r.user;LANG=S.user.idioma||'es';document.documentElement.lang=LANG;pass.value='';if(location.hash==='#/portal')location.hash='';await boot();}
     catch(x){if(x.code==='2fa_required'){need2=true;f2.classList.remove('hide');code.focus();err.textContent=t('Introduce el código de verificación.');}else err.textContent=x.message;}
     finally{btn.disabled=false;}}},
     h('div',{class:'field'},h('label',{for:'em'},'Email'),email),h('div',{class:'field'},h('label',{for:'pw'},t('Contraseña')),pass),f2,err,btn);
-  authPage(h('div',{class:'card'},h('img',{class:'card-logo',src:LOGO,alt:'BojosXtu'}),h('h1',{},'GestGam'),h('p',{class:'muted'},t('Gestión de la asociación')),form,h('p',{class:'hint'},h('a',{href:'#/portal'},t('Ver actividades públicas')))));
+  const remail=h('input',{id:'re',type:'email',autocomplete:'email',required:true,placeholder:t('Tu correo')});
+  const rmsg=h('p',{class:'hint'});
+  const rform=h('form',{class:'hide',onsubmit:async e=>{e.preventDefault();rmsg.textContent='';
+    try{await api('request_password_reset',{body:{email:remail.value}});rmsg.textContent=t('Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.');}
+    catch(x){rmsg.textContent=x.message;}}},
+    h('div',{class:'field'},h('label',{for:'re'},t('Correo de la cuenta')),remail),
+    h('button',{class:'btn',type:'submit'},t('Enviar enlace')));
+  const forgot=h('p',{class:'hint'},h('a',{href:'#',onclick:e=>{e.preventDefault();rform.classList.toggle('hide');if(!rform.classList.contains('hide'))remail.focus();}},t('¿Has olvidado tu contraseña?')));
+  const langsw=h('p',{class:'hint'},h('button',{class:'btn sm'+(LANG==='es'?' pri':''),type:'button',onclick:()=>setPreLang('es')},'Español'),' ',h('button',{class:'btn sm'+(LANG==='ca'?' pri':''),type:'button',onclick:()=>setPreLang('ca')},'Català'));
+  authPage(h('div',{class:'card'},h('img',{class:'card-logo',src:LOGO,alt:'BojosXtu'}),h('h1',{},'GestGam'),h('p',{class:'muted'},t('Gestión de la asociación')),form,forgot,rform,rmsg,langsw,h('p',{class:'hint'},h('a',{href:'#/portal'},t('Ver actividades públicas')))));
   email.focus();
 }
+function setPreLang(l){LANG=l;try{localStorage.setItem('gg_lang',l);}catch(e){}document.documentElement.lang=l;showLogin();}
 function showSetPassword(token){
   const p1=h('input',{id:'p1',type:'password',autocomplete:'new-password',required:true,minlength:'12'}),p2=h('input',{id:'p2',type:'password',autocomplete:'new-password',required:true,minlength:'12'});
   const err=h('p',{class:'err',role:'alert'});
@@ -379,7 +1072,7 @@ function showEnroll(){
   const box=h('div');authPage(h('div',{class:'card big'},h('h1',{},'Activa la verificación en dos pasos'),h('p',{class:'muted'},'Es obligatoria para administradores y editores porque manejan datos personales sensibles.'),box,h('p',{},h('button',{class:'btn sm',onclick:e=>withBusy(e.currentTarget,logout)},'Salir'))));
   enroll2fa(box,()=>boot());
 }
-async function logout(){try{await api('logout',{body:{}});}catch(e){}S.user=null;S.schema=null;LANG='es';location.hash='';showLogin();}
+async function logout(){try{await api('logout',{body:{}});}catch(e){}S.user=null;S.schema=null;LANG=(function(){try{return localStorage.getItem('gg_lang')||'es';}catch(e){return 'es';}})();document.documentElement.lang=LANG;location.hash='';showLogin();}
 /* ===== Estructura (menú, buscador, enrutado) ===== */
 const NAV=[
 ['Inicio',[['dashboard','Panel'],['estadisticas','Estadísticas']]],
@@ -401,6 +1094,7 @@ const ROUTE_ICONS={'dashboard':'🏠','estadisticas':'📊','c/socios':'👥','c
 const KPI_META={'Socios en alta':{i:'👥',c:'var(--pri)'},'Grupos activos':{i:'👨‍👩‍👧‍👦',c:'var(--ac)'},'Horas por validar':{i:'⏰',c:'var(--wn)'},'Cuotas pendientes':{i:'💳',c:'var(--bd)'},'Mis tareas abiertas':{i:'✔️',c:'var(--pri)'},'Mis horas pendientes de validar':{i:'⏰',c:'var(--wn)'}};
 function buildShell(){
   document.body.className='';
+  if(window.ggChatSync)window.ggChatSync();
   const nav=h('nav',{class:'nav','aria-label':'Principal'});
   const navState=(()=>{try{return JSON.parse(localStorage.getItem('gg_nav')||'{}')}catch(e){return{}}})();
   for(const[g,items]of NAV){const vis=items.filter(i=>canNav(i[0]));if(!vis.length)continue;
@@ -412,19 +1106,22 @@ function buildShell(){
     setOpen(g==='Inicio'); /* Al entrar: todo plegado salvo Inicio (Panel, la entrada al CRM) */
     nav.append(grp);}
   try{localStorage.setItem('gg_nav',JSON.stringify(navState));}catch(e){}
-  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.1.0'))),nav);
+  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.1.2'))),nav);
   const res=h('div',{class:'sres hide'});const si=h('input',{type:'search',placeholder:t('Buscar personas, grupos, actividades…'),'aria-label':'Búsqueda global',autocomplete:'off'});
   const doSearch=debounce(async()=>{const q=si.value.trim();if(q.length<2){res.classList.add('hide');return;}
     try{const r=await api('search',{params:{q}});res.replaceChildren(...(r.results.length?r.results.map(x=>h('a',{href:'#/c/'+x.col+'/'+x.id,onclick:()=>{res.classList.add('hide');si.value='';}},x.label,' ',h('small',{},S.schema[x.col]?S.schema[x.col].l:x.col))):[h('div',{class:'pad muted'},t('Sin resultados'))]));res.classList.remove('hide');}catch(e){}},300);
   si.addEventListener('input',doSearch);document.addEventListener('click',e=>{if(!e.target.closest('.top form'))res.classList.add('hide');});
   const top=h('header',{class:'top'},h('button',{class:'btn menu-btn',type:'button','aria-label':t('Menú'),onclick:()=>side.classList.toggle('open')},h('img',{src:LOGO,alt:'',class:'menu-logo'})),h('form',{onsubmit:e=>e.preventDefault()},si,res),
-    h('button',{class:'btn sm',type:'button',onclick:toggleTheme,title:'Cambiar tema'},t('Tema')),h('span',{class:'muted'},S.user.nombre),h('button',{class:'btn sm',type:'button',onclick:e=>withBusy(e.currentTarget,logout)},t('Salir')));
+    h('button',{class:'btn sm'+(deferredPrompt?'':' hide'),id:'install-btn',type:'button',onclick:instalarApp},t('Instalar app')),h('button',{class:'btn sm',type:'button',onclick:toggleTheme,title:'Cambiar tema'},t('Tema')),h('span',{class:'muted'},S.user.nombre),h('button',{class:'btn sm',type:'button',onclick:e=>withBusy(e.currentTarget,logout)},t('Salir')));
   /* Banner de webroot: discreto (warn-box, no bloquea). Si los datos
      están dentro del webroot, el Admin lo ve en todas las pantallas
      (también en el dashboard, que es una pantalla más).
      S.user.data_en_webroot viene de me_payload(). */
   const banner=(S.user&&S.user.roles&&S.user.roles.includes('Admin')&&S.user.data_en_webroot)?h('div',{class:'warn-box'},'⚠ Los datos están dentro del webroot. Te recomendamos migrar la carpeta desde Ajustes. ',h('button',{class:'btn sm',type:'button',onclick:()=>{location.hash='#/ajustes';}},'Ir a Ajustes')):null;
-  $('#app').replaceChildren(h('div',{class:'shell'},side,h('div',{class:'col'},banner,top,h('main',{id:'main',tabindex:'-1'}))));
+  const col=h('div',{class:'col'},banner,top,h('main',{id:'main',tabindex:'-1'}));
+  /* En móvil, tocar fuera del menú lo cierra: el botón del menú queda tapado por el propio menú abierto. */
+  col.addEventListener('click',e=>{ if(!e.target.closest('.menu-btn')) side.classList.remove('open'); });
+  $('#app').replaceChildren(h('div',{class:'shell'},side,col));
 }
 function applyTheme(){try{const t=localStorage.getItem('gg_theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}}
 function toggleTheme(){const dk=matchMedia('(prefers-color-scheme: dark)').matches;const cur=document.documentElement.dataset.theme||(dk?'dark':'light');const n=cur==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('gg_theme',n);}catch(e){}}
@@ -446,7 +1143,7 @@ async function boot(){
   const hs=location.hash.replace(/^#\/?/,'');
   if(hs.startsWith('set=')){const t=hs.slice(4);history.replaceState(null,'',location.pathname+location.search);return showSetPassword(t);}
   if(hs==='portal'&&!S.user)return showPortal();
-  try{if(!S.user){const r=await api('me');S.user=r.user;LANG=S.user.idioma||'es';}}catch(e){if(e.status===401)return showLogin();return showFatal(e.message);}
+  try{if(!S.user){const r=await api('me');S.user=r.user;LANG=S.user.idioma||'es';document.documentElement.lang=LANG;}}catch(e){if(e.status===401)return showLogin();if(!e.status)return showLogin(t('No se pudo conectar con el servidor. Comprueba tu conexión y vuelve a intentar entrar.'));return showFatal(e.message);}
   if(S.user.must_enroll_2fa)return showEnroll();
   try{S.schema=(await api('schema')).schema;}catch(e){if(e.code==='2fa_enroll')return;return showFatal(e.message);}
   applyTheme();buildShell();route();
@@ -619,7 +1316,7 @@ async function asistenciaForm(aid,gid){
     wrap.replaceChildren(h('p',{class:'muted'},'Cargando…'));
     try{
       const g=await api('asistencia_get',{params:{actividad_id:aid,grupo_id:gid,fecha:fecha||undefined}});
-      if(!g.fechas.length){wrap.replaceChildren(h('div',{class:'panel err'},'No hay sesiones de '+(g.grupo_nombre||'este grupo')+' entre '+fmtD(g.actividad.fecha)+' y '+fmtD(g.actividad.fecha_fin)+'. Los días marcados del grupo ('+((g.grupo_dias||[]).join(', ')||'ninguno')+') no caen en ese rango. Revisa las fechas de la actividad o los días del grupo.'));return;}
+      if(!g.fechas.length){wrap.replaceChildren(h('div',{class:'panel err'},t('No hay sesiones de ')+(g.grupo_nombre||'este grupo')+t(' entre ')+fmtD(g.actividad.fecha)+t(' y ')+fmtD(g.actividad.fecha_fin)+'. Los días marcados del grupo ('+((g.grupo_dias||[]).join(', ')||'ninguno')+') no caen en ese rango. Revisa las fechas de la actividad o los días del grupo.'));return;}
       const SEM=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
       /* Mes + día: un grupo de 2 años todos los martes y miércoles son 200+ fechas;
          con el mes primero solo salen las 8-9 sesiones de ese mes. Por defecto, el mes de hoy. */
@@ -638,7 +1335,7 @@ async function asistenciaForm(aid,gid){
       const counts=h('p',{class:'hint'});
       const sels=[];
       function mkSel(st){const sl=h('select',{},['Presente','Ausente','Justificada'].map(o=>h('option',{value:o},o)));sl.value=st||'Ausente';sl.addEventListener('change',updCounts);sels.push(sl);return sl;}
-      function updCounts(){let pr=0,au=0,ju=0;for(const sl of sels){if(sl.value==='Presente')pr++;else if(sl.value==='Justificada')ju++;else au++;}counts.textContent='Sesión del '+fmtD(g.fecha)+' · '+pr+' presentes · '+au+' ausentes · '+ju+' justificados.';}
+      function updCounts(){let pr=0,au=0,ju=0;for(const sl of sels){if(sl.value==='Presente')pr++;else if(sl.value==='Justificada')ju++;else au++;}counts.textContent=t('Sesión del ')+fmtD(g.fecha)+' · '+pr+t(' presentes · ')+au+t(' ausentes · ')+ju+t(' justificados.');}
       const socSel=socs.map(x=>mkSel(g.marks[String(x.id)]));
       const volSel=vols.map(v=>mkSel((g.vmarks||{})[String(v.id)]));
       const parts=[h('div',{class:'field'},h('label',{},'Mes'),mesSel,h('label',{},'Fecha de la sesión'),fsel,counts)];
@@ -728,13 +1425,13 @@ async function justificacionBox(sid){
     just=rows.reduce((a,x)=>a+Number(x.d.importe||0),0);
   }catch(e){return h('div',{},h('h3',{},'Justificación'),h('div',{class:'panel err'},e.message));}
   const pend=Math.max(0,conc-just);
-  box.replaceChildren(h('div',{class:'panel'},h('div',{},h('b',{},'Concedido: '+money(conc)),h('span',{class:'muted'},' · Justificado: '+money(just)+' · Pendiente de justificar: '+money(pend)))));
+  box.replaceChildren(h('div',{class:'panel'},h('div',{},h('b',{},t('Concedido: ')+money(conc)),h('span',{class:'muted'},t(' · Justificado: ')+money(just)+t(' · Pendiente de justificar: ')+money(pend)))));
   return h('div',{},h('h3',{},'Justificación'),box,h('p',{class:'hint'},'Solo cuentan los gastos Confirmados imputados a esta subvención.'));
 }
 async function tareasBox(campo,id,titulo){
   const list=h('div');
   try{const rows=(await api('list',{params:{col:'tareas',limit:500}})).rows.filter(x=>Number(x.d[campo])===id);
-    list.replaceChildren(...(rows.length?rows.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.titulo||''),h('span',{class:'muted'},' · '+(x.d.estado||'')+(x.d.vence?' · vence '+x.d.vence:''))))):[h('p',{class:'muted'},'Sin tareas vinculadas.')]));
+    list.replaceChildren(...(rows.length?rows.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.titulo||''),h('span',{class:'muted'},' · '+(x.d.estado||'')+(x.d.vence?t(' · vence ')+x.d.vence:''))))):[h('p',{class:'muted'},'Sin tareas vinculadas.')]));
   }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
   return h('div',{},h('h3',{},titulo),list);
 }
@@ -744,7 +1441,7 @@ async function donativosBox(campo,id,titulo){
     tot=rows.reduce((a,x)=>a+Number(x.d.importe||0),0);
     list.replaceChildren(...(rows.length?rows.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.donante_nombre||''),h('span',{class:'muted'},' · '+(x.d.fecha||'')+' · '+money(Number(x.d.importe||0)))))):[h('p',{class:'muted'},'Sin donativos recibidos.')]));
   }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
-  return h('div',{},h('h3',{},titulo),h('p',{class:'muted'},'Total recibido: '+money(tot)),list);
+  return h('div',{},h('h3',{},titulo),h('p',{class:'muted'},t('Total recibido: ')+money(tot)),list);
 }
 function documentosBox(entidad,id,titulo,extra){
   const list=h('div');
@@ -752,7 +1449,7 @@ function documentosBox(entidad,id,titulo,extra){
     try{const rows=(await api('list',{params:{col:'documentos',limit:500}})).rows;
       const items=rows.filter(x=>(x.d.entidad||'General')===entidad&&Number(x.d.entidad_id)===id).map(x=>({x,origen:''}));
       (extra||[]).forEach(e=>{rows.filter(y=>(y.d.entidad||'General')===e.entidad&&Number(y.d.entidad_id)===e.id).forEach(y=>items.push({x:y,origen:e.etiqueta}));});
-      list.replaceChildren(...(items.length?items.map(({x,origen})=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.titulo||''),h('span',{class:'muted'},' · '+(x.d.categoria||'')+(origen?' · '+origen:'')),x.d.archivo?h('button',{class:'btn sm',onclick:e=>withBusy(e.currentTarget,()=>dlFile(x.d.archivo))},'Descargar'):null,isPriv()?h('button',{class:'btn sm',onclick:e=>withBusy(e.currentTarget,async()=>{if(!(await confirmBox('¿Eliminar «'+(x.d.titulo||'')+'»? Quedará en la papelera y podrás restaurarlo.','Eliminar')))return;try{await api('delete',{body:{col:'documentos',id:x.id}});toast('Documento en papelera','ok');load();}catch(e){toast(e.message,'err');}})},'Eliminar'):null))):[h('p',{class:'muted'},'Sin documentos vinculados.')]));}
+      list.replaceChildren(...(items.length?items.map(({x,origen})=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.titulo||''),h('span',{class:'muted'},' · '+(x.d.categoria||'')+(origen?' · '+origen:'')),x.d.archivo?h('button',{class:'btn sm',onclick:e=>withBusy(e.currentTarget,()=>dlFile(x.d.archivo))},'Descargar'):null,isPriv()?h('button',{class:'btn sm',onclick:e=>withBusy(e.currentTarget,async()=>{if(!(await confirmBox(t('¿Eliminar «')+(x.d.titulo||'')+t('»? Quedará en la papelera y podrás restaurarlo.'),'Eliminar')))return;try{await api('delete',{body:{col:'documentos',id:x.id}});toast('Documento en papelera','ok');load();}catch(e){toast(e.message,'err');}})},'Eliminar'):null))):[h('p',{class:'muted'},'Sin documentos vinculados.')]));}
     catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
   }
   load();
@@ -769,7 +1466,7 @@ function documentosBox(entidad,id,titulo,extra){
 async function documentosBoxGrupo(gid){
   let extra=[];
   try{const acts=(await api('list',{params:{col:'actividades',limit:500}})).rows.filter(x=>(x.d.grupos||[]).includes(gid));
-    extra=acts.map(a=>({entidad:'Actividad',id:a.id,etiqueta:'De la actividad «'+(a.d.titulo||'')+'»'}));}
+    extra=acts.map(a=>({entidad:'Actividad',id:a.id,etiqueta:t('De la actividad «')+(a.d.titulo||'')+'»'}));}
   catch(e){}
   return documentosBox('Grupo',gid,'Documentos del grupo',extra);
 }
@@ -798,7 +1495,7 @@ async function voluntarioResumenBox(v){
     const ses=(await api('list',{params:{col:'acompanamiento_sesiones',limit:500}})).rows;
     ns=ses.filter(x=>acomps.some(a=>a.id===Number(x.d.acompanamiento_id))).length;
   }catch(e){return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel err'},e.message));}
-  return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel'},h('div',{},h('b',{},'Horas validadas: '+hv+' h'),h('span',{class:'muted'},' · Pendientes: '+hp+' h · Tareas abiertas: '+tp+' · Acompañamientos activos: '+ac+' · Sesiones: '+ns))));
+  return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel'},h('div',{},h('b',{},t('Horas validadas: ')+hv+' h'),h('span',{class:'muted'},t(' · Pendientes: ')+hp+t(' h · Tareas abiertas: ')+tp+t(' · Acompañamientos activos: ')+ac+t(' · Sesiones: ')+ns))));
 }
 async function socioResumenBox(s){
   let pag=0,pagN=0,asi=0,ac=0,don=0,ecoI=0,ecoG=0;const em=(s.d.email||'').toLowerCase();
@@ -814,16 +1511,16 @@ async function socioResumenBox(s){
     const eco=(await api('list',{params:{col:'economia',limit:500}})).rows.filter(x=>Number(x.d.socio_id)===s.id&&x.d.estado==='Confirmado');
     eco.forEach(x=>{if(x.d.tipo==='Ingreso')ecoI+=Number(x.d.importe||0);else ecoG+=Number(x.d.importe||0);});
   }catch(e){return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel err'},e.message));}
-  return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel'},h('div',{},h('b',{},'Cuotas pagadas: '+money(pag)+' ('+pagN+')'),h('span',{class:'muted'},' · Asistencias: '+asi+' · Acompañamientos: '+ac+' · Donativos: '+money(don)+' · Movimientos: +'+money(ecoI)+' / −'+money(ecoG)))));
+  return h('div',{},h('h3',{},'Resumen'),h('div',{class:'panel'},h('div',{},h('b',{},t('Cuotas pagadas: ')+money(pag)+' ('+pagN+')'),h('span',{class:'muted'},t(' · Asistencias: ')+asi+t(' · Acompañamientos: ')+ac+t(' · Donativos: ')+money(don)+' · Movimientos: +'+money(ecoI)+' / −'+money(ecoG)))));
 }
 async function acompanamientoBox(aid){
   const list=h('div'),listH=h('div');
   try{
     const ses=(await api('list',{params:{col:'acompanamiento_sesiones',limit:500}})).rows.filter(x=>Number(x.d.acompanamiento_id)===aid);
-    list.replaceChildren(...(ses.length?ses.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.fecha||''),h('span',{class:'muted'},' · '+Number(x.d.duracion_min||0)+' min'+(Number(x.d.horas||0)?' · '+Number(x.d.horas)+' h de voluntariado':''))))):[h('p',{class:'muted'},'Sin sesiones registradas.')]));
+    list.replaceChildren(...(ses.length?ses.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.fecha||''),h('span',{class:'muted'},' · '+Number(x.d.duracion_min||0)+' min'+(Number(x.d.horas||0)?' · '+Number(x.d.horas)+t(' h de voluntariado'):''))))):[h('p',{class:'muted'},'Sin sesiones registradas.')]));
     const horas=(await api('list',{params:{col:'horas',limit:500}})).rows.filter(x=>Number(x.d.acompanamiento_id)===aid);
     const tot=horas.reduce((a,x)=>a+Number(x.d.horas||0),0);
-    listH.replaceChildren(h('div',{class:'panel'},h('div',{},h('b',{},'Horas vinculadas: '+tot+' h'),h('span',{class:'muted'},' · '+horas.length+' registros'))),...(horas.length?horas.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.fecha||''),h('span',{class:'muted'},' · '+Number(x.d.horas||0)+' h · '+(x.d.estado||''))))):[h('p',{class:'muted'},'Sin horas vinculadas a este acompañamiento.')]));
+    listH.replaceChildren(h('div',{class:'panel'},h('div',{},h('b',{},t('Horas vinculadas: ')+tot+' h'),h('span',{class:'muted'},' · '+horas.length+t(' registros')))),...(horas.length?horas.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.fecha||''),h('span',{class:'muted'},' · '+Number(x.d.horas||0)+' h · '+(x.d.estado||''))))):[h('p',{class:'muted'},'Sin horas vinculadas a este acompañamiento.')]));
   }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
   return h('div',{},h('h3',{},'Sesiones'),list,h('h3',{},'Horas del acompañamiento'),h('p',{class:'hint'},'Las sesiones con horas generan el registro de horas automáticamente.'),listH);
 }
@@ -872,7 +1569,7 @@ async function editRec(col,rec,after){
   }
   async function syncGrupoActividades(gid,wanted){
     if(!gid) return;
-    let acts=[]; try{acts=(await api('list',{params:{col:'actividades',limit:500}})).rows;}catch(e){toast('No se pudieron sincronizar las actividades: '+e.message,'err');return;}
+    let acts=[]; try{acts=(await api('list',{params:{col:'actividades',limit:500}})).rows;}catch(e){toast(t('No se pudieron sincronizar las actividades: ')+e.message,'err');return;}
     const errs=[];
     for(const a of acts){
       const has=(a.d.grupos||[]).includes(gid),want=wanted.includes(a.id);
@@ -884,8 +1581,8 @@ async function editRec(col,rec,after){
     if(errs.length)toast('Algunas actividades no se pudieron actualizar: '+errs.join(' · '),'err');
   }
   const parts=[form];
-  async function pushPart(p){try{parts.push(await p);}catch(e){parts.push(h('div',{class:'panel err'},'Sección no disponible: '+e.message));}}
-  parts.push(h('p',{class:'hint'},'GestGam v2.1.0 · Tu rol: '+((S.user&&S.user.roles)||[]).join(', ')));
+  async function pushPart(p){try{parts.push(await p);}catch(e){parts.push(h('div',{class:'panel err'},t('Sección no disponible: ')+e.message));}}
+  parts.push(h('p',{class:'hint'},t('GestGam v2.1.2 · Tu rol: ')+((S.user&&S.user.roles)||[]).join(', ')));
   if(col==='tareas'&&rec&&S.schema.comentarios)parts.push(await comentariosBox(rec.id));if(col==='grupos'&&rec){await pushPart(documentosBoxGrupo(rec.id));await pushPart(economiaBox('grupo_id',rec.id,'Ingresos y gastos del grupo'));await pushPart(actividadesBox(rec.id));await pushPart(sociosBox(rec.id));await pushPart(voluntariosGrupoBox(rec.id));await pushPart(asistenciaGrupoBox(rec.id));await pushPart(subvencionesBox('grupo_id',rec.id,'Subvenciones del grupo'));await pushPart(tareasBox('grupo_id',rec.id,'Tareas del grupo'));}
   if(col==='actividades'&&rec){await pushPart(documentosBox('Actividad',rec.id,'Documentos de la actividad'));await pushPart(economiaBox('actividad_id',rec.id,'Ingresos y gastos de la actividad'));await pushPart(asistenciaActividadBox(rec.id,rec.d.grupos||[]));await pushPart(tareasBox('actividad_id',rec.id,'Tareas de la actividad'));}
   if(col==='espacios'&&rec)parts.push(await espaciosBox(rec.id));
@@ -900,7 +1597,7 @@ async function editRec(col,rec,after){
   if(!isNew&&sc.d)actions.unshift({label:'Eliminar',cls:'dng',fn:async c=>{if(!(await confirmBox('¿Eliminar este registro? Irá a la papelera y solo un administrador podrá restaurarlo.','Eliminar')))return;await api('delete',{body:{col,id:rec.id}});toast('Eliminado','ok');c(true);if(after)after();}});
   if(editable.size)actions.push({label:'Guardar',cls:'pri',fn:async c=>{const d={};for(const[k,fi]of Object.entries(inputs))d[k]=fi.get();
     const bad=[];for(const k of editable){const msg=fieldMsg(k,d[k]);if(msg){fieldErr(k,msg);bad.push(k);}else fieldClear(k);}
-    if(bad.length){toast('Falta completar '+bad.length+' campo'+(bad.length>1?'s':'')+' obligatorio'+(bad.length>1?'s':''),'err');const w=fieldEls[bad[0]];if(w){w.scrollIntoView({behavior:'smooth',block:'center'});const inp=w.querySelector('input,select,textarea');if(inp)inp.focus();}return;}
+    if(bad.length){toast(t('Falta completar ')+bad.length+t(' campo')+(bad.length>1?'s':'')+t(' obligatorio')+(bad.length>1?'s':''),'err');const w=fieldEls[bad[0]];if(w){w.scrollIntoView({behavior:'smooth',block:'center'});const inp=w.querySelector('input,select,textarea');if(inp)inp.focus();}return;}
     let savedRec=null;
     const doSave=async confirmed=>{
       const body=isNew?{col,d}:{col,id:rec.id,version:rec.version,d};
@@ -920,8 +1617,8 @@ async function editRec(col,rec,after){
 }
 function certificado(d){
   const org=S.user.org;
-  return modal('Certificado de donativo',h('div',{class:'cert'},h('h2',{},'CERTIFICADO DE DONATIVO Nº '+(d.num_certificado||'—')),
-    h('p',{},org+' certifica que '+d.donante_nombre+(d.donante_dni?' (NIF/NIE '+d.donante_dni+')':'')+' ha realizado un donativo de '+money(d.importe)+' con fecha '+fmtD(d.fecha)+(d.metodo?' mediante '+d.metodo:'')+'.'),
+  return modal('Certificado de donativo',h('div',{class:'cert'},h('h2',{},t('CERTIFICADO DE DONATIVO Nº ')+(d.num_certificado||'—')),
+    h('p',{},org+t(' certifica que ')+d.donante_nombre+(d.donante_dni?' (NIF/NIE '+d.donante_dni+')':'')+t(' ha realizado un donativo de ')+money(d.importe)+t(' con fecha ')+fmtD(d.fecha)+(d.metodo?t(' mediante ')+d.metodo:'')+'.'),
     h('p',{class:'hint noprint'},'Revisa el texto con tu gestoría antes de usarlo a efectos fiscales (por ejemplo, la deducción de la Ley 49/2002 exige datos adicionales de la entidad).')),
     [{label:'Cerrar',value:true},{label:'Imprimir',cls:'pri',fn:()=>window.print()}]);
 }
@@ -958,14 +1655,14 @@ async function viewCol(col,openId){
       onclick:e=>{if(trash||e.target.closest('button'))return;editRec(col,r,load);},
       onkeydown:e=>{if(e.key==='Enter'&&e.target===e.currentTarget&&!trash)editRec(col,r,load);}},
       keys.map(k=>h('td',{},cellNode(sc.f[k],r.d[k]))),
-      h('td',{class:'act'},trash?h('button',{class:'btn sm',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{const rr=await api('restore',{body:{col,id:r.id}});toast('Restaurado'+((rr.relaciones_restauradas||rr.relaciones_no_restauradas)?(' · '+rr.relaciones_restauradas+' relaciones recuperadas, '+rr.relaciones_no_restauradas+' no recuperadas'):'') ,'ok');load();}catch(e){toast(e.message,'err');}})},'Restaurar'):extras(col,r,load))));
+      h('td',{class:'act'},trash?h('button',{class:'btn sm',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{const rr=await api('restore',{body:{col,id:r.id}});toast(t('Restaurado')+((rr.relaciones_restauradas||rr.relaciones_no_restauradas)?(' · '+rr.relaciones_restauradas+t(' relaciones recuperadas, ')+rr.relaciones_no_restauradas+t(' no recuperadas')):'') ,'ok');load();}catch(e){toast(e.message,'err');}})},'Restaurar'):extras(col,r,load))));
     const kids=[rows.length?h('div',{class:'twrap'},h('table',{},h('thead',{},head),h('tbody',{},trs))):h('p',{class:'muted pad'},trash?'La papelera está vacía.':'No hay registros.')];
-    if(total>rows.length)kids.push(h('p',{class:'hint'},'Se muestran '+rows.length+' de '+total+'. Afina la búsqueda para ver el resto.'));
+    if(total>rows.length)kids.push(h('p',{class:'hint'},t('Se muestran ')+rows.length+' de '+total+'. Afina la búsqueda para ver el resto.'));
     body.replaceChildren(...kids);
   }
   const csv=h('button',{class:'btn',type:'button',onclick:()=>csvDownload(col+'-'+today()+'.csv',keys.map(k=>sc.f[k].l),rows.map(r=>keys.map(k=>cellText(sc.f[k],r.d[k])==='—'?'':cellText(sc.f[k],r.d[k]))))},'Exportar CSV');
   const repBtn=col==='voluntarios'?h('button',{class:'btn',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=await api('voluntarios_reparar');
-    await modal('Reparar voluntarios',h('div',{},h('p',{},'Usuarios con rol Voluntario: '+r.total_usuarios+' · Fichas en Voluntarios: '+r.total_fichas+' · Creadas ahora: '+r.creadas+' · Restauradas de la papelera: '+r.restauradas),
+    await modal('Reparar voluntarios',h('div',{},h('p',{},t('Usuarios con rol Voluntario: ')+r.total_usuarios+t(' · Fichas en Voluntarios: ')+r.total_fichas+t(' · Creadas ahora: ')+r.creadas+t(' · Restauradas de la papelera: ')+r.restauradas),
       r.informe.length?h('ul',{},...r.informe.map(x=>h('li',{},h('b',{},x.nombre||'(sin nombre)'),' ('+(x.email||'sin email')+', '+x.estado+') — '+x.situacion))):h('p',{class:'muted'},'No hay usuarios con rol Voluntario.')),
       [{label:'Cerrar',value:true}]);load();}catch(e){toast(e.message,'err');}})},'Reparar voluntarios'):null;
   await load();
@@ -1018,7 +1715,7 @@ SCREENS.entradas=async()=>{
   const out=h('div'),res=h('div');
   const ev=h('select',{id:'ev'},evs.map(e=>h('option',{value:e.id},fmtD(e.d.fecha)+' · '+e.d.nombre))),tit=h('input',{id:'tit',maxlength:'120'}),em=h('input',{id:'eem',type:'email'});
   const emitir=P?h('section',{class:'panel'},h('h2',{},'Emitir entrada'),evs.length?[h('div',{class:'field'},h('label',{for:'ev'},'Evento'),ev),h('div',{class:'field'},h('label',{for:'tit'},'Titular *'),tit),h('div',{class:'field'},h('label',{for:'eem'},'Email (opcional)'),em),
-    h('button',{class:'btn pri',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=await api('entrada_emitir',{body:{evento_id:Number(ev.value),titular:tit.value,email:em.value}});const cv=h('canvas',{style:'max-width:100%;background:#fff;border-radius:8px'});out.replaceChildren(h('div',{class:'ok-box'},h('p',{},'Entrada emitida para '+r.entrada.titular+' · '+r.entrada.evento),cv,h('div',{class:'codebox'},r.entrada.codigo),h('p',{class:'hint'},'El lector de códigos de barras de la puerta lee este código. También vale escribirlo. Se valida una sola vez.')));code39(cv,r.entrada.codigo);tit.value='';em.value='';}catch(e){out.replaceChildren(h('div',{class:'bad-box'},e.message));}})},'Emitir'),out]:h('p',{class:'muted'},'No hay eventos abiertos. Crea uno en «Eventos».')):null;
+    h('button',{class:'btn pri',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=await api('entrada_emitir',{body:{evento_id:Number(ev.value),titular:tit.value,email:em.value}});const cv=h('canvas',{style:'max-width:100%;background:#fff;border-radius:8px'});out.replaceChildren(h('div',{class:'ok-box'},h('p',{},t('Entrada emitida para ')+r.entrada.titular+' · '+r.entrada.evento),cv,h('div',{class:'codebox'},r.entrada.codigo),h('p',{class:'hint'},'El lector de códigos de barras de la puerta lee este código. También vale escribirlo. Se valida una sola vez.')));code39(cv,r.entrada.codigo);tit.value='';em.value='';}catch(e){out.replaceChildren(h('div',{class:'bad-box'},e.message));}})},'Emitir'),out]:h('p',{class:'muted'},'No hay eventos abiertos. Crea uno en «Eventos».')):null;
   const code=h('input',{id:'cod',autocomplete:'off',maxlength:'16','aria-label':'Código de entrada',class:'codebox'});
   const val=async()=>{try{const r=await api('entrada_validar',{body:{codigo:code.value}});res.replaceChildren(h('div',{class:'ok-box'},h('b',{},'ENTRADA VÁLIDA'),h('p',{},r.entrada.titular+' · '+r.entrada.evento)));code.value='';}catch(e){res.replaceChildren(h('div',{class:'bad-box'},h('b',{},e.message),e.data&&e.data.titular?h('p',{},e.data.titular):null));}code.focus();};
   code.addEventListener('keydown',e=>{if(e.key==='Enter')val();});
@@ -1028,13 +1725,13 @@ SCREENS.entradas=async()=>{
 SCREENS.cuotas=async()=>{
   const yi=h('input',{id:'cy',type:'number',min:2000,max:2100,value:new Date().getFullYear(),class:'sm'}),out=h('div');
   return h('div',{},h('h1',{},'Generar cuotas anuales'),h('p',{class:'hint'},'Crea una cuota pendiente para cada socio en alta con cuota anual. Es seguro repetirlo: no duplica las que ya existen.'),
-    h('div',{class:'panel'},h('div',{class:'field'},h('label',{for:'cy'},'Año'),yi),h('button',{class:'btn pri',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{if(!(await confirmBox('¿Generar las cuotas de '+yi.value+'?')))return;try{const r=await api('cuotas_generar',{body:{anio:Number(yi.value)}});out.replaceChildren(h('div',{class:'ok-box'},'Creadas: '+r.creadas+' · Ya existían: '+r.omitidas));}catch(e){out.replaceChildren(h('div',{class:'bad-box'},e.message));}})},'Generar'),out),
+    h('div',{class:'panel'},h('div',{class:'field'},h('label',{for:'cy'},'Año'),yi),h('button',{class:'btn pri',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{if(!(await confirmBox(t('¿Generar las cuotas de ')+yi.value+'?')))return;try{const r=await api('cuotas_generar',{body:{anio:Number(yi.value)}});out.replaceChildren(h('div',{class:'ok-box'},t('Creadas: ')+r.creadas+t(' · Ya existían: ')+r.omitidas));}catch(e){out.replaceChildren(h('div',{class:'bad-box'},e.message));}})},'Generar'),out),
     h('p',{},h('a',{href:'#/c/pagos'},'Ir a la lista de cuotas')));
 };
 SCREENS.informe=async()=>{
   const yi=h('input',{id:'iy',type:'number',min:2000,max:2100,value:new Date().getFullYear(),class:'sm','aria-label':'Año'}),d1=h('input',{id:'id1',type:'date','aria-label':'Desde'}),d2=h('input',{id:'id2',type:'date','aria-label':'Hasta'}),out=h('div');let lines=[];
   const T=(t,rows)=>{rows.forEach(([a,b])=>lines.push([t,a,b]));return h('section',{class:'panel'},h('h2',{},t),h('table',{},h('tbody',{},rows.map(([a,b])=>h('tr',{},h('td',{},a),h('td',{},String(b)))))));};
-  async function go(){try{const pr={anio:yi.value};if(d1.value)pr.desde=d1.value;if(d2.value)pr.hasta=d2.value;const i=(await api('informe',{params:pr})).informe;lines=[];const per=(i.desde||i.hasta)?(i.desde||'…')+' → '+(i.hasta||'…'):'año '+i.anio;
+  async function go(){try{const pr={anio:yi.value};if(d1.value)pr.desde=d1.value;if(d2.value)pr.hasta=d2.value;const i=(await api('informe',{params:pr})).informe;lines=[];const per=(i.desde||i.hasta)?(i.desde||'…')+' → '+(i.hasta||'…'):t('año ')+i.anio;
     const pp=Object.entries(i.voluntariado.por_persona).sort((a,b)=>b[1]-a[1]);
     out.replaceChildren(h('div',{class:'grid2'},
       T('Socios',[['En alta',i.socios.en_alta],['Altas ('+per+')',i.socios.altas_anio],['Bajas ('+per+')',i.socios.bajas_anio]]),
@@ -1199,10 +1896,10 @@ SCREENS.calendario=async()=>{
       for(let i=0;i<start;i++)cells.push(h('div'));
       for(let d=1;d<=days;d++){
         const f=Y+'-'+pad(M)+'-'+pad(d),evs=by[f]||[];
-        cells.push(h('div',{class:'panel',role:'button',tabindex:0,'aria-label':'Día '+d+' de '+monthName()+', '+evs.length+' '+(evs.length===1?'evento':'eventos'),'aria-pressed':sel===f?'true':'false',style:'min-height:74px;padding:6px;cursor:pointer'+(sel===f?';outline:2px solid #2563eb':''),onclick:()=>{sel=f;go();},onkeydown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();sel=f;go();}}},
+        cells.push(h('div',{class:'panel',role:'button',tabindex:0,'aria-label':t('Día ')+d+' de '+monthName()+', '+evs.length+' '+(evs.length===1?'evento':'eventos'),'aria-pressed':sel===f?'true':'false',style:'min-height:74px;padding:6px;cursor:pointer'+(sel===f?';outline:2px solid #2563eb':''),onclick:()=>{sel=f;go();},onkeydown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();sel=f;go();}}},
           h('div',{style:'font-weight:600'},String(d)),
           ...evs.slice(0,3).map(e=>h('a',{href:'#/c/'+e.col+'/'+e.id,onclick:ev=>ev.stopPropagation(),style:'display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:'+colors[e.tipo]+(dim(e)?';text-decoration:line-through;opacity:.6':'')},(e.hora_inicio?e.hora_inicio+' ':'')+e.titulo)),
-          evs.length>3?h('div',{class:'muted',style:'font-size:12px'},'+'+(evs.length-3)+' más'):null));
+          evs.length>3?h('div',{class:'muted',style:'font-size:12px'},'+'+(evs.length-3)+t(' más')):null));
       }
       grid.replaceChildren(...cells);
       if(sel)showDay(sel,by[sel]||[]);else dayBox.replaceChildren();
@@ -1257,19 +1954,19 @@ SCREENS.importar=async()=>{
       if(!hd.includes('nombre')||!hd.includes('apellidos'))throw new Error('Faltan las columnas «nombre» y «apellidos».');
       rowsData=t.slice(1).map(r=>{const o={};hd.forEach((k,i)=>{if(KEYS.includes(k))o[k]=(r[i]||'').trim();});return o;});
       const r=await api('importar_socios',{body:{rows:rowsData,dry:true}});
-      out.replaceChildren(h('div',{class:r.errores.length?'warn-box':'ok-box'},'Filas válidas: '+r.validas+' de '+rowsData.length+(r.errores.length?' · Con errores: '+r.errores.length:'')),
+      out.replaceChildren(h('div',{class:r.errores.length?'warn-box':'ok-box'},t('Filas válidas: ')+r.validas+' de '+rowsData.length+(r.errores.length?t(' · Con errores: ')+r.errores.length:'')),
         r.errores.length?h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Fila'),h('th',{},'Error'))),h('tbody',{},r.errores.slice(0,100).map(e=>h('tr',{},h('td',{},e.fila),h('td',{},e.error)))))):null,
         r.errores.length?h('label',{class:'chk'},omit,'Importar solo las filas válidas y omitir las erróneas'):null);
       imp.classList.toggle('hide',r.validas===0);
     }catch(e){out.replaceChildren(h('div',{class:'bad-box'},e.message));}});
   imp.addEventListener('click',e=>withBusy(imp,async()=>{if(!(await confirmBox('¿Importar los socios del archivo?')))return;
-    try{const r=await api('importar_socios',{body:{rows:rowsData,omitir_errores:omit.checked}});out.replaceChildren(h('div',{class:r.importados?'ok-box':'warn-box'},'Importados: '+r.importados+(r.errores.length&&!r.importados?' · Corrige los errores y vuelve a intentarlo':'')));imp.classList.add('hide');}catch(e){toast(e.message,'err');}}));
-  return h('div',{},h('h1',{},'Importar socios (CSV)'),h('p',{class:'hint'},'Columnas admitidas: '+KEYS.join(', ')+'. Separador «;» o «,». Obligatorias: nombre y apellidos. Primero se valida todo sin guardar; los duplicados por DNI o email se rechazan.'),
+    try{const r=await api('importar_socios',{body:{rows:rowsData,omitir_errores:omit.checked}});out.replaceChildren(h('div',{class:r.importados?'ok-box':'warn-box'},t('Importados: ')+r.importados+(r.errores.length&&!r.importados?' · Corrige los errores y vuelve a intentarlo':'')));imp.classList.add('hide');}catch(e){toast(e.message,'err');}}));
+  return h('div',{},h('h1',{},'Importar socios (CSV)'),h('p',{class:'hint'},t('Columnas admitidas: ')+KEYS.join(', ')+'. Separador «;» o «,». Obligatorias: nombre y apellidos. Primero se valida todo sin guardar; los duplicados por DNI o email se rechazan.'),
     h('div',{class:'panel'},h('div',{class:'field'},h('label',{for:'csvf'},'Archivo CSV'),fi),out,imp));
 };
 function showInvite(tok,u){
   const link=location.origin+location.pathname+'#set='+tok;const i=h('input',{readOnly:true,value:link,'aria-label':'Enlace',onfocus:e=>e.target.select()});
-  return modal('Enlace para '+u,[h('p',{},'Envía este enlace a la persona por un canal seguro. Caduca en 72 horas y sirve para crear su contraseña.'),i,h('p',{class:'hint'},'No se volverá a mostrar. Si se pierde, genera otro.')],
+  return modal(t('Enlace para ')+u,[h('p',{},'Envía este enlace a la persona por un canal seguro. Caduca en 72 horas y sirve para crear su contraseña.'),i,h('p',{class:'hint'},'No se volverá a mostrar. Si se pierde, genera otro.')],
     [{label:'Copiar',cls:'pri',fn:async()=>{try{await navigator.clipboard.writeText(link);toast('Copiado','ok');}catch(e){i.select();toast('Selecciona y copia el enlace','err');}}},{label:'Cerrar',value:true}]);
 }
 async function editUser(u,after){
@@ -1289,7 +1986,7 @@ async function editUser(u,after){
   const pwSend=h('input',{id:'ups',type:'checkbox'});
   const pw1W=h('div',{class:'field wide'},h('label',{for:'up1'},'Nueva contraseña'),pw1,h('p',{class:'hint'},'Déjala en blanco para no cambiarla.'));
   const pw2W=h('div',{class:'field'},h('label',{for:'up2'},'Repetir nueva contraseña'),pw2);
-  const pwSendW=h('div',{class:'field'},h('label',{class:'chk'},pwSend,' Enviar enlace para que fije su contraseña a '+(u?u.email:'')),h('p',{class:'hint'},'La persona recibirá un enlace de un solo uso (caduca en 72 horas) para crear su contraseña. Nunca se envía una contraseña por correo.'));
+  const pwSendW=h('div',{class:'field'},h('label',{class:'chk'},pwSend,t(' Enviar enlace para que fije su contraseña a ')+(u?u.email:'')),h('p',{class:'hint'},'La persona recibirá un enlace de un solo uso (caduca en 72 horas) para crear su contraseña. Nunca se envía una contraseña por correo.'));
   pw1.addEventListener('input',()=>clearUser(pw1W));pw2.addEventListener('input',()=>clearUser(pw2W));
   const docsBox=u?await documentosBox('Usuario',u.id,'Documentos del usuario'):null;
   await modal(u?'Editar usuario':'Nuevo usuario',h('div',{},h('div',{class:'form'},
@@ -1310,14 +2007,14 @@ async function editUser(u,after){
       if(sensible){pwConfirm=await askPassword('Cambios sensibles en la cuenta: confirma tu contraseña.');if(!pwConfirm)return;body.password_confirm=pwConfirm;}
       const r=await api('user_save',{body});
       if(u&&(pw1.value||pwSend.checked)){
-        if(!pwConfirm)pwConfirm=await askPassword(pwSend.checked?('Se enviará un enlace para que '+u.email+' fije su contraseña.'):'Vas a cambiar la contraseña de '+u.email+'.');
+        if(!pwConfirm)pwConfirm=await askPassword(pwSend.checked?(t('Se enviará un enlace para que ')+u.email+t(' fije su contraseña.')):t('Vas a cambiar la contraseña de ')+u.email+'.');
         if(pwConfirm){
           try{
             if(pwSend.checked){const pr=await api('user_set_password',{body:{id:u.id,send_email:true,password_confirm:pwConfirm}});
-              toast(pr.email_enviado?'Enlace enviado por correo a '+u.email:'No se pudo enviar el enlace: revisa el remitente y la dirección de la aplicación en Ajustes','ok');}
+              toast(pr.email_enviado?t('Enlace enviado por correo a ')+u.email:'No se pudo enviar el enlace: revisa el remitente y la dirección de la aplicación en Ajustes','ok');}
             else{await api('user_set_password',{body:{id:u.id,password:pw1.value,send_email:false,password_confirm:pwConfirm}});
               toast('Contraseña cambiada','ok');}
-          }catch(e){toast('Usuario guardado, pero la contraseña no se cambió: '+e.message,'err');}
+          }catch(e){toast(t('Usuario guardado, pero la contraseña no se cambió: ')+e.message,'err');}
         }
       }
       delete pickCache.voluntarios;c(true);toast('Usuario guardado','ok');if(r.invite)await showInvite(r.invite,body.email);after();}}],{wide:true});
@@ -1331,7 +2028,7 @@ SCREENS.usuarios=async()=>{
         RO?null:h('td',{class:'act'},h('button',{class:'btn sm',onclick:()=>editUser(u,load)},'Editar'),
           h('button',{class:'btn sm',onclick:()=>emailForm(u.email)},'Correo'),
           h('button',{class:'btn sm',onclick:e=>withBusy(e.currentTarget,async()=>{const pw=await askPassword('Se generará un enlace nuevo para que esta persona fije su contraseña.');if(!pw)return;try{const x=await api('user_invite',{body:{id:u.id,password_confirm:pw}});await showInvite(x.invite,u.email);load();}catch(e){toast(e.message,'err');}})},'Enlace de acceso'),
-          u.id!==S.user.id?h('button',{class:'btn sm',onclick:e=>withBusy(e.currentTarget,async()=>{if(!(await confirmBox('¿Cerrar todas las sesiones de '+u.email+'?')))return;try{await api('user_logout_all',{body:{id:u.id}});toast('Sesiones cerradas','ok');}catch(e){toast(e.message,'err');}})},'Cerrar sesiones'):null)))))));}
+          u.id!==S.user.id?h('button',{class:'btn sm',onclick:e=>withBusy(e.currentTarget,async()=>{if(!(await confirmBox(t('¿Cerrar todas las sesiones de ')+u.email+'?')))return;try{await api('user_logout_all',{body:{id:u.id}});toast('Sesiones cerradas','ok');}catch(e){toast(e.message,'err');}})},'Cerrar sesiones'):null)))))));}
   await load();
   return h('div',{},h('h1',{},'Usuarios'),h('p',{class:'hint'},RO?'Lista de cuentas de la aplicación en solo lectura. Solo Admin puede crear usuarios o cambiar roles, estados y accesos.':'En la ficha de cada usuario puedes cambiar su contraseña o enviarle un enlace para que la fije (nunca se envía una contraseña por correo). Al crear un usuario nuevo, recibe un enlace para crear su propia contraseña. Admin y Editor deben activar la verificación en dos pasos.'),RO?null:h('div',{class:'tools'},h('button',{class:'btn pri',onclick:()=>editUser(null,load)},'Nuevo usuario')),box);
 };
@@ -1343,7 +2040,7 @@ SCREENS.auditoria=async()=>{
       h('p',{},h('button',{class:'btn sm',disabled:off===0,onclick:()=>{off=Math.max(0,off-100);load();}},'← Más recientes'),' '+(off+1)+'–'+Math.min(off+100,r.total)+' de '+r.total+' ',h('button',{class:'btn sm',disabled:off+100>=r.total,onclick:()=>{off+=100;load();}},'Anteriores →')));}
   acc.addEventListener('change',()=>{off=0;load();});await load();
   return h('div',{},h('h1',{},'Auditoría'),h('p',{class:'hint'},'Registro encadenado y solo de añadir. No guarda los valores de los datos personales, solo qué campos cambiaron.'),
-    h('div',{class:'tools'},acc,h('button',{class:'btn',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=(await api('audit_verify')).resultado;res.replaceChildren(h('div',{class:r.ok?'ok-box':'bad-box'},r.ok?'Cadena íntegra: '+r.n+' entradas verificadas.':'¡Cadena rota en la entrada '+r.primer_error+'!'));}catch(e){toast(e.message,'err');}})},'Verificar integridad')),res,box);
+    h('div',{class:'tools'},acc,h('button',{class:'btn',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=(await api('audit_verify')).resultado;res.replaceChildren(h('div',{class:r.ok?'ok-box':'bad-box'},r.ok?t('Cadena íntegra: ')+r.n+t(' entradas verificadas.'):t('¡Cadena rota en la entrada ')+r.primer_error+'!'));}catch(e){toast(e.message,'err');}})},'Verificar integridad')),res,box);
 };
 SCREENS.privacidad=async()=>{
   const r=await api('retencion_lista');const box=h('div');
@@ -1355,27 +2052,27 @@ SCREENS.privacidad=async()=>{
 };
 SCREENS.copias=async()=>{
   const hl=await api('health');const pp=h('input',{type:'password',id:'bp',autocomplete:'new-password'}),pw=h('input',{type:'password',id:'bw',autocomplete:'current-password'});
-  const rf=h('input',{type:'file',id:'rf',accept:'.ggbak,application/json'}),rp=h('input',{type:'password',id:'rp',autocomplete:'off'}),rw=h('input',{type:'password',id:'rw',autocomplete:'current-password'}),rc=h('input',{id:'rc',autocomplete:'off',placeholder:'RESTAURAR'}),ex=h('div');
-  return h('div',{},h('h1',{},'Copias de seguridad y estado'),
-    h('section',{class:'panel'},h('h2',{},'Estado del sistema · v'+hl.version),h('ul',{class:'plain'},hl.checks.map(c=>h('li',{},h('span',{class:c.ok?'':'err'},(c.ok?'✓ ':'✗ ')+c.name),c.detail?h('span',{class:'muted'},' — '+c.detail):null))),
+  const omitWarn=h('div');const rf=h('input',{type:'file',id:'rf',accept:'.ggbak,application/json'}),rp=h('input',{type:'password',id:'rp',autocomplete:'off'}),rw=h('input',{type:'password',id:'rw',autocomplete:'current-password'}),rc=h('input',{id:'rc',autocomplete:'off',placeholder:'RESTAURAR'}),ex=h('div');
+  return h('div',{},h('h1',{},'Copias de seguridad y estado'),omitWarn,
+    h('section',{class:'panel'},h('h2',{},t('Estado del sistema · v')+hl.version),h('ul',{class:'plain'},hl.checks.map(c=>h('li',{},h('span',{class:c.ok?'':'err'},(c.ok?'✓ ':'✗ ')+c.name),c.detail?h('span',{class:'muted'},' — '+c.detail):null))),
       h('p',{},h('button',{class:'btn',onclick:e=>withBusy(e.currentTarget,async()=>{const bad=[];for(const t of['data/gestgam.sqlite','data/app.key','install.token','installed.lock','install.php','config.php','diag.php','.env','.git/config','data/']){try{const r=await fetch(t,{cache:'no-store',credentials:'omit'});if(r.status===200)bad.push(t);}catch(e){}}
-        ex.replaceChildren(h('div',{class:bad.length?'bad-box':'ok-box'},bad.length?'¡Accesibles desde internet!: '+bad.join(', ')+'. Bloquéalos en el servidor.':'Ninguno de los archivos sensibles habituales responde desde internet.'));})},'Comprobar exposición'),ex)),
+        ex.replaceChildren(h('div',{class:bad.length?'bad-box':'ok-box'},bad.length?t('¡Accesibles desde internet!: ')+bad.join(', ')+'. Bloquéalos en el servidor.':'Ninguno de los archivos sensibles habituales responde desde internet.'));})},'Comprobar exposición'),ex)),
     h('div',{class:'grid2'},
       h('section',{class:'panel'},h('h2',{},'Descargar copia cifrada'),h('p',{class:'hint'},'Se cifra con una frase propia (mín. 14 caracteres). Sin esa frase no se puede abrir: guárdala aparte. Incluye datos y archivos; no incluye contraseñas ni claves 2FA.'),
         h('div',{class:'field'},h('label',{for:'bp'},'Frase de la copia'),pp),h('div',{class:'field'},h('label',{for:'bw'},'Tu contraseña'),pw),
-        h('button',{class:'btn pri',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=await api('backup',{body:{passphrase:pp.value,password_confirm:pw.value}});download(r.name,'application/json',r.file);toast('Copia descargada','ok');pp.value='';pw.value='';}catch(e){toast(e.message,'err');}})},'Crear y descargar')),
+        h('button',{class:'btn pri',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=await api('backup',{body:{passphrase:pp.value,password_confirm:pw.value}});download(r.name,'application/json',r.file);if(r.omitidos&&r.omitidos.length)omitWarn.replaceChildren(h('div',{class:'warn-box'},t('Esta copia NO incluye ')+r.omitidos.length+' adjunto(s): '+r.omitidos.join(', ')+t('. La restauración no los recuperará. Para un respaldo completo, copia la carpeta de datos.')));else omitWarn.replaceChildren(h('div',{class:'ok-box'},'Copia completa: incluye todos los adjuntos.'));toast('Copia descargada','ok');pp.value='';pw.value='';}catch(e){toast(e.message,'err');}})},'Crear y descargar')),
       h('section',{class:'panel'},h('h2',{},'Restaurar una copia'),h('div',{class:'warn-box'},'Sustituye TODOS los datos actuales. Antes se guarda una copia previa en el servidor.'),
         h('div',{class:'field'},h('label',{for:'rf'},'Archivo .ggbak'),rf),h('div',{class:'field'},h('label',{for:'rp'},'Frase de la copia'),rp),h('div',{class:'field'},h('label',{for:'rw'},'Tu contraseña'),rw),h('div',{class:'field'},h('label',{for:'rc'},'Escribe RESTAURAR para confirmar'),rc),
-        h('button',{class:'btn dng',onclick:e=>withBusy(e.currentTarget,async()=>{const f=rf.files[0];if(!f){toast('Elige el archivo de la copia','err');return;}try{const fd=new FormData();fd.append('file',f);fd.append('passphrase',rp.value);fd.append('password_confirm',rw.value);fd.append('confirm',rc.value);const r=await api('restore_backup',{form:fd});toast(r.aviso,'ok');rp.value='';rw.value='';rc.value='';}catch(e){toast(e.message,'err');}})},'Restaurar'))));
+        h('button',{class:'btn dng',onclick:e=>withBusy(e.currentTarget,async()=>{const f=rf.files[0];if(!f){toast('Elige el archivo de la copia','err');return;}try{const fd=new FormData();fd.append('file',f);fd.append('passphrase',rp.value);fd.append('password_confirm',rw.value);fd.append('confirm',rc.value);const r=await api('restore_backup',{form:fd});if(r.omitidos&&r.omitidos.length)omitWarn.replaceChildren(h('div',{class:'warn-box'},t('La copia restaurada NO incluía ')+r.omitidos.length+' adjunto(s): '+r.omitidos.join(', ')+t('. Esas descargas no están disponibles.')));else omitWarn.replaceChildren();toast(r.aviso,'ok');rp.value='';rw.value='';rc.value='';}catch(e){toast(e.message,'err');}})},'Restaurar'))));
 };
 SCREENS.ajustes=async()=>{
   const s=(await api('settings_get')).settings;
   const org=h('input',{id:'so',value:s.org_nombre,maxlength:'80'}),mf=h('input',{id:'sm',type:'email',value:s.mail_from}),au=h('input',{id:'sa',type:'url',value:s.app_url||'',placeholder:'https://tu-dominio/GestGam/'}),mh=h('input',{id:'sh',type:'number',min:1,max:24,step:'0.5',value:s.max_horas_dia}),ra=h('input',{id:'sr',type:'number',min:1,max:30,value:s.retencion_anios}),t2=h('input',{id:'st',type:'checkbox',checked:s.require_2fa_privileged==='1'});const dd=h('input',{id:'sd',value:s.data_dir||'',placeholder:'/home/bojosxj/data/gestgam_data'});
   const migDest=h('input',{id:'smig',value:s.migracion_sugerida||'',placeholder:'/ruta/fuera/del/webroot/gestgam_data'});
-  const migBlock=s.data_en_webroot?h('div',{class:'panel err'},h('b',{},'Los datos están dentro del webroot'),h('p',{class:'hint'},'En Nginx el .htaccess no protege: migra la carpeta de datos fuera del webroot. Se copia todo (base de datos, archivos y copias) y la carpeta antigua queda como copia de seguridad.'),h('div',{class:'field'},h('label',{for:'smig'},'Carpeta de destino'),migDest),h('button',{class:'btn dng',onclick:e=>withBusy(e.currentTarget,async()=>{const p=await askPassword('Vas a migrar la carpeta de datos. Confirma con tu contraseña.');if(!p)return;try{const r=await api('migrar_datos',{body:{destino:migDest.value,password_confirm:p}});toast('Datos migrados a '+r.a+'. Recarga la página.','ok');}catch(e){toast(e.message,'err');}})},'Migrar datos fuera del webroot')):null;
+  const migBlock=s.data_en_webroot?h('div',{class:'panel err'},h('b',{},'Los datos están dentro del webroot'),h('p',{class:'hint'},'En Nginx el .htaccess no protege: migra la carpeta de datos fuera del webroot. Se copia todo (base de datos, archivos y copias) y la carpeta antigua queda como copia de seguridad.'),h('div',{class:'field'},h('label',{for:'smig'},'Carpeta de destino'),migDest),h('button',{class:'btn dng',onclick:e=>withBusy(e.currentTarget,async()=>{const p=await askPassword('Vas a migrar la carpeta de datos. Confirma con tu contraseña.');if(!p)return;try{const r=await api('migrar_datos',{body:{destino:migDest.value,password_confirm:p}});toast(t('Datos migrados a ')+r.a+t('. Recarga la página.'),'ok');}catch(e){toast(e.message,'err');}})},'Migrar datos fuera del webroot')):null;
   const il=h('select',{id:'si'},[h('option',{value:'es'},'Español'),h('option',{value:'ca'},'Català')]);il.value=s.idioma||'es';
   return h('div',{},h('h1',{},'Ajustes'),h('div',{class:'panel'},h('div',{class:'form'},
-    h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),h('div',{class:'field'},h('label',{for:'sa'},'Dirección de la aplicación (para los enlaces por correo)'),au,h('p',{class:'hint'},'Debe empezar por https://, p. ej. https://tu-dominio/GestGam/')),h('div',{class:'field'},h('label',{for:'sd'},'Carpeta de datos (opcional)'),dd,h('p',{class:'hint'},'Ruta absoluta, p. ej. /home/bojosxj/data/gestgam_data. Si la carpeta existe y contiene gestgam.sqlite, se usa esa; si no, se usa la de por defecto.'),h('p',{class:'hint'},'En uso: '+(s.data_dir_actual||''))),s.data_dir_error?h('p',{class:'err'},s.data_dir_error):null,
+    h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),h('div',{class:'field'},h('label',{for:'sa'},'Dirección de la aplicación (para los enlaces por correo)'),au,h('p',{class:'hint'},'Debe empezar por https://, p. ej. https://tu-dominio/GestGam/')),h('div',{class:'field'},h('label',{for:'sd'},'Carpeta de datos (opcional)'),dd,h('p',{class:'hint'},'Ruta absoluta, p. ej. /home/bojosxj/data/gestgam_data. Si la carpeta existe y contiene gestgam.sqlite, se usa esa; si no, se usa la de por defecto.'),h('p',{class:'hint'},t('En uso: ')+(s.data_dir_actual||''))),s.data_dir_error?h('p',{class:'err'},s.data_dir_error):null,
     migBlock,
     h('div',{class:'field'},h('label',{for:'sh'},'Máximo de horas de voluntariado por día'),mh),h('div',{class:'field'},h('label',{for:'sr'},'Años de conservación tras la baja'),ra),
     h('div',{class:'field'},h('label',{for:'si'},'Idioma'),il),h('div',{class:'field wide'},h('label',{class:'chk'},t2,'Exigir verificación en dos pasos a Admin y Editor (recomendado)'))),
@@ -1411,6 +2108,309 @@ async function showPortal(){
     r.contenidos.length?h('section',{class:'panel'},h('h2',{},'Noticias y transparencia'),r.contenidos.map(c=>h('article',{class:'panel'},h('h3',{},c.titulo),h('p',{class:'muted'},c.tipo+(c.fecha?' · '+fmtD(c.fecha):'')),paras(c.cuerpo)))):null));
 }
 applyTheme();boot();
+/* Chatbot de la app: las mismas preguntas y respuestas que el del manual. Todo en local, sin enviar nada fuera. */
+const CHAT_STOP=['el','la','los','las','de','del','en','y','a','un','una','unos','unas','con','por','para','se','que','como','es','al','o','u','els','les','i','amb','per','fer','fa','una','que','com'];
+const CHAT_ROUTES=[
+{es:'sesion acompañamiento registrar',ca:'sessio acompanyament registrar',r:'c/acompanamiento_sesiones'},
+{es:'cuotas generar',ca:'quotes generar',r:'cuotas'},
+{es:'entrada validar',ca:'entrada validar',r:'entradas'},
+{es:'lista espera',ca:'llista espera',r:'c/lista_espera'},
+{es:'pasar lista asistencia',ca:'passar llista assistencia',r:'asistencia'},
+{es:'informe',ca:'informe',r:'informe'},
+{es:'informe categoria',ca:'informe categoria',r:'informes'},
+{es:'fase proyecto',ca:'fase projecte',r:'c/fases'},
+{es:'vincular',ca:'vincular',r:'c/grupos'},
+{es:'campaña',ca:'campanya',r:'c/campanas'},
+{es:'panel',ca:'panell',r:'dashboard'},
+{es:'donativo',ca:'donatiu',r:'c/donativos'},
+{es:'importar',ca:'importar',r:'importar'},
+{es:'espacio',ca:'espai',r:'c/espacios'},
+{es:'exportar socio',ca:'exportar soci',r:'c/socios'},
+{es:'sesiones activas',ca:'sessions actives',r:'seguridad'},
+{es:'ajustes',ca:'parametres',r:'ajustes'},
+{es:'retencion',ca:'retencio',r:'privacidad'},
+{es:'estadistica',ca:'estadistiques',r:'estadisticas'},
+{es:'reserva',ca:'reserva',r:'c/reservas'},
+{es:'grupo',ca:'grup',r:'c/grupos'},
+{es:'actividad',ca:'activitat',r:'c/actividades'},
+{es:'calendario',ca:'calendari',r:'calendario'},
+{es:'hora',ca:'hora',r:'c/horas'},
+{es:'socio',ca:'soci',r:'c/socios'},
+{es:'acompañamiento',ca:'acompanyament',r:'c/acompanamientos'},
+{es:'voluntario',ca:'voluntari',r:'c/voluntarios'},
+{es:'horas validar',ca:'hores validar',r:'c/horas'},
+{es:'tarea',ca:'tasca',r:'c/tareas'},
+{es:'mensaje',ca:'missatge',r:'c/mensajes'},
+{es:'automatizacion',ca:'automatitzacio',r:'c/automatizaciones'},
+{es:'aviso',ca:'avis',r:'c/notificaciones'},
+{es:'idea',ca:'idea',r:'c/ideas'},
+{es:'subvención',ca:'subvencio',r:'c/subvenciones'},
+{es:'documento',ca:'document',r:'c/documentos'},
+{es:'portal contenido',ca:'portal contingut',r:'c/contenidos'},
+{es:'cuota',ca:'quota',r:'c/pagos'},
+{es:'economia ingreso gasto',ca:'economia ingres despesa',r:'c/economia'},
+{es:'presupuesto',ca:'pressupost',r:'c/presupuestos'},
+{es:'proyecto',ca:'projecte',r:'c/proyectos'},
+{es:'auditoria',ca:'auditoria',r:'auditoria'},
+{es:'baja rgpd privacidad',ca:'baixa rgpd privacitat',r:'privacidad'},
+{es:'copia',ca:'copia',r:'copias'},
+{es:'usuario',ca:'usuari',r:'usuarios'},
+{es:'contraseña cambiar',ca:'contrasenya canviar',r:'seguridad'},
+{es:'2fa',ca:'2fa',r:'seguridad'},
+{es:'dos pasos',ca:'dos passos',r:'seguridad'},
+{es:'carpeta datos',ca:'carpeta dades',r:'ajustes'},
+{es:'contacto',ca:'contacte',r:'c/contactos'},
+{es:'entidad',ca:'entitat',r:'c/entidades'},
+{es:'recordatorio',ca:'recordatori',r:'c/recordatorios'},
+{es:'bot',ca:'xatbot',r:'ayuda'},
+{es:'evento',ca:'esdeveniment',r:'c/eventos'}
+];
+const CHAT_SEC_ROUTES={'2':'seguridad','4':'c/socios','5':'usuarios','6':'c/grupos','7':'c/actividades','8':'c/voluntarios','9':'c/acompanamientos','10':'c/tareas','11':'c/mensajes','12':'c/economia','13':'c/eventos','14':'c/reservas','15':'c/contactos','16':'c/automatizaciones','17':'informe','18':'privacidad','19':'copias','20':'ajustes','21':'auditoria','22':'ayuda','23':'calendario','24':'c/proyectos','26':'estadisticas','27':'c/campanas','28':'dashboard','29':'importar','30':'c/espacios'};
+const CHAT_ROLES={es:[
+{k:'crear usuarios cuenta',t:'Quién puede crear usuarios',a:['Solo Admin.','Junta lo ve en solo lectura.']},
+{k:'ver auditoria',t:'Quién puede ver la auditoría',a:['Solo Admin.']},
+{k:'privacidad rgpd anonimizar borrar',t:'Quién puede gestionar la privacidad (RGPD)',a:['Solo Admin: bajas, anonimizar y retención.']},
+{k:'copias seguridad',t:'Quién puede hacer copias de seguridad',a:['Solo Admin.']},
+{k:'ajustes cambiar',t:'Quién puede cambiar los ajustes',a:['Solo Admin.']},
+{k:'importar socios',t:'Quién puede importar socios',a:['Admin y Editor.']},
+{k:'validar horas',t:'Quién puede validar horas',a:['Admin y Editor.']},
+{k:'ver economia gastos ingresos',t:'Quién puede ver la economía',a:['Admin y Editor.','Junta ve los informes en solo lectura.']},
+{k:'pasar lista asistencia',t:'Quién puede pasar lista',a:['Admin, Editor y Voluntario.']},
+{k:'crear actividades grupos',t:'Quién puede crear actividades y grupos',a:['Admin y Editor.']},
+{k:'ver estadisticas',t:'Quién puede ver las estadísticas',a:['Admin, Editor y Junta.']},
+{k:'ver informes',t:'Quién puede ver los informes',a:['Admin, Editor y Junta.']},
+{k:'exportar socio datos',t:'Quién puede exportar los datos de un socio',a:['Admin y Editor.']},
+{k:'crear proyectos fases',t:'Quién puede crear proyectos',a:['Admin y Editor.']},
+{k:'enviar correo email',t:'Quién puede enviar un correo',a:['Admin y Editor.']},
+{k:'cerrar sesiones otro usuario',t:'Quién puede cerrar las sesiones de otro usuario',a:['Solo Admin, desde Usuarios.','Cada persona puede cerrar sus propias sesiones.']},
+{k:'validar entradas evento',t:'Quién puede validar entradas',a:['Admin, Editor y Voluntario.']},
+{k:'portal contenidos publicar',t:'Quién puede publicar en el portal',a:['Admin y Editor.']}
+],ca:[
+{k:'crear usuaris compte',t:'Qui pot crear usuaris',a:['Només Admin.','La Junta ho veu en només lectura.']},
+{k:'veure auditoria',t:'Qui pot veure l’auditoria',a:['Només Admin.']},
+{k:'privacitat rgpd anonimitzar esborrar',t:'Qui pot gestionar la privacitat (RGPD)',a:['Només Admin: baixes, anonimitzar i retenció.']},
+{k:'copies seguretat',t:'Qui pot fer còpies de seguretat',a:['Només Admin.']},
+{k:'parametres canviar',t:'Qui pot canviar els paràmetres',a:['Només Admin.']},
+{k:'importar socis',t:'Qui pot importar socis',a:['Admin i Editor.']},
+{k:'validar hores',t:'Qui pot validar hores',a:['Admin i Editor.']},
+{k:'veure economia despeses ingressos',t:'Qui pot veure l’economia',a:['Admin i Editor.','La Junta veu els informes en només lectura.']},
+{k:'passar llista assistencia',t:'Qui pot passar llista',a:['Admin, Editor i Voluntari.']},
+{k:'crear activitats grups',t:'Qui pot crear activitats i grups',a:['Admin i Editor.']},
+{k:'veure estadistiques',t:'Qui pot veure les estadístiques',a:['Admin, Editor i Junta.']},
+{k:'veure informes',t:'Qui pot veure els informes',a:['Admin, Editor i Junta.']},
+{k:'exportar soci dades',t:'Qui pot exportar les dades d’un soci',a:['Admin i Editor.']},
+{k:'crear projectes fases',t:'Qui pot crear projectes',a:['Admin i Editor.']},
+{k:'enviar correu email',t:'Qui pot enviar un correu',a:['Admin i Editor.']},
+{k:'tancar sessions altre usuari',t:'Qui pot tancar les sessions d’un altre usuari',a:['Només Admin, des d’Usuaris.','Cada persona pot tancar les seves pròpies sessions.']},
+{k:'validar entrades esdeveniment',t:'Qui pot validar entrades',a:['Admin, Editor i Voluntari.']},
+{k:'portal continguts publicar',t:'Qui pot publicar al portal',a:['Admin i Editor.']}
+]};
+const CHAT_COMO={es:[{k:'instalar app pwa movil pantalla inicio',t:'Cómo instalar la app en el móvil',a:['Abre la app en el navegador con HTTPS.','En Android y en ordenador: pulsa el botón Instalar app de la barra superior.','En iPhone con Safari: Compartir → Añadir a pantalla de inicio.','La app se abre a pantalla completa, sin la barra del navegador.']},
+{k:'socio crear alta nuevo',t:'Cómo crear un socio',a:['Ve a Personas → Socios → Nuevo.','Rellena nombre, apellidos, DNI/NIE, email, teléfono, cuota y consentimiento.','Pulsa Guardar.']},
+{k:'grupo crear nuevo',t:'Cómo crear un grupo',a:['Ve a Actividad → Grupos → Nuevo.','Rellena nombre, días, hora, coordinador/a y plazas.','Pulsa Guardar. Después vincula sus actividades en el campo Actividades de la ficha.']},
+{k:'actividad crear nueva',t:'Cómo crear una actividad',a:['Ve a Actividad → Actividades → Nuevo.','Rellena título, tipo, fechas y grupos (como máximo 2).','Pulsa Guardar.']},
+{k:'vincular actividad grupo asociar',t:'Cómo vincular una actividad a un grupo',a:['Abre la ficha del grupo → campo Actividades → busca y elige la actividad → Guardar.','O abre la ficha de la actividad → campo Grupos → elige el grupo → Guardar.','Los documentos de la actividad aparecen entonces en la ficha del grupo.']},
+{k:'pasar lista asistencia',t:'Cómo pasar lista',a:['Ve a Actividad → Pasar lista.','Elige actividad, grupo y fecha.','Marca la asistencia de cada persona y pulsa Guardar asistencia.']},
+{k:'horas registrar voluntario',t:'Cómo registrar horas',a:['Ve a Horas → Nuevo (o desde la ficha del voluntario/a).','Elige persona, actividad o tarea, fecha y horas.','Pulsa Guardar. Un Admin las valida después.']},
+{k:'documento añadir subir archivo cartel',t:'Cómo añadir un documento a una ficha',a:['Abre la ficha (grupo, actividad, subvención, socio, usuario…).','En la sección Documentos, escribe título, elige categoría y archivo (PDF, PNG o JPG, máx. 5 MB).','Pulsa Añadir documento. Para el cartel de una actividad, elige categoría Cartel.','Marca «Visible para socios y voluntarios» si ellos deben poder descargarlo.']},
+{k:'usuario invitar crear cuenta acceso',t:'Cómo invitar a un usuario',a:['Ve a Usuarios (solo Admin) → Nuevo usuario.','Rellena nombre, email y roles.','Pulsa Guardar. La persona recibe un enlace para crear su contraseña.']},
+{k:'dos pasos 2fa verificación activar autenticación',t:'Cómo activar la verificación en dos pasos',a:['Ve a Seguridad de mi cuenta.','Pulsa Activar y escanea el QR con tu app de autenticación.','Escribe el código que muestra la app. Guarda los códigos de recuperación.']},
+{k:'copia seguridad backup descargar',t:'Cómo hacer una copia de seguridad',a:['Ve a Copias y estado → Crear y descargar.','Escribe tu contraseña y la frase de la copia.','Pulsa Crear y descargar y guarda el archivo .ggbak en un lugar seguro.']},
+{k:'restaurar copia recuperar',t:'Cómo restaurar una copia',a:['Ve a Copias y estado → Restaurar una copia.','Elige el archivo .ggbak, escribe la frase de la copia y tu contraseña.','Escribe RESTAURAR y pulsa Restaurar.']},
+{k:'carpeta datos mover ruta directorio',t:'Cómo mover la carpeta de datos',a:['Mueve la carpeta entera (con gestgam.sqlite y app.key) con el gestor de archivos.','Ve a Ajustes → Carpeta de datos y escribe la ruta nueva.','Pulsa Guardar. Si la carpeta no existe, se sigue usando la actual.']},
+{k:'idioma cambiar catalán español',t:'Cómo cambiar el idioma',a:['Ve a Ajustes → Idioma (solo Admin).','Elige Español o Català y pulsa Guardar.']},
+{k:'subvención crear anexar documentación',t:'Cómo crear una subvención',a:['Ve a Economía → Subvenciones → Nuevo.','Rellena nombre, entidad, importes y estado.','Pulsa Guardar. Anexa la documentación en la sección Documentos de su ficha.']},
+{k:'cuotas generar cobrar',t:'Cómo generar las cuotas',a:['Ve a Economía → Generar cuotas.','Elige el año y pulsa Generar.','Después cóbralas desde Cuotas.']},
+{k:'evento entrada código barras',t:'Cómo crear un evento y emitir entradas',a:['Ve a Eventos → Nuevo evento: nombre, fecha, sala, aforo y precio.','En la ficha del evento, emite entradas (código de barras Code39).','En puerta, valida el código: solo vale una vez.']},
+{k:'baja rgpd privacidad borrar solicitud',t:'Cómo gestionar una baja o un borrado (RGPD)',a:['Ve a Privacidad (RGPD).','Registra la solicitud (cambio, retirada de consentimiento o borrado).','Resuélvela desde ahí; la acción queda en la auditoría.']},
+{k:'auditoría ver quién hizo qué',t:'Cómo ver la auditoría',a:['Ve a Auditoría (solo Admin).','Filtra por acción, colección o fecha.','Cada entrada está encadenada: si algo se manipula, la cadena lo delata.']},
+{k:'fase crear proyecto etapa',t:'Cómo crear una fase de proyecto',a:['Ve a Proyectos → Fases → Nuevo.','Elige el proyecto, escribe el título y las fechas.','Elige el estado (Pendiente, En curso, Completada o Cancelada) y el responsable.','Pulsa Guardar. Las fases se cuentan en la ficha del proyecto y en Estadísticas.']},
+{k:'presupuesto crear economia previsto',t:'Cómo crear un presupuesto',a:['Ve a Economía → Presupuestos → Nuevo.','Elige el año, la categoría y el tipo (Ingreso o Gasto).','Si es de un proyecto o un grupo, vincúlalo. Escribe el importe previsto.','Pulsa Guardar. En Estadísticas verás Presupuesto vs real.']},
+{k:'estadisticas graficos ver socios activos actividades exito',t:'Cómo ver las estadísticas',a:['Ve a Inicio → Estadísticas.','Elige el año arriba.','Verás los KPIs, el gráfico de ingresos y gastos por mes, los socios más activos, las actividades con más éxito, los voluntarios por horas y los proyectos por estado.','Abajo tienes la tabla de proyectos con presupuesto, gastado, ingresado, balance y avance.']},
+{k:'bot chatbot ayuda usar pregunta',t:'Cómo usar el chatbot de ayuda',a:['Pulsa el botón ? abajo a la derecha.','Escribe tu pregunta con tus palabras.','El bot busca en este manual y te da los pasos.','Si te ofrece dos opciones, elige la que buscabas.']},
+{k:'reserva crear plaza actividad socio',t:'Cómo crear una reserva',a:['Ve a Reservas → Nuevo.','Elige el socio y la actividad.','Pulsa Guardar. El equipo confirma o cancela la reserva.','Si no hay plaza, la persona queda en la lista de espera.']},
+{k:'acompañamiento crear persona voluntario sesiones',t:'Cómo crear un acompañamiento',a:['Ve a Acompañamientos → Nuevo.','Elige la persona acompañada y el/la voluntario/a.','Escribe el objetivo, la fecha de inicio y la próxima cita.','Pulsa Guardar. Después registra cada sesión con fecha, duración y resumen.','Solo acciones y compromisos: nunca escribas datos de salud.']},
+{k:'contacto entidad crear agenda colaboradora',t:'Cómo añadir un contacto o una entidad',a:['Ve a Contactos (agenda) o a Entidades colaboradoras → Nuevo.','Rellena nombre, email, teléfono y notas.','Pulsa Guardar.']},
+{k:'donativo crear donante importe certificado',t:'Cómo crear un donativo',a:['Ve a Economía → Donativos → Nuevo.','Rellena donante, importe, fecha y método.','Si es anónimo, marca Anónimo.','Pulsa Guardar. El certificado lleva su número.']},
+{k:'contraseña cambiar seguridad cuenta',t:'Cómo cambiar la contraseña',a:['Ve a Mi espacio → Seguridad de mi cuenta.','Pulsa Cambiar contraseña.','Escribe la nueva (mínimo 12 caracteres, sin tu email dentro).','Pulsa Guardar.']},
+{k:'tarea crear asignar vencimiento prioridad',t:'Cómo crear una tarea',a:['Ve a Tareas → Nuevo.','Escribe el título y elige a quién se asigna (buscador de usuarios).','Pon vencimiento, prioridad y estado.','Pulsa Guardar. La tarea admite comentarios para dejar constancia de cómo avanza.']},
+{k:'aviso idea crear propuesta mensaje',t:'Cómo crear un aviso o una idea',a:['Ve a Avisos o a Ideas → Nuevo.','Escribe el texto (aviso) o la propuesta (idea).','Pulsa Guardar. La idea nueva queda siempre en estado «Nueva».','El estado de una idea se puede cambiar: Nueva → En estudio → Aprobada/Descartada.']},
+{k:'campaña crear objetivo donativos recaudacion',t:'Cómo crear una campaña',a:['Ve a Actividad → Campañas → Nuevo.','Escribe el nombre, la descripción y el objetivo (€).','Pon las fechas y el estado (Planificada, Activa o Cerrada).','Pulsa Guardar. Los donativos se vinculan a la campaña y en su ficha verás el Total recibido.']},
+{k:'panel inicio ver kpis avisos proximas',t:'Cómo ver el Panel',a:['Ve a Inicio → Panel.','Verás los KPIs, las próximas actividades y los avisos.','Es la primera pantalla al entrar.']},
+{k:'buscar buscador global personas grupos actividades',t:'Cómo buscar personas, grupos o actividades',a:['Usa la caja de búsqueda de arriba («Buscar personas, grupos, actividades…»).','Escribe al menos 2 caracteres.','Pulsa un resultado para abrir su ficha.','Solo muestra lo que tu rol puede ver.']},
+{k:'importar socios csv alta masiva',t:'Cómo importar socios (CSV)',a:['Ve a Administración → Importar socios.','Elige un archivo CSV con las columnas nombre, apellidos, dni, email, telefono, direccion, cp, poblacion, fecha_alta, cuota, consentimiento.','Primero se valida sin guardar: verás las filas válidas y los errores.','Si hay errores, marca «Importar solo las filas válidas». Pulsa Importar y confirma.','Máximo 1000 filas. Los duplicados por DNI o email se rechazan.']},
+{k:'espacio crear ubicacion aforo',t:'Cómo crear un espacio',a:['Ve a Actividad → Espacios → Nuevo.','Escribe el nombre, la ubicación, el aforo y las notas.','Pulsa Guardar. Al crear una actividad podrás elegir su espacio.']},
+{k:'exportar socio datos json portabilidad',t:'Cómo exportar los datos de un socio',a:['Ve a la ficha del socio.','Pulsa Exportar (Admin y Editor).','Se descarga un JSON con todos sus datos (ficha, cuotas, asistencias, reservas, lista de espera, donativos, acompañamientos y sesiones).']},
+{k:'sesiones activas cerrar seguridad cuenta',t:'Cómo ver o cerrar tus sesiones activas',a:['Ve a Mi espacio → Seguridad de mi cuenta → Sesiones.','Verás tus sesiones abiertas (esta sesión, última actividad, IP y dispositivo).','Pulsa Cerrar en las demás.','Al cambiar la contraseña se cierran tus otras sesiones.']},
+{k:'retencion socios baja anonimizar pendiente',t:'Cómo ver los socios pendientes de anonimizar',a:['Ve a Privacidad (RGPD).','Abajo aparece la lista de socios cuya baja superó el plazo de conservación (5 años por defecto, en Ajustes).','Son los pendientes de anonimizar.']},
+{k:'voluntario crear usuario rol',t:'Cómo crear un voluntario',a:['Da de alta al usuario con rol Voluntario (Usuarios → Invitar) o abre Voluntarios: la ficha se crea sola.','Si la persona es socia, la ficha toma los datos de su ficha de socio.','Pulsa Guardar. En su ficha verás su resumen, gastos y documentos.']},
+{k:'proyecto crear titulo estado responsable',t:'Cómo crear un proyecto',a:['Ve a Proyectos → Nuevo.','Escribe el título, la descripción, el estado y el responsable (búscalo por nombre).','Pon las fechas, el presupuesto, la prioridad, los objetivos y el avance (%).','Pulsa Guardar. Después añade sus fases desde Fases.']},
+{k:'horas validar pendiente',t:'Cómo validar horas',a:['Ve a Horas.','Las pendientes aparecen con estado Pendiente.','Abre la ficha y cambia el estado a Validada (o Rechazada).','Solo Admin y Editor.']},
+{k:'calendario ver mes eventos tareas',t:'Cómo ver el calendario',a:['Ve a Calendario.','Muestra las actividades, eventos y tareas del mes.','Haz clic en un evento para abrir su ficha; en un día para ver su lista.','Con las flechas cambias de mes.']},
+{k:'lista espera añadir persona sin plaza',t:'Cómo añadir a alguien a la lista de espera',a:['Ve a Lista de espera → Nuevo.','Elige la actividad o el grupo y la persona interesada.','Pulsa Guardar.','Cuando haya hueco, contacta con la persona y crea su reserva.']},
+{k:'sesion acompañamiento registrar fecha duracion resumen',t:'Cómo registrar una sesión de acompañamiento',a:['Ve a Sesiones de acompañamiento → Nuevo.','Elige el acompañamiento, la fecha, la duración y el resumen (qué se hizo, qué se acordó).','Pulsa Guardar.','Las sesiones con horas generan el registro de horas automáticamente.']},
+{k:'mensaje enviar destinatario lectura',t:'Cómo enviar un mensaje',a:['Ve a Mensajes → Nuevo.','Elige el destinatario y escribe el texto.','Pulsa Guardar.','El remitente siempre es quien escribe: nadie puede falsificarlo.']},
+{k:'portal contenido publicar texto publico',t:'Cómo publicar en el portal público',a:['Ve a Portal público → Nuevo.','Escribe el título y el contenido.','Pulsa Guardar.','Aparecerá en el portal público (visible sin entrar).']},
+{k:'economia ingreso gasto registrar concepto importe',t:'Cómo registrar un ingreso o un gasto',a:['Ve a Ingresos y gastos → Nuevo.','Elige el tipo (Ingreso o Gasto), la categoría, el importe y la fecha.','Añade proveedor, vencimiento, método y factura si la hay.','Pulsa Guardar.']},
+{k:'informe ver memoria año rango',t:'Cómo ver el informe y la memoria',a:['Ve a Informe y memoria.','Elige el año o el rango Desde/Hasta.','Pulsa Actualizar.','Puedes exportarlo a CSV. La memoria anual usa estas cifras.']},
+{k:'informe categoria ver resumen desglose',t:'Cómo ver los informes por categoría',a:['Ve a Informes por categoría.','Elige la categoría (Económico, Usuarios, Voluntarios, Gastos, Actividades, Acompañamientos, Subvenciones o Documentos).','Verás resumen, desgloses y listado.','Puedes descargar el CSV.']},
+{k:'recordatorio crear personal fecha',t:'Cómo crear un recordatorio',a:['Ve a Recordatorios → Nuevo.','Escribe el texto, la fecha y a quién va dirigido.','Pulsa Guardar.','Es personal: solo lo ves tú.']},
+{k:'automatizacion crear regla avisar vencimiento',t:'Cómo crear una automatización',a:['Ve a Automatizaciones → Nuevo.','Elige el disparador (por ejemplo, avisar X días antes de que venza una tarea o un evento) y la acción.','Pulsa Guardar.','El sistema la ejecuta sola.']},
+{k:'ajustes cambiar nombre entidad idioma retencion',t:'Cómo cambiar los ajustes',a:['Ve a Ajustes.','Cambia el nombre de la entidad, el remitente de emails, el máximo de horas por día, los años de conservación, la exigencia de 2FA o el idioma.','Pulsa Guardar.','Solo Admin.']},
+{k:'empezar primeros pasos guia',t:'Por dónde empiezo',a:['1. Crea los grupos.','2. Importa los socios o créalos uno a uno.','3. Crea las actividades y vincúlalas a los grupos.','4. Invita a los usuarios.','5. Revisa los Ajustes (retención, idioma).','Empieza por el Panel para ver el resumen.']}
+,{k:'contraseña olvidar recuperar restablecer correo enlace',t:'Cómo recuperar tu contraseña',a:['En la pantalla de entrar, pulsa «¿Has olvidado tu contraseña?».','Escribe el correo de tu cuenta y pulsa Enviar enlace.','Si el correo está registrado, recibirás un enlace para restablecerla (caduca en 72 horas).','El enlace abre la misma pantalla que la invitación: escribe tu nueva contraseña dos veces.','Si no te llega, revisa que el remitente y la dirección de la aplicación estén configurados en Ajustes.']},{k:'chatbot ayuda app boton pregunta',t:'Cómo usar el chatbot en la app',a:['Pulsa el botón «?» de abajo a la derecha.','Pregunta cómo se hace algo (por ejemplo: «¿cómo creo un socio?»).','El chatbot te da los pasos y un enlace al apartado del manual, que se abre en otra pestaña.','Si la respuesta enlaza a una pantalla de la app, pulsa «Abrir en la app» para ir a ella.']}],ca:[{k:'installar app pwa mobil pantalla inici',t:'Com instal·lar l’app al mòbil',a:['Obre l’app al navegador amb HTTPS.','En Android i en ordinador: prem el botó Instal·la l’app de la barra superior.','En iPhone amb Safari: Comparteix → Afegeix a la pantalla d’inici.','L’app s’obre a pantalla completa, sense la barra del navegador.']},
+{k:'soci crear alta nou',t:'Com crear un soci',a:['Ves a Persones → Socis → Nou.','Omple nom, cognoms, DNI/NIE, correu, telèfon, quota i consentiment.','Prem Desar.']},
+{k:'grup crear nou',t:'Com crear un grup',a:['Ves a Activitat → Grups → Nou.','Omple nom, dies, hora, coordinador/a i places.','Prem Desar. Després vincula les seves activitats al camp Activitats de la fitxa.']},
+{k:'activitat crear nova',t:'Com crear una activitat',a:['Ves a Activitat → Activitats → Nou.','Omple títol, tipus, dates i grups (com a màxim 2).','Prem Desar.']},
+{k:'vincular activitat grup associar',t:'Com vincular una activitat a un grup',a:['Obre la fitxa del grup → camp Activitats → cerca i tria l’activitat → Desar.','O obre la fitxa de l’activitat → camp Grups → tria el grup → Desar.','Els documents de l’activitat apareixen aleshores a la fitxa del grup.']},
+{k:'passar llista assistència',t:'Com passar llista',a:['Ves a Activitat → Passar llista.','Tria activitat, grup i data.','Marca l’assistència de cada persona i prem Desar assistència.']},
+{k:'hores registrar voluntari',t:'Com registrar hores',a:['Ves a Hores → Nou (o des de la fitxa del voluntari/a).','Tria persona, activitat o tasca, data i hores.','Prem Desar. Un Admin les valida després.']},
+{k:'document afegir pujar arxiu cartell',t:'Com afegir un document a una fitxa',a:['Obre la fitxa (grup, activitat, subvenció, soci, usuari…).','A la secció Documents, escriu el títol, tria la categoria i l’arxiu (PDF, PNG o JPG, màx. 5 MB).','Prem Afegir document. Per al cartell d’una activitat, tria la categoria Cartell.','Marca «Visible per a socis i voluntaris» si ells han de poder descarregar-lo.']},
+{k:'usuari convidar crear compte accés',t:'Com convidar un usuari',a:['Ves a Usuaris (només Admin) → Nou usuari.','Omple nom, correu i rols.','Prem Desar. La persona rep un enllaç per crear la seva contrasenya.']},
+{k:'dos passos 2fa verificació activar autenticació',t:'Com activar la verificació en dos passos',a:['Ves a Seguretat del meu compte.','Prem Activar i escaneja el QR amb la teva app d’autenticació.','Escriu el codi que mostra l’app. Desa els codis de recuperació.']},
+{k:'còpia seguretat backup descarregar',t:'Com fer una còpia de seguretat',a:['Ves a Còpies i estat → Crear i descarregar.','Escriu la teva contrasenya i la frase de la còpia.','Prem Crear i descarregar i desa l’arxiu .ggbak en un lloc segur.']},
+{k:'restaurar còpia recuperar',t:'Com restaurar una còpia',a:['Ves a Còpies i estat → Restaurar una còpia.','Tria l’arxiu .ggbak, escriu la frase de la còpia i la teva contrasenya.','Escriu RESTAURAR i prem Restaurar.']},
+{k:'carpeta dades moure ruta directori',t:'Com moure la carpeta de dades',a:['Mou la carpeta sencera (amb gestgam.sqlite i app.key) amb el gestor d’arxius.','Ves a Paràmetres → Carpeta de dades i escriu la ruta nova.','Prem Desar. Si la carpeta no existeix, se segueix usant l’actual.']},
+{k:'idioma canviar català espanyol',t:'Com canviar l’idioma',a:['Ves a Paràmetres → Idioma (només Admin).','Tria Espanyol o Català i prem Desar.']},
+{k:'subvenció crear annexar documentació',t:'Com crear una subvenció',a:['Ves a Economia → Subvencions → Nou.','Omple nom, entitat, imports i estat.','Prem Desar. Annexa la documentació a la secció Documents de la seva fitxa.']},
+{k:'quotes generar cobrar',t:'Com generar les quotes',a:['Ves a Economia → Generar quotes.','Tria l’any i prem Generar.','Després cobra-les des de Quotes.']},
+{k:'esdeveniment entrada codi barres',t:'Com crear un esdeveniment i emetre entrades',a:['Ves a Esdeveniments → Nou esdeveniment: nom, data, sala, aforament i preu.','A la fitxa de l’esdeveniment, emet entrades (codi de barres Code39).','A la porta, valida el codi: només val una vegada.']},
+{k:'baixa rgpd privacitat esborrar sol·licitud',t:'Com gestionar una baixa o un esborrat (RGPD)',a:['Ves a Privacitat (RGPD).','Registra la sol·licitud (canvi, retirada de consentiment o esborrat).','Resol-la des d’allà; l’acció queda a l’auditoria.']},
+{k:'auditoria veure qui va fer què',t:'Com veure l’auditoria',a:['Ves a Auditoria (només Admin).','Filtra per acció, col·lecció o data.','Cada entrada està encadenada: si alguna cosa es manipula, la cadena ho delata.']},
+{k:'fase crear projecte etapa',t:'Com crear una fase de projecte',a:['Ves a Projectes → Fases → Nou.','Tria el projecte, escriu el títol i les dates.','Tria l’estat (Pendent, En curs, Completada o Cancel·lada) i el responsable.','Prem Desar. Les fases es compten a la fitxa del projecte i a Estadístiques.']},
+{k:'pressupost crear economia previst',t:'Com crear un pressupost',a:['Ves a Economia → Pressupostos → Nou.','Tria l’any, la categoria i el tipus (Ingrés o Despesa).','Si és d’un projecte o un grup, vincula’l. Escriu l’import previst.','Prem Desar. A Estadístiques veuràs Pressupost vs real.']},
+{k:'estadistiques grafics veure socis actius activitats exit',t:'Com veure les estadístiques',a:['Ves a Inici → Estadístiques.','Tria l’any a dalt.','Veuràs els KPIs, el gràfic d’ingressos i despeses per mes, els socis més actius, les activitats amb més èxit, els voluntaris per hores i els projectes per estat.','A baix tens la taula de projectes amb pressupost, gastat, ingressat, balanç i avanç.']},
+{k:'bot xatbot ajuda utilitzar pregunta',t:'Com utilitzar el xatbot d’ajuda',a:['Prem el botó ? a baix a la dreta.','Escriu la teva pregunta amb les teves paraules.','El bot cerca en aquest manual i et dona els passos.','Si t’ofereix dues opcions, tria la que buscaves.']},
+{k:'reserva crear plaça activitat soci',t:'Com crear una reserva',a:['Ves a Reserves → Nou.','Tria el soci i l’activitat.','Prem Desar. L’equip confirma o cancel·la la reserva.','Si no hi ha plaça, la persona queda a la llista d’espera.']},
+{k:'acompanyament crear persona voluntari sessions',t:'Com crear un acompanyament',a:['Ves a Acompanyaments → Nou.','Tria la persona acompanyada i el/la voluntari/a.','Escriu l’objectiu, la data d’inici i la pròxima cita.','Prem Desar. Després registra cada sessió amb data, durada i resum.','Només accions i compromisos: mai escriguis dades de salut.']},
+{k:'contacte entitat crear agenda col·laboradora',t:'Com afegir un contacte o una entitat',a:['Ves a Contactes (agenda) o a Entitats col·laboradores → Nou.','Omple nom, correu, telèfon i notes.','Prem Desar.']},
+{k:'donatiu crear donant import certificat',t:'Com crear un donatiu',a:['Ves a Economia → Donatius → Nou.','Omple donant, import, data i mètode.','Si és anònim, marca Anònim.','Prem Desar. El certificat porta el seu número.']},
+{k:'contrasenya canviar seguretat compte',t:'Com canviar la contrasenya',a:['Ves a El meu espai → Seguretat del meu compte.','Prem Canviar contrasenya.','Escriu la nova (mínim 12 caràcters, sense el teu correu a dins).','Prem Desar.']},
+{k:'tasca crear assignar venciment prioritat',t:'Com crear una tasca',a:['Ves a Tasques → Nou.','Escriu el títol i tria a qui s’assigna (cercador d’usuaris).','Posa venciment, prioritat i estat.','Prem Desar. La tasca admet comentaris per deixar constància de com avança.']},
+{k:'avis idea crear proposta missatge',t:'Com crear un avís o una idea',a:['Ves a Avisos o a Idees → Nou.','Escriu el text (avís) o la proposta (idea).','Prem Desar. La idea nova queda sempre en estat «Nova».','L’estat d’una idea es pot canviar: Nova → En estudi → Aprovada/Descartada.']},
+{k:'campanya crear objectiu donatius recaptacio',t:'Com crear una campanya',a:['Ves a Activitat → Campanyes → Nou.','Escriu el nom, la descripció i l’objectiu (€).','Posa les dates i l’estat (Planificada, Activa o Tancada).','Prem Desar. Els donatius es vinculen a la campanya i a la seva fitxa veuràs el Total rebut.']},
+{k:'panell inici veure kpis avisos proximes',t:'Com veure el Panell',a:['Ves a Inici → Panell.','Veuràs els KPIs, les pròximes activitats i els avisos.','És la primera pantalla en entrar.']},
+{k:'cercar cercador global persones grups activitats',t:'Com cercar persones, grups o activitats',a:['Fes servir la caixa de cerca de dalt («Cercar persones, grups, activitats…»).','Escriu almenys 2 caràcters.','Prem un resultat per obrir la seva fitxa.','Només mostra el que el teu rol pot veure.']},
+{k:'importar socis csv alta massiva',t:'Com importar socis (CSV)',a:['Ves a Administració → Importar socis.','Tria un arxiu CSV amb les columnes nombre, apellidos, dni, email, telefono, direccion, cp, poblacion, fecha_alta, cuota, consentimiento.','Primer es valida sense desar: veuràs les files vàlides i els errors.','Si hi ha errors, marca «Importar només les files vàlides». Prem Importar i confirma.','Màxim 1000 files. Els duplicats per DNI o correu es rebutgen.']},
+{k:'espai crear ubicacio aforament',t:'Com crear un espai',a:['Ves a Activitat → Espais → Nou.','Escriu el nom, la ubicació, l’aforament i les notes.','Prem Desar. En crear una activitat podràs triar el seu espai.']},
+{k:'exportar soci dades json portabilitat',t:'Com exportar les dades d’un soci',a:['Ves a la fitxa del soci.','Prem Exportar (Admin i Editor).','Es baixa un JSON amb totes les seves dades (fitxa, quotes, assistències, reserves, llista d’espera, donatius, acompanyaments i sessions).']},
+{k:'sessions actives tancar seguretat compte',t:'Com veure o tancar les teves sessions actives',a:['Ves a El meu espai → Seguretat del meu compte → Sessions.','Veuràs les teves sessions obertes (aquesta sessió, última activitat, IP i dispositiu).','Prem Tancar a les altres.','En canviar la contrasenya es tanquen les teves altres sessions.']},
+{k:'retencio socis baixa anonimitzar pendent',t:'Com veure els socis pendents d’anonimitzar',a:['Ves a Privacitat (RGPD).','A baix apareix la llista de socis la baixa dels quals va superar el termini de conservació (5 anys per defecte, a Paràmetres).','Són els pendents d’anonimitzar.']},
+{k:'voluntari crear usuari rol',t:'Com crear un voluntari',a:['Dona d’alta l’usuari amb rol Voluntari (Usuaris → Convidar) o obre Voluntaris: la fitxa es crea sola.','Si la persona és sòcia, la fitxa pren les dades de la seva fitxa de soci.','Prem Desar. A la seva fitxa veuràs el seu resum, despeses i documents.']},
+{k:'projecte crear titol estat responsable',t:'Com crear un projecte',a:['Ves a Projectes → Nou.','Escriu el títol, la descripció, l’estat i el responsable (cerca’l pel nom).','Posa les dates, el pressupost, la prioritat, els objectius i l’avanç (%).','Prem Desar. Després afegeix les seves fases des de Fases.']},
+{k:'hores validar pendent',t:'Com validar hores',a:['Ves a Hores.','Les pendents apareixen amb estat Pendent.','Obre la fitxa i canvia l’estat a Validada (o Rebutjada).','Només Admin i Editor.']},
+{k:'calendari veure mes esdeveniments tasques',t:'Com veure el calendari',a:['Ves a Calendari.','Mostra les activitats, esdeveniments i tasques del mes.','Fes clic en un esdeveniment per obrir la seva fitxa; en un dia per veure la seva llista.','Amb les fletxes canvies de mes.']},
+{k:'llista espera afegir persona sense plaça',t:'Com afegir algú a la llista d’espera',a:['Ves a Llista d’espera → Nou.','Tria l’activitat o el grup i la persona interessada.','Prem Desar.','Quan hi hagi lloc, contacta amb la persona i crea la seva reserva.']},
+{k:'sessio acompanyament registrar data durada resum',t:'Com registrar una sessió d’acompanyament',a:['Ves a Sessions d’acompanyament → Nou.','Tria l’acompanyament, la data, la durada i el resum (què es va fer, què es va acordar).','Prem Desar.','Les sessions amb hores generen el registre d’hores automàticament.']},
+{k:'missatge enviar destinatari lectura',t:'Com enviar un missatge',a:['Ves a Missatges → Nou.','Tria el destinatari i escriu el text.','Prem Desar.','El remitent sempre és qui escriu: ningú pot falsificar-lo.']},
+{k:'portal contingut publicar text public',t:'Com publicar al portal públic',a:['Ves a Portal públic → Nou.','Escriu el títol i el contingut.','Prem Desar.','Apareixerà al portal públic (visible sense entrar).']},
+{k:'economia ingres despesa registrar concepte import',t:'Com registrar un ingrés o una despesa',a:['Ves a Ingressos i despeses → Nou.','Tria el tipus (Ingrés o Despesa), la categoria, l’import i la data.','Afegeix proveïdor, venciment, mètode i factura si n’hi ha.','Prem Desar.']},
+{k:'informe veure memoria any rang',t:'Com veure l’informe i la memòria',a:['Ves a Informe i memòria.','Tria l’any o el rang Des de/Fins a.','Prem Actualitzar.','Pots exportar-lo a CSV. La memòria anual fa servir aquestes xifres.']},
+{k:'informe categoria veure resum desglossament',t:'Com veure els informes per categoria',a:['Ves a Informes per categoria.','Tria la categoria (Econòmic, Usuaris, Voluntaris, Despeses, Activitats, Acompanyaments, Subvencions o Documents).','Veuràs resum, desglossaments i llistat.','Pots baixar el CSV.']},
+{k:'recordatori crear personal data',t:'Com crear un recordatori',a:['Ves a Recordatoris → Nou.','Escriu el text, la data i a qui va dirigit.','Prem Desar.','És personal: només el veus tu.']},
+{k:'automatitzacio crear regla avisar venciment',t:'Com crear una automatització',a:['Ves a Automatitzacions → Nou.','Tria el disparador (per exemple, avisar X dies abans que venci una tasca o un esdeveniment) i l’acció.','Prem Desar.','El sistema l’executa sola.']},
+{k:'parametres canviar nom entitat idioma retencio',t:'Com canviar els paràmetres',a:['Ves a Paràmetres.','Canvia el nom de l’entitat, el remitent de correus, el màxim d’hores per dia, els anys de conservació, l’exigència de 2FA o l’idioma.','Prem Desar.','Només Admin.']},
+{k:'començar primers passos guia',t:'Per on començo',a:['1. Crea els grups.','2. Importa els socis o crea’ls un a un.','3. Crea les activitats i vincula-les als grups.','4. Convida els usuaris.','5. Revisa els Paràmetres (retenció, idioma).','Comença pel Panell per veure el resum.']}
+,{k:'contrasenya oblidar recuperar restablir correu enllaç',t:'Com recuperar la teva contrasenya',a:['A la pantalla d’entrar, prem «Has oblidat la teva contrasenya?».','Escriu el correu del teu compte i prem Enviar enllaç.','Si el correu està registrat, rebràs un enllaç per restablir-la (caduca en 72 hores).','L’enllaç obre la mateixa pantalla que la invitació: escriu la nova contrasenya dues vegades.','Si no t’arriba, revisa que el remitent i l’adreça de l’aplicació estiguin configurats a Paràmetres.']},{k:'xatbot ajuda app boto pregunta',t:'Com fer servir el xatbot a l’app',a:['Prem el botó «?» de baix a la dreta.','Pregunta com es fa alguna cosa (per exemple: «com creo un soci?»).','El xatbot et dona els passos i un enllaç a l’apartat del manual, que s’obrirà en una altra pestanya.','Si la resposta enllaça a una pantalla de l’app, prem «Obrir a l’app» per anar-hi.']}]};/* Motor del bot: raíz (plurales/conjugaciones) + rareza (IDF) + prefijos + erratas + sinónimos + desambiguación. Todo local. */
+const CHAT_SYN={es:{dinero:['economia'],pasta:['economia'],grafico:['estadistica'],grafica:['estadistica'],graficas:['estadistica'],alta:['crear','registrar'],apuntar:['asignar'],miembro:['socio'],factura:['economia','proveedor'],cobro:['cuota'],cobrar:['cuota'],pagar:['cuota'],informe:['memoria'],listado:['informe'],fase:['proyecto'],etapa:['fase'],presupuesto:['economia','proyecto'],balance:['economia'],gasto:['economia'],ingreso:['economia'],voluntariado:['voluntario'],ayuda:['bot'],chatbot:['bot'],asistente:['bot'],borrar:['eliminar'],quitar:['eliminar'],ver:['estadistica'],creo:['crear'],crea:['crear'],hago:['crear'],hacer:['crear'],veo:['ver'],ves:['ver']},ca:{diners:['economia'],grafic:['estadistica'],grafics:['estadistica'],grafica:['estadistica'],alta:['crear','registrar'],apuntar:['assignar'],membre:['soci'],factura:['economia','proveidor'],cobrament:['quota'],cobrar:['quota'],pagar:['quota'],informe:['memoria'],llistat:['informe'],fase:['projecte'],etapa:['fase'],pressupost:['economia','projecte'],balanc:['economia'],despesa:['economia'],ingres:['economia'],voluntariat:['voluntari'],ajuda:['bot'],xatbot:['bot'],assistent:['bot'],esborrar:['eliminar'],treure:['eliminar'],veure:['estadistica'],creo:['crear'],crea:['crear'],faig:['crear'],fer:['crear'],veig:['veure'],veus:['veure']}};
+function chatNorm(s){return (s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9 ]/g,' ');}
+function chatStem(w){const suf=['ciones','cion','ando','iendo','ados','adas','ado','ada','ar','er','ir','es','s','o','a','e'];let ch=true;while(ch){ch=false;for(const s of suf){if(w.length-s.length>=3&&w.endsWith(s)){w=w.slice(0,-s.length);ch=true;break;}}}return w;}
+function chatWords(s){return chatNorm(s).split(/\s+/).filter(w=>w.length>2&&!CHAT_STOP.includes(w)).map(chatStem);}
+function chatLang(){return LANG==='ca'?'ca':'es';}
+function chatCommon(a,b){let n=0;while(n<Math.min(a.length,b.length)&&a[n]===b[n])n++;return n;}
+function chatLev(a,b){if(Math.abs(a.length-b.length)>1)return 2;const d=[];for(let i=0;i<=a.length;i++)d[i]=[i];for(let j=0;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length];}
+function chatMatch(qw,tw){if(qw===tw)return 1;if(Math.min(qw.length,tw.length)>=4&&chatCommon(qw,tw)>=4)return .8;if(Math.min(qw.length,tw.length)>=4&&chatLev(qw,tw)<=1)return .7;return 0;}
+function chatExpand(words){const syn=CHAT_SYN[chatLang()]||CHAT_SYN.es,stemSyn={};for(const k in syn)stemSyn[chatStem(k)]=syn[k].map(chatStem);const out=[...words];for(const w of words)for(const s of stemSyn[w]||[])if(!out.includes(s))out.push(s);return out;}
+/* Apartados del manual: se cargan de manual.html la primera vez que se pregunta
+   (o al abrir el chatbot). Si no hay red o el manual no está en caché, el
+   chatbot sigue respondiendo con las preguntas «cómo se hace». */
+let CHAT_SEC_CACHE=null;
+function chatSections(){return CHAT_SEC_CACHE||[];}
+async function chatLoadSections(){ if(CHAT_SEC_CACHE) return;
+  try{ const r=await fetch('manual.html'); if(!r.ok) return;
+    const doc=new DOMParser().parseFromString(await r.text(),'text/html');
+    const L=chatLang();
+    CHAT_SEC_CACHE=[...doc.querySelectorAll(L==='ca'?'#lang-ca section':'#lang-es section')].map(s=>({id:s.id,title:(s.querySelector('h2')?s.querySelector('h2').textContent:'').trim(),blocks:[...s.querySelectorAll('p,li')].map(b=>b.textContent.replace(/\s+/g,' ').trim()).filter(x=>x.length>20)}));
+    CHAT_IDF={};
+  }catch(e){}
+}
+/* Apartado del manual más parecido a una respuesta (para enlazarlo aunque la
+   respuesta venga de «cómo se hace» o de «quién puede»). */
+/* Apartado del manual que corresponde a una ruta de la app (vía CHAT_SEC_ROUTES):
+   es la forma fiable de enlazar una respuesta «cómo se hace» con su apartado. */
+function chatSectionForRoute(route){ if(!route) return null; const L=chatLang();
+  for(const n in CHAT_SEC_ROUTES){ if(CHAT_SEC_ROUTES[n]===route){ const s=chatSections().find(x=>x.id===L+'-'+n); if(s) return s; } }
+  return null; }
+function chatBestSectionFor(title,steps){ const secs=chatSections(); if(!secs.length) return null;
+  const words=chatExpand(chatWords(title+' '+(steps||[]).join(' '))); let best=null;
+  for(const s of secs){ const sc=chatScore(words,s.title+' '+s.blocks.join(' ')); if(sc>0&&(!best||sc>best.score)) best={score:sc,s}; }
+  return best&&best.score>=1.2?best.s:null; }
+let CHAT_IDF={};
+function chatIdf(){const L=chatLang();if(CHAT_IDF[L])return CHAT_IDF[L];const docs=[...chatSections().map(s=>s.title+' '+s.blocks.join(' ')),...(CHAT_COMO[L]||CHAT_COMO.es).map(e=>e.k+' '+e.t+' '+e.a.join(' '))];const df={};docs.forEach(d=>{new Set(chatWords(d)).forEach(w=>df[w]=(df[w]||0)+1);});CHAT_IDF[L]={df,N:docs.length};return CHAT_IDF[L];}
+function chatScore(words,text){const {df,N}=chatIdf(),tw=chatWords(text);let sc=0;for(const w of new Set(words)){let best=0,cnt=0;for(const x of tw){const m=chatMatch(w,x);if(m>best)best=m;if(m>=.7)cnt++;}if(best>0)sc+=best*(1+Math.log(1+cnt))*(Math.log((N+1)/((df[w]||0)+1))+1);}return sc;}
+function chatBestBlocks(words,blocks){return [...blocks].map(b=>({b,sc:chatScore(words,b)})).sort((a,b)=>b.sc-a.sc).slice(0,2).map(x=>x.b);}
+function chatRouteForK(k){
+  const kw=[...new Set(chatWords(k||''))];
+  const lang=chatLang();
+  let best=null;
+  for(const e of CHAT_ROUTES){
+    const ew=[...new Set(chatWords(e[lang]||e.es||''))];
+    if(!ew.length||!ew.every(w=>kw.includes(w)))continue;
+    if(!best||ew.length>best.score)best={score:ew.length,r:e.r};
+  }
+  return best?best.r:null;
+}
+function chatAsk(q){
+  const norm=chatNorm(q),clean=norm.replace(/\s+/g,' ').trim(),words=chatWords(q);
+  if(!words.length)return null;
+  if(['hola','buenas','bon dia','bona tarda','hey','hola bot','hola xatbot'].includes(clean))return{kind:'saludo'};
+  if(['ayuda','ajuda','que puedes hacer','que sabes hacer','que pots fer','como funciona','com funciona','como funciona el bot','com funciona el bot','que puedes','que sabes','que pots'].includes(clean))return{kind:'ayuda'};
+  const all=chatExpand(words),cands=[];
+  if(/\b(quien|qui)\b.*\b(puede|pot|pueden|poden)\b/.test(clean)||clean.startsWith('quien puede')||clean.startsWith('qui pot')){
+    const rall=chatExpand(chatWords(q.replace(/['’]/g,' ')));
+    let best=null;
+    for(const e of CHAT_ROLES[chatLang()]||CHAT_ROLES.es){const sc=chatScore(rall,e.k+' '+e.t+' '+e.a.join(' '));if(sc>0&&(!best||sc>best.score))best={score:sc,e};}
+    if(best&&best.score>=1.2)return{kind:'answer',title:best.e.t,steps:best.e.a,from:'roles'};
+  }
+  for(const e of CHAT_COMO[chatLang()]||CHAT_COMO.es){const sc=chatScore(all,e.k+' '+e.t+' '+e.a.join(' '));if(sc>0)cands.push({score:sc*2,kind:'como',e});}
+  for(const s of chatSections()){const sc=chatScore(all,s.title+' '+s.blocks.join(' '));if(sc>0)cands.push({score:sc,kind:'manual',s});}
+  cands.sort((a,b)=>b.score-a.score);
+  if(!cands.length||cands[0].score<1.2)return null;
+  if(cands.length>1&&cands[1].score>=cands[0].score*0.85)return{kind:'choice',opts:cands.slice(0,2),words:all};
+  const b=cands[0];
+  if(b.kind==='como')return{kind:'answer',title:b.e.t,steps:b.e.a,from:'pasos',route:chatRouteForK(b.e.k)};
+  const num=b.s.id.split('-')[1];
+  return{kind:'answer',title:b.s.title,steps:chatBestBlocks(all,b.s.blocks),from:'manual',href:'#'+b.s.id,route:CHAT_SEC_ROUTES[num]||null};
+}
+(function(){
+  function el(t,c,txt){const e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;}
+  const TXT={es:{title:'Ayuda · Chatbot',ph:'Pregúntame cómo se hace algo…',send:'Enviar',hi:'Hola, soy la ayuda de GestGam. Pregúntame cómo se hace algo y te doy los pasos. Busco en este manual.',search:'Buscando en el manual…',notfound:'No he encontrado ningún apartado sobre eso. Prueba con otra pregunta.',open:'Abrir este apartado en el manual',openApp:'Abrir en la app',more:'Si quieres más detalle, pregúntame por el manual.',saludo:'Hola, ¿en qué te ayudo? Pregúntame cómo se hace algo en GestGam.',ayudaBot:'Puedo ayudarte con cualquier cosa del CRM: socios, grupos, actividades, proyectos, fases, presupuestos, pasar lista, registrar horas, ver estadísticas… Pregúntame cómo se hace algo y te doy los pasos.',choice:'No estoy seguro de cuál quieres. ¿Era esto?'},ca:{title:'Ajuda · Xatbot',ph:'Pregunta’m com es fa alguna cosa…',send:'Enviar',hi:'Hola, sóc l’ajuda de GestGam. Pregunta’m com es fa alguna cosa i et dono els passos. Busco en aquest manual.',search:'Buscant al manual…',notfound:'No he trobat cap apartat sobre això. Prova amb una altra pregunta.',open:'Obrir aquest apartat al manual',openApp:'Obrir a l’app',more:'Si vols més detall, pregunta’m pel manual.',saludo:'Hola, en què t’ajudo? Pregunta’m com es fa alguna cosa a GestGam.',ayudaBot:'Puc ajudar-te amb qualsevol cosa del CRM: socis, grups, activitats, projectes, fases, pressupostos, passar llista, registrar hores, veure estadístiques… Pregunta’m com es fa alguna cosa i et dono els passos.',choice:'No estic segur de quina vols. Era això?'}};
+  const msgs=el('div','gg-chat-msgs'),inp=el('input');inp.type='text';
+  const headT=el('b'),close=el('button',null,'×');
+  const head=el('div','gg-chat-head');head.append(headT,close);
+  const sendBtn=el('button');const form=el('div','gg-chat-form');form.append(inp,sendBtn);
+  const panel=el('div','gg-chat hide');panel.append(head,msgs,form);
+  const btn=el('button','gg-chat-btn','?');
+  function applyLang(){const T=TXT[chatLang()];headT.textContent=T.title;inp.placeholder=T.ph;sendBtn.textContent=T.send;btn.title=T.title;}
+  function chipsRow(){const all=CHAT_COMO[chatLang()]||CHAT_COMO.es;const picks=all.filter((_,i)=>[0,4,6,9].includes(i));const est=all.find(e=>/estadistic/.test(chatNorm(e.t)));if(est&&!picks.includes(est))picks.push(est);const w=el('div','gg-chips');picks.forEach(e=>{const b=el('button',null,'¿'+e.t+'?');b.onclick=()=>{inp.value='¿'+e.t+'?';send();};w.append(b);});return w;}
+  function botMsg(nodes){const m=el('div','gg-msg bot');(Array.isArray(nodes)?nodes:[nodes]).forEach(n=>m.append(n));msgs.append(m);msgs.scrollTop=msgs.scrollHeight;return m;}
+  function showAnswer(r){const T=TXT[chatLang()];const box=el('div');const pt=el('p');pt.append(el('b',null,r.title));box.append(pt);const ol=el('ol');r.steps.forEach(s=>ol.append(el('li',null,s)));box.append(ol);if(r.route){const p=el('p');const a=el('a',null,T.openApp);a.href='#/'+r.route;a.addEventListener('click',()=>panel.classList.add('hide'));p.append(a);box.append(p);}if(r.from==='manual'){const p=el('p');const a=el('a',null,T.open);a.href='manual.html'+r.href;a.target='_blank';a.rel='noopener';p.append(a);box.append(p);}else{const sec=chatSectionForRoute(r.route)||chatBestSectionFor(r.title,r.steps);if(sec){const p=el('p');const a=el('a',null,T.open);a.href='manual.html#'+sec.id;a.target='_blank';a.rel='noopener';p.append(a);box.append(p);}else if(!r.route&&r.from!=='roles')box.append(el('p',null,T.more));}botMsg(box);}
+async function send(){const q=inp.value.trim();if(!q)return;inp.value='';msgs.append(el('div','gg-msg user',q));msgs.scrollTop=msgs.scrollHeight;const T=TXT[chatLang()];const wait=botMsg(T.search);await chatLoadSections();const r=chatAsk(q);wait.remove();
+  if(!r){botMsg([el('p',null,T.notfound),chipsRow()]);return;}
+  if(r.kind==='saludo'){botMsg([el('p',null,T.saludo),chipsRow()]);return;}
+  if(r.kind==='ayuda'){botMsg([el('p',null,T.ayudaBot),chipsRow()]);return;}
+  if(r.kind==='choice'){const w=el('div','gg-chips');r.opts.forEach(o=>{const b=el('button',null,o.kind==='como'?o.e.t:o.s.title);b.onclick=()=>{if(o.kind==='como')showAnswer({title:o.e.t,steps:o.e.a,from:'pasos',route:chatRouteForK(o.e.k)});else{const n2=o.s.id.split('-')[1];showAnswer({title:o.s.title,steps:chatBestBlocks(r.words,o.s.blocks),from:'manual',href:'#'+o.s.id,route:CHAT_SEC_ROUTES[n2]||null});}};w.append(b);});botMsg([el('p',null,T.choice),w]);return;}
+  showAnswer(r);}
+inp.addEventListener('keydown',e=>{if(e.key==='Enter')send();});
+  sendBtn.onclick=send;close.onclick=()=>panel.classList.add('hide');
+  btn.onclick=()=>{const opening=panel.classList.contains('hide');applyLang();panel.classList.toggle('hide');if(opening){inp.focus();chatLoadSections();}};
+  document.body.append(btn,panel);
+  /* Solo visible una vez logado: oculto por defecto; buildShell() lo muestra y showLogin() lo oculta. */
+  function ggChatSync(){const logged=!!(typeof S!=='undefined'&&S.user);btn.classList.toggle('hide',!logged);if(!logged)panel.classList.add('hide');}
+  window.ggChatSync=ggChatSync;ggChatSync();
+  applyLang();
+  botMsg([el('p',null,TXT[chatLang()].hi),chipsRow()]);
+})();
 </script>
 </body>
 </html>

@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.1.0';
+const GG_VERSION='2.1.2';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -1106,6 +1106,32 @@ function a_set_password(array $in,$u0){
     q('DELETE FROM sessions WHERE user_id=?',[$u['id']]); audit('password_set',null,null,null,$u);
   });
   return [];
+}
+/* Recuperación de contraseña (pública, sin sesión): no revela si el email
+   existe. Si el usuario existe y está activo, genera un token (72 h, igual
+   que la invitación) y envía el enlace por correo. El enlace abre la misma
+   pantalla de crear contraseña que la invitación. Límite: 5 peticiones/IP/hora.
+   El correo sale en el idioma de la aplicación. */
+function a_request_password_reset(array $in,$u0){
+  $ip=client_ip(); if(rl_hits('pwdreset','ip:'.$ip,3600)>=5) fail('Demasiados intentos. Espera una hora.',429);
+  $email=strtolower(trim((string)($in['email']??'')));
+  if(filter_var($email,FILTER_VALIDATE_EMAIL)){
+    $u=q1('SELECT * FROM users WHERE LOWER(email)=? AND estado=?',[$email,'Activo']);
+    if($u){
+      $t=new_token((int)$u['id']);
+      $from=(string)setting('mail_from',''); $app=(string)setting('app_url','');
+      if(filter_var($from,FILTER_VALIDATE_EMAIL)&&str_starts_with($app,'https://')){
+        $link=rtrim($app,'/').'/#set='.$t; $ca=setting('idioma','es')==='ca';
+        if($ca){ $asunto='Restablir la teva contrasenya de GestGam'; $cuerpo="Hola,\n\nHas demanat restablir la teva contrasenya de GestGam.\n\nEntra en aquest enllaç (caduca en 72 hores):\n$link\n\nSi no l’has demanat tu, ignora aquest missatge.\n"; }
+        else{ $asunto='Restablecer tu contraseña de GestGam'; $cuerpo="Hola,\n\nHas pedido restablecer tu contraseña de GestGam.\n\nEntra en este enlace (caduca en 72 horas):\n$link\n\nSi no lo has pedido tú, ignora este mensaje.\n"; }
+        $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";
+        @mail($email,'=?UTF-8?B?'.base64_encode($asunto).'?=',wordwrap($cuerpo,70),$h);
+      }
+      audit('password_reset_request','users',(int)$u['id'],null,['id'=>(int)$u['id']]);
+    }
+  }
+  rl_add('pwdreset','ip:'.$ip);
+  return ['sent'=>true];
 }
 function a_change_password(array $in,array $u){
   $row=q1('SELECT pass_hash FROM users WHERE id=?',[$u['id']]);
@@ -2323,7 +2349,17 @@ function a_migrar_datos(array $in,array $u){
     $pb=new PDO('sqlite:'.$boot.'/gestgam.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
     $st=$pb->prepare("INSERT INTO settings(k,v) VALUES('data_dir',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v"); $st->execute([$dest]);
   }catch(Throwable $e2){ fail('No se pudo guardar el ajuste en la base de datos de arranque: '.$e2->getMessage(),500); }
-  audit('migrar_datos',null,null,['de'=>$actual,'a'=>$dest,'archivos'=>$copiadosN],$u);
+  /* El evento debe quedar en la cadena de auditoría de la base NUEVA:
+     db() sigue siendo la conexión abierta antes de la migración en esta
+     petición, así que audit() lo escribiría en la base anterior. */
+  try{
+    $nd=new PDO('sqlite:'.$dest.'/gestgam.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+    $prev=(string)($nd->query('SELECT hash FROM audit ORDER BY id DESC LIMIT 1')->fetchColumn()?:'');
+    $row=[time(),isset($u['id'])?(int)$u['id']:null,$u['email']??null,client_ip(),'migrar_datos',null,null,je(['de'=>$actual,'a'=>$dest,'archivos'=>$copiadosN])];
+    $h=hash('sha256',$prev.'|'.je($row));
+    $st=$nd->prepare('INSERT INTO audit(ts,user_id,email,ip,action,col,rid,detail,prev,hash) VALUES(?,?,?,?,?,?,?,?,?,?)');
+    $st->execute(array_merge($row,[$prev,$h]));
+  }catch(Throwable $e3){ error_log('GestGam migrar_datos: no se pudo registrar el evento en la base nueva: '.$e3->getMessage()); }
   return ['migrado'=>true,'de'=>$actual,'a'=>$dest,'archivos'=>$copiadosN];
 }
 
@@ -2349,22 +2385,22 @@ function audit_verify():array{
 function a_audit_verify(array $in,array $u){ need($u,['Admin']); return ['resultado'=>audit_verify()]; }
 
 /* ---------- Copias de seguridad (cifradas con frase propia) ---------- */
-function dump_payload():string{
-  $files=[]; $tot=0; $omit=false;
+function dump_payload():array{
+  $files=[]; $tot=0; $omitidos=[];
   foreach(qa('SELECT * FROM files') as $f){
     $row=['id'=>(int)$f['id'],'name'=>$f['name'],'mime'=>$f['mime'],'size'=>(int)$f['size'],'sha'=>$f['sha'],'col'=>$f['col'],'owner_id'=>$f['owner_id'],'ts'=>(int)$f['ts']];
     $p=data_dir().'/uploads/'.basename((string)$f['path']);
-    if(is_file($p)&&$tot+(int)$f['size']<=15*1048576){ $row['b64']=base64_encode((string)file_get_contents($p)); $tot+=(int)$f['size']; } else $omit=true;
+    if(is_file($p)&&$tot+(int)$f['size']<=15*1048576){ $row['b64']=base64_encode((string)file_get_contents($p)); $tot+=(int)$f['size']; } else $omitidos[]=(string)$f['name'];
     $files[]=$row;
   }
   $T=['records'=>qa('SELECT col,id,data,owner_id,version,created_at,updated_at,deleted_at FROM records'),'seq'=>qa('SELECT col,n FROM seq'),
       'settings'=>qa('SELECT k,v FROM settings WHERE k<>\'dummy_hash\''),'users'=>qa('SELECT id,email,nombre,roles,estado,socio_id,created_at FROM users')];
-  return je(['format'=>'gg-backup','v'=>2,'created'=>date('c'),'app'=>GG_VERSION,'files_omitted'=>$omit,'tables'=>$T,'files'=>$files]);
+  return ['json'=>je(['format'=>'gg-backup','v'=>2,'created'=>date('c'),'app'=>GG_VERSION,'files_omitted'=>!empty($omitidos),'tables'=>$T,'files'=>$files]),'omitidos'=>$omitidos];
 }
-function make_backup(string $pass):string{
-  $payload=dump_payload(); $salt=random_bytes(16); $iv=random_bytes(12); $key=hash_pbkdf2('sha256',$pass,$salt,600000,32,true);
+function make_backup(string $pass):array{
+  $dp=dump_payload(); $payload=$dp['json']; $salt=random_bytes(16); $iv=random_bytes(12); $key=hash_pbkdf2('sha256',$pass,$salt,600000,32,true);
   $ct=openssl_encrypt($payload,'aes-256-gcm',$key,OPENSSL_RAW_DATA,$iv,$tag,'ggbk2');
-  return je(['gg'=>'bk2','kdf'=>'pbkdf2-sha256','iter'=>600000,'salt'=>base64_encode($salt),'iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ct'=>base64_encode($ct)]);
+  return ['enc'=>je(['gg'=>'bk2','kdf'=>'pbkdf2-sha256','iter'=>600000,'salt'=>base64_encode($salt),'iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ct'=>base64_encode($ct)]),'omitidos'=>$dp['omitidos']];
 }
 function read_backup(string $json,string $pass):array{
   $b=jd($json); if(!is_array($b)||($b['gg']??'')!=='bk2'||($b['iter']??0)!==600000) fail('El archivo no es una copia válida de GestGam',422);
@@ -2378,7 +2414,7 @@ function read_backup(string $json,string $pass):array{
 function a_backup(array $in,array $u){
   need($u,['Admin']); reauth($u,$in); $pw=(string)($in['passphrase']??'');
   if(mb_strlen($pw)<14) fail('La frase de la copia debe tener al menos 14 caracteres',422);
-  $j=make_backup($pw); audit('backup',null,null,null,$u); return ['file'=>$j,'name'=>'gestgam-'.date('Ymd-His').'.ggbak'];
+  $b=make_backup($pw); audit('backup',null,null,['omitidos'=>$b['omitidos']],$u); return ['file'=>$b['enc'],'name'=>'gestgam-'.date('Ymd-His').'.ggbak','omitidos'=>$b['omitidos']];
 }
 function a_restore_backup(array $in,array $u){
   need($u,['Admin']); reauth($u,$in); if(($in['confirm']??'')!=='RESTAURAR') fail('Escribe RESTAURAR para confirmar',422);
@@ -2392,7 +2428,7 @@ function a_restore_backup(array $in,array $u){
   } else $json=(string)($in['file']??'');
   $p=read_backup($json,(string)($in['passphrase']??''));
   $dir=data_dir().'/backups'; if(!is_dir($dir)&&!@mkdir($dir,0700,true)) fail('No se pudo crear la carpeta de copias',500);
-  $snap=$dir.'/pre-restore-'.date('Ymd-His').'.ggsnap'; if(file_put_contents($snap,enc(dump_payload(),'snap'))===false) fail('No se pudo guardar la copia previa; restauración cancelada',500); @chmod($snap,0600);
+  $snap=$dir.'/pre-restore-'.date('Ymd-His').'.ggsnap'; if(file_put_contents($snap,enc(dump_payload()['json'],'snap'))===false) fail('No se pudo guardar la copia previa; restauración cancelada',500); @chmod($snap,0600);
   $T=$p['tables']; $written=[];
   try{ tx(function() use($p,$T,$u,&$written){
     q('DELETE FROM records'); q('DELETE FROM seq');
@@ -2419,7 +2455,8 @@ function a_restore_backup(array $in,array $u){
      pre-restore-*.ggsnap permite revertir. */
   $keep=[]; foreach(qa('SELECT path FROM files') as $f) $keep[basename((string)$f['path'])]=1;
   foreach(glob(data_dir().'/uploads/*')?:[] as $f){ if(is_file($f)&&empty($keep[basename($f)])) @unlink($f); }
-  return ['aviso'=>'Restaurado. Los usuarios nuevos necesitan un enlace de invitación para fijar su contraseña.'];
+    $om=[]; foreach(($p['files']??[]) as $f) if(empty($f['b64'])) $om[]=(string)$f['name'];
+  return ['aviso'=>'Restaurado. Los usuarios nuevos necesitan un enlace de invitación para fijar su contraseña.','omitidos'=>$om];
 }
 
 /* ---------- Estado del sistema ---------- */
@@ -2448,6 +2485,8 @@ function a_health(array $in,array $u){
   $add('Tamaño de la base de datos',true,$dbs>=1048576?round($dbs/1048576,1).' MB':round($dbs/1024).' KB');
   [$nUp,$tUp]=uploads_uso();
   $add('Archivos subidos',$tUp<500*1024*1024,$nUp.' archivos · '.round($tUp/1048576,1).' MB de 500 MB');
+  $faltan=0; foreach(qa('SELECT path FROM files') as $fr){ if(!is_file(data_dir().'/uploads/'.basename((string)$fr['path']))) $faltan++; }
+  $add('Adjuntos con archivo físico',$faltan===0,$faltan?($faltan.' referencias sin archivo físico: revisa los adjuntos'):'Todos presentes');
   return ['checks'=>$c,'version'=>GG_VERSION];
 }
 
@@ -2463,7 +2502,7 @@ function cleanup():void{
 function auto_backup():void{
   $pw=getenv('GESTGAM_BACKUP_PASS'); if(!$pw||strlen($pw)<14){ fwrite(STDERR,"GESTGAM_BACKUP_PASS no definida (min. 14 caracteres): sin copia automática\n"); return; }
   $dir=data_dir().'/backups'; if(!is_dir($dir)) @mkdir($dir,0700,true);
-  $f=$dir.'/gestgam-'.date('Ymd-His').'.ggbak'; file_put_contents($f,make_backup($pw)); @chmod($f,0600);
+  $f=$dir.'/gestgam-'.date('Ymd-His').'.ggbak'; file_put_contents($f,make_backup($pw)['enc']); @chmod($f,0600);
   $all=glob($dir.'/*.ggbak')?:[]; sort($all); foreach(array_slice($all,0,max(0,count($all)-14)) as $old) @unlink($old);
 }
 function run_automations():void{
@@ -2489,7 +2528,7 @@ function cli(array $argv):void{
 /* ---------- Enrutador ---------- */
 function routes():array{
   return [
-  'login'=>['a_login','POST',false],'logout'=>['a_logout','POST',false],'set_password'=>['a_set_password','POST',false],'public'=>['a_public','GET',false],
+  'login'=>['a_login','POST',false],'logout'=>['a_logout','POST',false],'set_password'=>['a_set_password','POST',false],'request_password_reset'=>['a_request_password_reset','POST',false],'public'=>['a_public','GET',false],
   'me'=>['a_me','GET',true],'schema'=>['a_schema','GET',true],'change_password'=>['a_change_password','POST',true],
   '2fa_setup'=>['a_2fa_setup','POST',true],'2fa_verify'=>['a_2fa_verify','POST',true],'2fa_disable'=>['a_2fa_disable','POST',true],
   'sessions'=>['a_sessions','GET',true],'session_revoke'=>['a_session_revoke','POST',true],
@@ -2511,10 +2550,10 @@ const SW_JS=<<<'GGSW'
    descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
    Sin conexión, las navegaciones sirven la cáscara guardada y la app
    muestra el aviso de sin conexión; ninguna operación se simula guardada. */
-const CACHE='gestgam-2.1.0';
+const CACHE='gestgam-2.1.2';
 const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting()));});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('gestgam-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{
  if(e.request.method!=='GET') return;
  const u=new URL(e.request.url);

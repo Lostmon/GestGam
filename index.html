@@ -2,10 +2,17 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <title>GestGam</title>
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22GestGam%20-%20BojosXtu%22%2C%22short_name%22%3A%22GestGam%22%2C%22description%22%3A%22Gesti%5Cu00f3n%20de%20la%20asociaci%5Cu00f3n%20BojosXtu%22%2C%22id%22%3A%22.%2Findex.html%22%2C%22start_url%22%3A%22.%2Findex.html%22%2C%22scope%22%3A%22.%2F%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23f2f5f4%22%2C%22theme_color%22%3A%22%232b5d7a%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22.%2Flogo.png%22%2C%22sizes%22%3A%22480x123%22%2C%22type%22%3A%22image%2Fpng%22%2C%22purpose%22%3A%22any%22%7D%5D%7D">
+<meta name="theme-color" content="#2b5d7a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="GestGam">
+<link rel="apple-touch-icon" href="./logo.png">
 <style>
 /* ===== GestGam 2.0.9 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
 :root{--bg:#f2f5f4;--sf:#fff;--ink:#1d2b30;--mu:#5b6b70;--ln:#d5dedd;--pri:#2b5d7a;--pri2:#2b5d7a;--pk:#fff;--ac:#5f8a73;--ac2:#5f8a73;--wn:#a8641a;--bd:#a63a47;--ok:#2f7a55;--sh:#e8eeed;--shd:0 1px 2px rgba(29,43,48,.05),0 10px 24px rgba(29,43,48,.07);--ring:rgba(43,93,122,.30);--errbg:#fdf2f2;--sel:#d5dfe4}
@@ -107,6 +114,30 @@ body.auth #app{display:grid;place-items:center;min-height:100vh;padding:20px}
 .ferr::before{content:'⚠'}
 .form-hint{font-size:.9rem;color:var(--mu);margin:0 0 12px}
 .form-hint b{color:var(--bd)}
+
+/* ===== PWA: se ve como app instalada (zonas seguras, alto real, tacto) ===== */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html,body{overscroll-behavior:none}
+body{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.shell{min-height:100dvh}
+.side{height:100dvh}
+.top{padding-top:calc(12px + env(safe-area-inset-top));padding-left:calc(22px + env(safe-area-inset-left));padding-right:calc(22px + env(safe-area-inset-right))}
+.side{padding-top:calc(18px + env(safe-area-inset-top));padding-bottom:calc(18px + env(safe-area-inset-bottom));padding-left:calc(14px + env(safe-area-inset-left))}
+main{padding-bottom:calc(64px + env(safe-area-inset-bottom));padding-left:calc(30px + env(safe-area-inset-left));padding-right:calc(30px + env(safe-area-inset-right))}
+#toasts{bottom:calc(14px + env(safe-area-inset-bottom));right:calc(14px + env(safe-area-inset-right))}
+@media(max-width:860px){
+  .top{padding-top:calc(10px + env(safe-area-inset-top));padding-left:calc(14px + env(safe-area-inset-left));padding-right:calc(14px + env(safe-area-inset-right))}
+  main{padding-bottom:calc(60px + env(safe-area-inset-bottom));padding-left:calc(14px + env(safe-area-inset-left));padding-right:calc(14px + env(safe-area-inset-right))}
+}
+
+/* Botón de menú con el logo en vez de las tres rayas */
+.menu-logo{height:22px;width:auto;max-width:80px;object-fit:contain;display:block}
+:root[data-theme=dark] .menu-logo{filter:invert(1)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .menu-logo{filter:invert(1)}}
+@media(max-width:860px){
+  .menu-btn{display:inline-flex;align-items:center;justify-content:center;height:44px;min-width:44px;padding:0 10px;border-radius:999px}
+}
+@media(max-width:420px){ .menu-logo{height:19px;max-width:64px} }
 </style>
 </head>
 <body>
@@ -117,6 +148,8 @@ body.auth #app{display:grid;place-items:center;min-height:100vh;padding:20px}
 <script>
 /* GestGam 2.0.9 — 6 de diciembre de 2026. Al cambiar este bloque hay que regenerar el CSP: php install.php csp (o copiar htaccess.txt como .htaccess). */
 'use strict';
+/* PWA: registra el service worker que sirve api.php (sin archivo extra). */
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('./api.php?action=sw').catch(()=>{}); }
 /* ===== Utilidades (sin innerHTML: todo se construye con nodos de texto, a prueba de XSS) ===== */
 const $=s=>document.querySelector(s);
 const S={user:null,schema:null,maps:{}};
@@ -384,7 +417,7 @@ function buildShell(){
   const doSearch=debounce(async()=>{const q=si.value.trim();if(q.length<2){res.classList.add('hide');return;}
     try{const r=await api('search',{params:{q}});res.replaceChildren(...(r.results.length?r.results.map(x=>h('a',{href:'#/c/'+x.col+'/'+x.id,onclick:()=>{res.classList.add('hide');si.value='';}},x.label,' ',h('small',{},S.schema[x.col]?S.schema[x.col].l:x.col))):[h('div',{class:'pad muted'},t('Sin resultados'))]));res.classList.remove('hide');}catch(e){}},300);
   si.addEventListener('input',doSearch);document.addEventListener('click',e=>{if(!e.target.closest('.top form'))res.classList.add('hide');});
-  const top=h('header',{class:'top'},h('button',{class:'btn menu-btn',type:'button','aria-label':t('Menú'),onclick:()=>side.classList.toggle('open')},'☰'),h('form',{onsubmit:e=>e.preventDefault()},si,res),
+  const top=h('header',{class:'top'},h('button',{class:'btn menu-btn',type:'button','aria-label':t('Menú'),onclick:()=>side.classList.toggle('open')},h('img',{src:LOGO,alt:'',class:'menu-logo'})),h('form',{onsubmit:e=>e.preventDefault()},si,res),
     h('button',{class:'btn sm',type:'button',onclick:toggleTheme,title:'Cambiar tema'},t('Tema')),h('span',{class:'muted'},S.user.nombre),h('button',{class:'btn sm',type:'button',onclick:e=>withBusy(e.currentTarget,logout)},t('Salir')));
   /* Banner de webroot: discreto (warn-box, no bloquea). Si los datos
      están dentro del webroot, el Admin lo ve en todas las pantallas
@@ -1342,7 +1375,7 @@ SCREENS.ajustes=async()=>{
   const migBlock=s.data_en_webroot?h('div',{class:'panel err'},h('b',{},'Los datos están dentro del webroot'),h('p',{class:'hint'},'En Nginx el .htaccess no protege: migra la carpeta de datos fuera del webroot. Se copia todo (base de datos, archivos y copias) y la carpeta antigua queda como copia de seguridad.'),h('div',{class:'field'},h('label',{for:'smig'},'Carpeta de destino'),migDest),h('button',{class:'btn dng',onclick:e=>withBusy(e.currentTarget,async()=>{const p=await askPassword('Vas a migrar la carpeta de datos. Confirma con tu contraseña.');if(!p)return;try{const r=await api('migrar_datos',{body:{destino:migDest.value,password_confirm:p}});toast('Datos migrados a '+r.a+'. Recarga la página.','ok');}catch(e){toast(e.message,'err');}})},'Migrar datos fuera del webroot')):null;
   const il=h('select',{id:'si'},[h('option',{value:'es'},'Español'),h('option',{value:'ca'},'Català')]);il.value=s.idioma||'es';
   return h('div',{},h('h1',{},'Ajustes'),h('div',{class:'panel'},h('div',{class:'form'},
-    h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),h('div',{class:'field'},h('label',{for:'sa'},'Dirección de la aplicación (para los enlaces por correo)'),au,h('p',{class:'hint'},'Debe empezar por https://, p. ej. https://tu-dominio/GestGam/')),h('div',{class:'field'},h('label',{for:'sd'},'Carpeta de datos (opcional)'),dd,h('p',{class:'hint'},'Ruta absoluta, p. ej. /home/bojosxj/data/gestgam_data. Si la carpeta existe y contiene gestgam.sqlite, se usa esa; si no, se usa la de por defecto.'),h('p',{class:'hint'},'En uso: '+(s.data_dir_actual||''))),
+    h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),h('div',{class:'field'},h('label',{for:'sa'},'Dirección de la aplicación (para los enlaces por correo)'),au,h('p',{class:'hint'},'Debe empezar por https://, p. ej. https://tu-dominio/GestGam/')),h('div',{class:'field'},h('label',{for:'sd'},'Carpeta de datos (opcional)'),dd,h('p',{class:'hint'},'Ruta absoluta, p. ej. /home/bojosxj/data/gestgam_data. Si la carpeta existe y contiene gestgam.sqlite, se usa esa; si no, se usa la de por defecto.'),h('p',{class:'hint'},'En uso: '+(s.data_dir_actual||''))),s.data_dir_error?h('p',{class:'err'},s.data_dir_error):null,
     migBlock,
     h('div',{class:'field'},h('label',{for:'sh'},'Máximo de horas de voluntariado por día'),mh),h('div',{class:'field'},h('label',{for:'sr'},'Años de conservación tras la baja'),ra),
     h('div',{class:'field'},h('label',{for:'si'},'Idioma'),il),h('div',{class:'field wide'},h('label',{class:'chk'},t2,'Exigir verificación en dos pasos a Admin y Editor (recomendado)'))),

@@ -87,14 +87,28 @@ function db():PDO{
   if(is_string($cfg)&&$cfg!==''){
     $cfg=data_dir_norm($cfg); $boot=data_dir();
     if($cfg!==''&&$cfg!==$boot&&is_file($cfg.'/gestgam.sqlite')){
-      $p2=new PDO('sqlite:'.$cfg.'/gestgam.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
-      $p2->exec('PRAGMA foreign_keys=ON'); $p2->exec('PRAGMA busy_timeout=8000');
-      try{ $p2->query('PRAGMA journal_mode=WAL')->fetchAll(); }catch(Throwable $e){}
-      $p2->exec('PRAGMA synchronous=FULL');
-      $GLOBALS['GG_DATA_DIR_OVERRIDE']=$cfg;
-      $rp2=realpath($cfg)?:$cfg;
-      if($wr&&strpos($rp2.DIRECTORY_SEPARATOR,$wr.DIRECTORY_SEPARATOR)===0){ $GLOBALS['GG_DATA_IN_WEBROOT']=true; protect_data_dir(); }
-      $p=$p2;
+      try{
+        $p2=new PDO('sqlite:'.$cfg.'/gestgam.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
+        $p2->exec('PRAGMA foreign_keys=ON'); $p2->exec('PRAGMA busy_timeout=8000');
+        try{ $p2->query('PRAGMA journal_mode=WAL')->fetchAll(); }catch(Throwable $e){}
+        $p2->exec('PRAGMA synchronous=FULL');
+        /* Sonda antes de cambiar: la base configurada debe ser legible,
+           tener las tablas de GestGam y ser escribible por el servidor
+           (SQLite con WAL necesita escribir en el fichero Y en la carpeta).
+           Si no lo es, no se cambia: se sigue con la de arranque y se deja
+           el motivo en GG_DATA_DIR_ERROR (visible en Ajustes), en vez de
+           dejar la app muerta con un "Error interno de datos". */
+        $usable=is_writable($cfg)&&is_writable($cfg.'/gestgam.sqlite')
+          &&(int)$p2->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('settings','records')")->fetchColumn()>=1;
+        if(!$usable) throw new RuntimeException('la carpeta o la base de datos no son escribibles por el servidor, o la base está incompleta');
+        $GLOBALS['GG_DATA_DIR_OVERRIDE']=$cfg;
+        $rp2=realpath($cfg)?:$cfg;
+        if($wr&&strpos($rp2.DIRECTORY_SEPARATOR,$wr.DIRECTORY_SEPARATOR)===0){ $GLOBALS['GG_DATA_IN_WEBROOT']=true; protect_data_dir(); }
+        $p=$p2;
+      }catch(Throwable $e){
+        $GLOBALS['GG_DATA_DIR_ERROR']='La carpeta de datos configurada ('.$cfg.') no se pudo usar ('.$e->getMessage().'): se sigue usando la de arranque.';
+        error_log('GestGam data_dir: '.$GLOBALS['GG_DATA_DIR_ERROR']);
+      }
     }
   }
   /* Migración ligera de índices (una sola vez por base de datos): las
@@ -2190,7 +2204,7 @@ function a_user_set_password(array $in,array $u){
 function a_user_logout_all(array $in,array $u){ need($u,['Admin']); $id=(int)($in['id']??0); q('DELETE FROM sessions WHERE user_id=?',[$id]); audit('user_logout_all','users',$id,null,$u); return []; }
 function settings_all():array{
   $d=['org_nombre'=>'Asociación','mail_from'=>'','max_horas_dia'=>'12','retencion_anios'=>'5','require_2fa_privileged'=>'1','app_url'=>'','data_dir'=>''];
-  foreach($d as $k=>$v) $d[$k]=(string)setting($k,$v); $d['data_dir_actual']=data_dir();
+  foreach($d as $k=>$v) $d[$k]=(string)setting($k,$v); $d['data_dir_actual']=data_dir(); $d['data_dir_error']=(string)($GLOBALS['GG_DATA_DIR_ERROR']??'');
   $d['data_en_webroot']=!empty($GLOBALS['GG_DATA_IN_WEBROOT']);
   $doc=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false;
   $d['migracion_sugerida']=$doc?dirname($doc).'/gestgam_data':'';
@@ -2212,6 +2226,7 @@ function a_settings_save(array $in,array $u){
   tx(function() use($new,$u){ foreach($new as $k=>$v) set_setting($k,$v); audit('settings',null,null,['claves'=>array_keys($new)],$u); });
   $aviso='';
   if($new['data_dir']!==''&&!is_file($new['data_dir'].'/gestgam.sqlite')) $aviso='La carpeta de datos configurada no existe o no contiene gestgam.sqlite: se seguirá usando la actual hasta que exista.';
+  elseif($new['data_dir']!==''&&(!is_writable($new['data_dir'])||!is_writable($new['data_dir'].'/gestgam.sqlite'))) $aviso='La carpeta de datos configurada no es escribible por el servidor (permisos): se seguirá usando la actual hasta que lo sea. La carpeta y gestgam.sqlite deben poder escribirlos el usuario de PHP.';
 
   return ['settings'=>settings_all(),'aviso_data_dir'=>$aviso];
 }

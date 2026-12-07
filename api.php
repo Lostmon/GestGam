@@ -4,7 +4,32 @@
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
  */
-const GG_VERSION='2.0.7';
+/* ÍNDICE (líneas aproximadas; cada sección empieza con un banner
+   ===== N. Nombre =====). La cabecera inicial describe el despliegue.
+   1. Cabecera y versión — línea 32
+   2. Carpeta de datos y base de datos — línea 49
+   3. HTTP y seguridad — línea 153
+   4. Roles y permisos básicos — línea 182
+   5. Ajustes y cifrado — línea 190
+   6. Contraseñas y 2FA — línea 208
+   7. Límites y auditoría — línea 247
+   8. Sesión y usuarios — línea 259
+   9. Esquema, permisos y proyección (can() y regla_pasar_asistencia() aquí) — línea 289
+   10. Hooks y automatizaciones — línea 624
+   11. Escritura — línea 831
+   12. Acciones de cuenta — línea 968
+   13. Voluntarios — línea 1083
+   14. CRUD genérico — línea 1182
+   15. Actividades y asistencia — línea 1280
+   16. Horas, entradas, cuotas e importación — línea 1380
+   17. RGPD — línea 1470
+   18. Búsqueda, panel e informes — línea 1549
+   19. Público, archivos, email y usuarios — línea 1833
+   20. Ajustes y migración de datos — línea 1998
+   21. Auditoría y copias — línea 2140
+   22. Salud, mantenimiento, CLI y router — línea 2238
+*/
+const GG_VERSION='2.0.9';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -21,6 +46,8 @@ function je($x):string{ return json_encode($x,JSON_UNESCAPED_UNICODE|JSON_UNESCA
 function jd($s){ return is_string($s)?json_decode($s,true):null; }
 
 /* ---------- Rutas, base de datos y transacciones ---------- */
+/* ===== 2. Carpeta de datos y base de datos ===== */
+
 function data_dir():string{
   /* La carpeta configurada en Ajustes (resuelta por db()): tiene prioridad. */
   if(!empty($GLOBALS['GG_DATA_DIR_OVERRIDE'])) return $GLOBALS['GG_DATA_DIR_OVERRIDE'];
@@ -123,6 +150,8 @@ function migrate():void{
 }
 
 /* ---------- Utilidades de petición ---------- */
+/* ===== 3. HTTP y seguridad ===== */
+
 function client_ip():string{
   $ip=$_SERVER['REMOTE_ADDR']??'0.0.0.0'; $tp=getenv('GESTGAM_TRUSTED_PROXY');
   if($tp&&in_array($ip,array_map('trim',explode(',',$tp)),true)&&!empty($_SERVER['HTTP_X_FORWARDED_FOR'])){
@@ -150,12 +179,16 @@ function origin_ok():bool{
   return $h&&strcasecmp($oh,$host)===0;
 }
 function json_out(array $d,int $code=200):void{ http_response_code($code); echo je($d); exit; }
+/* ===== 4. Roles y permisos básicos ===== */
+
 function has_role(array $u,array $r):bool{ return (bool)array_intersect($u['roles'],$r); }
 function role_in(array $u,array $r):bool{ return has_role($u,$r); }
 function is_priv(array $u):bool{ return has_role($u,PRIV); }
 function need(array $u,array $r):void{ if(!has_role($u,$r)) fail('No tienes permiso para esta acción',403); }
 
 /* ---------- Ajustes, claves y criptografía ---------- */
+/* ===== 5. Ajustes y cifrado ===== */
+
 function setting(string $k,$d=null){ $v=qv('SELECT v FROM settings WHERE k=?',[$k]); return $v===null?$d:$v; }
 function set_setting(string $k,string $v):void{ q('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v',[$k,$v]); }
 function app_key(string $label):string{
@@ -172,6 +205,8 @@ function dec(string $b,string $label='enc'){
   $p=openssl_decrypt(substr($r,28),'aes-256-gcm',app_key($label),OPENSSL_RAW_DATA,substr($r,0,12),substr($r,12,16),'gg');
   return $p===false?null:$p;
 }
+/* ===== 6. Contraseñas y 2FA ===== */
+
 function pw_pre(string $p):string{ return base64_encode(hash_hmac('sha256',$p,app_key('pepper'),true)); }
 function pw_hash(string $p):string{
   $pre=pw_pre($p);
@@ -209,6 +244,8 @@ function recovery_new():array{
 }
 
 /* ---------- Límite de intentos, auditoría y sesiones ---------- */
+/* ===== 7. Límites y auditoría ===== */
+
 function rl_hits(string $kind,string $k,int $win):int{ return (int)qv('SELECT COUNT(*) FROM attempts WHERE kind=? AND k=? AND ts>?',[$kind,$k,time()-$win]); }
 function rl_add(string $kind,string $k):void{ q('INSERT INTO attempts(kind,ip,k,ts) VALUES(?,?,?,?)',[$kind,client_ip(),$k,time()]); }
 function audit(string $action,?string $col=null,$rid=null,$detail=null,?array $u=null):void{
@@ -219,6 +256,8 @@ function audit(string $action,?string $col=null,$rid=null,$detail=null,?array $u
     q('INSERT INTO audit(ts,user_id,email,ip,action,col,rid,detail,prev,hash) VALUES(?,?,?,?,?,?,?,?,?,?)',array_merge($row,[$prev,$h]));
   });
 }
+/* ===== 8. Sesión y usuarios ===== */
+
 function auth():array{
   static $c=null; if($c!==null) return $c;
   $tok=$_COOKIE['gg_sid']??''; if(!is_string($tok)||!preg_match('/^[a-f0-9]{64}$/',$tok)) fail('No autenticado',401,['code'=>'auth']);
@@ -237,7 +276,7 @@ function session_new(array $u):string{
 }
 function needs2fa(array $u):bool{ return setting('require_2fa_privileged','1')==='1'&&is_priv($u)&&empty($u['totp_secret']); }
 function me_payload(array $u):array{
-  return ['id'=>(int)$u['id'],'email'=>$u['email'],'nombre'=>$u['nombre'],'roles'=>$u['roles'],'totp'=>!empty($u['totp_secret']),'must_enroll_2fa'=>needs2fa($u),'csrf'=>$u['csrf'],'org'=>setting('org_nombre','Asociación'),'idioma'=>setting('idioma','es')];
+  return ['id'=>(int)$u['id'],'email'=>$u['email'],'nombre'=>$u['nombre'],'roles'=>$u['roles'],'totp'=>!empty($u['totp_secret']),'must_enroll_2fa'=>needs2fa($u),'csrf'=>$u['csrf'],'org'=>setting('org_nombre','Asociación'),'idioma'=>setting('idioma','es'),'data_en_webroot'=>!empty($GLOBALS['GG_DATA_IN_WEBROOT'])];
 }
 function user_by_email(string $e){ $u=q1('SELECT * FROM users WHERE email=?',[strtolower($e)]); if($u) $u['roles']=jd($u['roles'])?:['Lector']; return $u; }
 function reauth(array $u,array $in):void{
@@ -247,6 +286,8 @@ function reauth(array $u,array $in):void{
 }
 
 /* ---------- Esquema: define campos, permisos y reglas de cada colección ---------- */
+/* ===== 9. Esquema, permisos y proyección ===== */
+
 function P($a,$e,$v,$s,$l,$j=''):array{ return ['Admin'=>$a,'Editor'=>$e,'Voluntario'=>$v,'Socio'=>$s,'Lector'=>$l,'Junta'=>$j]; }
 /* Catalán: etiquetas del esquema ES->CA. Solo etiquetas ('l'), nunca valores de enum (son datos). */
 function i18n_ca():array{ static $m=null; if($m!==null) return $m; $m=[
@@ -284,6 +325,10 @@ function i18n_ca():array{ static $m=null; if($m!==null) return $m; $m=[
 function traducir_esquema(array &$S):void{ if(setting('idioma','es')!=='ca') return; $m=i18n_ca();
   foreach($S as &$c){ if(isset($c['l'])&&isset($m[$c['l']])) $c['l']=$m[$c['l']];
     if(!empty($c['f'])&&is_array($c['f'])) foreach($c['f'] as &$f) if(isset($f['l'])&&isset($m[$f['l']])) $f['l']=$m[$f['l']]; } }
+/* Esquema dirigido por servidor: cada colección define sus campos,
+   permisos y traducción. Cambiar un campo aquí cambia listados,
+   formularios, informes y proyección a la vez. Un campo nuevo debe
+   añadirse con su traducción en i18n_ca() y su validación en vfield(). */
 function schema():array{
   static $S=null; if($S!==null) return $S;
   $s=fn($l,$m=120,$r=0)=>['t'=>'s','l'=>$l,'max'=>$m,'req'=>$r];
@@ -334,7 +379,18 @@ function schema():array{
       'grupos'=>$refs('Grupos','grupos',5),'actividades'=>$refs('Actividades','actividades',20),
       'fecha_inicio'=>$d('Fecha de inicio'),'fecha_fin'=>$d('Fecha de fin'),
       'presupuesto'=>$n('Presupuesto (€)',0,10000000),'prioridad'=>$en('Prioridad',['Baja','Media','Alta'],'Media',1),
+      'objetivos'=>$x('Objetivos',1000),'resultados'=>$x('Resultados esperados',1000),
+      'avance'=>$n('Avance (%)',0,100),
       'notas'=>$x('Notas',1000)],
+      'r'=>P('all','all','auth','auth','auth'),'own'=>['responsable_email'],
+      'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
+  'fases'=>['l'=>'Fases de proyecto','title'=>['titulo'],'f'=>[
+      'proyecto_id'=>$ref('Proyecto','proyectos',1),
+      'titulo'=>$s('Título',120,1),'descripcion'=>$x('Descripción',600),
+      'fecha_inicio'=>$d('Fecha de inicio'),'fecha_fin'=>$d('Fecha de fin'),
+      'estado'=>$en('Estado',['Pendiente','En curso','Completada','Cancelada'],'Pendiente',1),
+      'responsable_email'=>$em('Responsable')+['pick'=>'voluntarios'],
+      'notas'=>$x('Notas',600)],
       'r'=>P('all','all','auth','auth','auth'),'own'=>['responsable_email'],
       'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'asistencias'=>['l'=>'Asistencias','title'=>['actividad_id'],'f'=>['actividad_id'=>$ref('Actividad','actividades',1),'socio_id'=>$ref('Socio','socios'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'fecha'=>$d('Fecha de la sesión'),'presente'=>$b('Presente'),'justificada'=>$b('Falta justificada'),'nota'=>$s('Nota',200)],
@@ -380,9 +436,19 @@ function schema():array{
   'economia'=>['l'=>'Economía','title'=>['concepto'],'f'=>[
      'tipo'=>$en('Tipo',['Ingreso','Gasto'],'Gasto',1),'fecha'=>$d('Fecha',1),'concepto'=>$s('Concepto',160,1),'importe'=>$n('Importe (€)',0.01,10000000,1),
      'categoria'=>$s('Categoría',60),'subvencion_id'=>$ref('Subvención','subvenciones'),
-     'proyecto_id'=>$ref('Proyecto','proyectos'),'grupo_id'=>$ref('Grupo','grupos'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'actividad_id'=>$ref('Actividad','actividades'),'socio_id'=>$ref('Socio','socios'),'factura'=>$f('Factura'),'estado'=>$en('Estado',['Previsto','Confirmado'],'Confirmado',1)],
+     'proyecto_id'=>$ref('Proyecto','proyectos'),'grupo_id'=>$ref('Grupo','grupos'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'actividad_id'=>$ref('Actividad','actividades'),'socio_id'=>$ref('Socio','socios'),'factura'=>$f('Factura'),
+     'proveedor'=>$s('Proveedor',120),'vencimiento'=>$d('Vencimiento'),'metodo'=>$en('Método',['Efectivo','Transferencia','Bizum','Otro']),'notas'=>$x('Notas',500),
+     'estado'=>$en('Estado',['Previsto','Confirmado'],'Confirmado',1)],
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
-     'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','factura','estado']],
+     'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','factura','proveedor','vencimiento','metodo','notas','estado']],
+  'presupuestos'=>['l'=>'Presupuestos','title'=>['categoria','anio'],'f'=>[
+      'anio'=>$i('Año',2000,2100,1),
+      'categoria'=>$s('Categoría',60,1),
+      'tipo'=>$en('Tipo',['Ingreso','Gasto'],'Gasto',1),
+      'proyecto_id'=>$ref('Proyecto','proyectos'),'grupo_id'=>$ref('Grupo','grupos'),
+      'importe_previsto'=>$n('Importe previsto (€)',0,10000000,1),
+      'notas'=>$x('Notas',500)],
+      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'subvenciones'=>['l'=>'Subvenciones','title'=>['nombre'],'f'=>[
      'nombre'=>$s('Nombre',150,1),'entidad'=>$s('Entidad',120),'proyecto_id'=>$ref('Proyecto','proyectos'),'grupo_id'=>$ref('Grupo','grupos'),'importe_solicitado'=>$n('Solicitado (€)',0,10000000),'importe_concedido'=>$n('Concedido (€)',0,10000000),
      'estado'=>$en('Estado',['Solicitada','Concedida','Denegada','Justificada'],'Solicitada',1),'fecha_solicitud'=>$d('Solicitud'),'fecha_limite'=>$d('Límite de justificación'),
@@ -534,11 +600,8 @@ function coord_ok(string $col,array $r,array $u):bool{
 function can_see(string $col,array $r,array $u,string $scope):bool{
   $S=schema()[$col];
   if($scope==='all') return true;
-  /* Economía del coordinador: movimientos de sus grupos y de las actividades de sus grupos. */
-  if($col==='economia'&&has_role($u,['Voluntario'])){ $d=$r['data'];
-    if((int)($d['grupo_id']??0)>0&&in_array((int)$d['grupo_id'],my_groups($u),true)) return true;
-    $aid=(int)($d['actividad_id']??0);
-    if($aid>0){ $a=rec_get('actividades',$aid); if($a&&array_intersect(array_map('intval',(array)($a['data']['grupos']??[])),my_groups($u))) return true; } }
+  /* Economía del coordinador: movimientos de sus grupos y de las actividades de sus grupos. La regla vive en can('ver_economia'). */
+  if($col==='economia'&&can($u,'ver_economia','economia',['data'=>$r['data']])) return true;
   if($scope==='') return false;
   if($col==='comentarios'){ $t=rec_get('tareas',(int)($r['data']['tarea_id']??0)); return $t&&can_see('tareas',$t,$u,read_scope('tareas',$u)); }
   if($col==='documentos'){ $d=$r['data']; if(!empty($d['publico'])) return true;
@@ -576,6 +639,8 @@ function clinical_check(string $col,string $campo,string $texto,bool $confirmado
   if(!$confirmado) fail('Este texto parece contener un dato clínico ('.$campo.'). Revisa que no sea información de salud; si es necesario guardarlo tal cual, confirma el aviso.',422,['code'=>'clinical_warning','campo'=>$campo]);
   audit('clinical_override',$col,$id,['campo'=>$campo],$u);
 }
+/* ===== 10. Hooks y automatizaciones ===== */
+
 function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,array $in=[]):void{
   $today=date('Y-m-d');
   switch($col){
@@ -634,6 +699,14 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
      break;
    case 'proyectos':
      if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser posterior a la de inicio',422);
+     break;
+   case 'fases':
+     if(!empty($d['proyecto_id'])&&!rec_get('proyectos',(int)$d['proyecto_id'])) fail('Proyecto no encontrado',404);
+     if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser posterior a la de inicio',422);
+     break;
+   case 'presupuestos':
+     if(!empty($d['proyecto_id'])&&!rec_get('proyectos',(int)$d['proyecto_id'])) fail('Proyecto no encontrado',404);
+     if(!empty($d['grupo_id'])&&!rec_get('grupos',(int)$d['grupo_id'])) fail('Grupo no encontrado',404);
      break;
   case 'horas':
     if(!is_priv($u)){
@@ -745,6 +818,77 @@ function sync_sesion_horas(int $sesion_id,array $d,array $u):void{
 /* Un coordinador (Voluntario) puede crear documentos y movimientos SOLO
    vinculados a sus grupos o a actividades de sus grupos. Cualquier otro
    destino se rechaza; el resto de campos quedan fuera de 'cf' y se ignoran. */
+/* Puerta única de permisos: una sola función para las acciones que
+   mezclaban RBAC, proyección y lógica de coordinador. Devuelve
+   true/false; quien llama elige el mensaje de error. Acciones:
+   - 'upload': Admin/Editor, o coordinador con destino válido.
+   - 'ver_documento': Admin/Editor, quien lo subió, o algún registro
+     visible que lo referencia (primero la colección de la subida).
+   - 'pasar_asistencia': delega en regla_pasar_asistencia(). No pasa por
+     el filtro Voluntario: un responsable (Junta) puede pasar lista de
+     su actividad. ctx: 'actividad' (registro) o 'actividad_id',
+     'grupo' (registro) o 'grupo_id', 'conGrupo'.
+   - 'ver_economia': coordinador del grupo del movimiento o de la
+     actividad relacionada. ctx: 'data' (datos del registro) o
+     'grupo_id'/'actividad_id' directos.
+   El resto de permisos (lectura de colecciones, crear, editar, borrar)
+   siguen en read_scope()/can_see(). */
+function can(array $u,string $accion,?string $col=null,array $ctx=[]):bool{
+  if(is_priv($u)) return true;
+  if($accion==='pasar_asistencia'){
+    $a=$ctx['actividad']??null;
+    if(!is_array($a)){ $aid=(int)($ctx['actividad_id']??0); $a=$aid>0?rec_get('actividades',$aid):null; }
+    if(!is_array($a)) return false;
+    $g=$ctx['grupo']??null;
+    if(!is_array($g)&&!empty($ctx['grupo_id'])) $g=rec_get('grupos',(int)$ctx['grupo_id']);
+    $conGrupo=!empty($ctx['conGrupo'])||!empty($ctx['grupo_id'])||$g!==null;
+    return regla_pasar_asistencia($a,$g,$u,$conGrupo)===null;
+  }
+  if(!has_role($u,['Voluntario'])) return false;
+  if($accion==='upload'){
+    if($col==='documentos') return coord_can_add('documentos',['entidad'=>(string)($ctx['entidad']??''),'entidad_id'=>(int)($ctx['entidad_id']??0)],$u);
+    if($col==='economia') return coord_can_add('economia',['grupo_id'=>(int)($ctx['grupo_id']??0),'actividad_id'=>(int)($ctx['actividad_id']??0)],$u);
+    return false;
+  }
+  if($accion==='ver_documento'){
+    $fid=(int)($ctx['file_id']??0); if($fid<=0) return false;
+    /* La fila de files ya la trae a_file(); si no, se consulta. */
+    $f=$ctx['file']??null; if(!is_array($f)||(int)($f['id']??0)!==$fid) $f=q1('SELECT * FROM files WHERE id=?',[$fid]);
+    if(!$f) return false;
+    /* Quien lo subió puede descargarlo aunque aún no esté vinculado a un registro. */
+    if((int)($f['owner_id']??0)===(int)$u['id']) return true;
+    /* Primero la colección de la subida (el caso normal); después el
+       resto, por si el archivo se reutilizó en otra colección. */
+    $sch=schema(); $cols=array_keys($sch);
+    $orden=array_values(array_unique(array_merge([(string)($f['col']??'')],$cols)));
+    foreach($orden as $cc){ if(!isset($sch[$cc])) continue; foreach($sch[$cc]['f']??[] as $k=>$sp) if(($sp['t']??'')==='f') foreach(rec_all($cc) as $r) if((int)($r['data'][$k]??0)===$fid&&can_see($cc,$r,$u,read_scope($cc,$u))) return true; }
+    return false;
+  }
+  if($accion==='ver_economia'){
+    $d=(array)($ctx['data']??$ctx);
+    if((int)($d['grupo_id']??0)>0&&in_array((int)$d['grupo_id'],my_groups($u),true)) return true;
+    $aid=(int)($d['actividad_id']??0);
+    if($aid>0){ $a=rec_get('actividades',$aid); if($a&&array_intersect(array_map('intval',(array)($a['data']['grupos']??[])),my_groups($u))) return true; }
+    return false;
+  }
+  return false;
+}
+
+/* Regla de asistencia (sugerencia 1): quién puede pasar lista de una
+   actividad. Devuelve null si puede, o ['msg'=>...,'code'=>...].
+   No comprueba que el grupo exista ni que pertenezca a la actividad:
+   eso lo hace a_asistencia_save() con sus propios mensajes.
+   $conGrupo=true cuando la petición trae grupo_id (aunque el grupo aún
+   no se haya cargado). */
+function regla_pasar_asistencia(array $a,?array $g,array $u,bool $conGrupo):?array{
+  if(!act_for($a,$u)) return ['msg'=>'No puedes gestionar la asistencia de esta actividad','code'=>403];
+  if($conGrupo&&$g!==null&&!is_priv($u)&&strcasecmp((string)($a['data']['responsable_email']??''),$u['email'])!==0&&!in_array((int)$g['id'],array_map('intval',(array)my_groups($u)),true)) return ['msg'=>'Solo puedes gestionar la asistencia de los grupos que coordinas','code'=>403];
+  if(!$conGrupo&&!empty($a['data']['grupos'])&&!is_priv($u)&&strcasecmp((string)($a['data']['responsable_email']??''),$u['email'])!==0) return ['msg'=>'Indica el grupo: esta actividad tiene grupos y solo puedes pasar lista de los que coordinas','code'=>422];
+  return null;
+}
+
+/* ===== 11. Escritura ===== */
+
 function coord_can_add(string $col,array $in,array $u):bool{
   if(!has_role($u,['Voluntario'])) return false;
   if($col==='documentos'){
@@ -880,6 +1024,8 @@ function rec_delete(string $col,int $id,array $u):void{
 }
 
 /* ---------- Acciones: sesión y cuenta ---------- */
+/* ===== 12. Acciones de cuenta ===== */
+
 function login_fail(string $email):void{ $ip=client_ip(); rl_add('login','ip:'.$ip); rl_add('login','em:'.$email); rl_add('login','pr:'.$ip.'|'.$email); }
 function a_login(array $in,$u0){
   $email=strtolower(trim((string)($in['email']??''))); $pass=(string)($in['password']??''); $ip=client_ip();
@@ -993,6 +1139,8 @@ function a_schema(array $in,array $u){
 /* Datos de la ficha de voluntario: manda la ficha de socio si tiene datos, pero si su
    email o nombre están VACÍOS se usa el del usuario. ?? solo cubre null, no ''.
    Sin este fallback, una persona con socio sin email nunca aparecía en Voluntarios. */
+/* ===== 13. Voluntarios ===== */
+
 function vol_datos(array $u, ?array $srec):array{
   $semail=trim((string)($srec['data']['email']??''));
   $vemail=strtolower($semail!==''?$semail:trim((string)($u['email']??'')));
@@ -1090,6 +1238,8 @@ function a_voluntario_materializar(array $in,array $u){
   });
   $vr=rec_get('voluntarios',$rid); return ['rec'=>out_rec($vr,project('voluntarios',$vr,$u))];
 }
+/* ===== 14. CRUD genérico ===== */
+
 function a_list(array $in,array $u){
   $col=(string)($in['col']??''); $S=schema()[$col]??fail('Colección desconocida',404);
   $scope=read_scope($col,$u); if($scope==='') fail('No tienes acceso a esta sección',403);
@@ -1186,6 +1336,8 @@ function a_restore(array $in,array $u){
 }
 
 /* ---------- Acciones de negocio ---------- */
+/* ===== 15. Actividades y asistencia ===== */
+
 function act_socios(array $a,?int $gid=null):array{
   $gr=$gid!==null?[$gid]:($a['data']['grupos']??[]); $o=[];
   foreach(rec_all('socios') as $s){ if(($s['data']['estado']??'')==='Baja') continue; if(array_intersect($s['data']['grupos']??[],$gr)) $o[$s['id']]=trim(($s['data']['nombre']??'').' '.($s['data']['apellidos']??'')); }
@@ -1219,12 +1371,13 @@ function asis_status($v):array{
 function asis_estado(array $d):string{ return !empty($d['presente'])?'Presente':(!empty($d['justificada'])?'Justificada':'Ausente'); }
 function a_asistencia_get(array $in,array $u){
   $a=rec_get('actividades',(int)($in['actividad_id']??0)); if(!$a) fail('Actividad no encontrada',404);
-  if(!act_for($a,$u)) fail('No puedes gestionar la asistencia de esta actividad',403);
-  $g=null; if(!empty($in['grupo_id'])){ $g=rec_get('grupos',(int)$in['grupo_id']); if(!$g) fail('Grupo no encontrado',404); if(!in_array((int)$g['id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('Ese grupo no pertenece a la actividad',422); if(!is_priv($u)&&strcasecmp((string)($a['data']['responsable_email']??''),$u['email'])!==0&&!in_array((int)$g['id'],array_map('intval',(array)my_groups($u)),true)) fail('Solo puedes gestionar la asistencia de los grupos que coordinas',403); }
-  /* Sin grupo_id no se puede operar sobre una actividad con grupos:
-     un coordinador del grupo A vería/modificaría socios del grupo B.
-     Solo el responsable general o Admin/Editor pueden operar sin grupo. */
-  if($g===null&&!empty($a['data']['grupos'])&&!is_priv($u)&&strcasecmp((string)($a['data']['responsable_email']??''),$u['email'])!==0) fail('Indica el grupo: esta actividad tiene grupos y solo puedes pasar lista de los que coordinas',422);
+  /* Quién puede ver/pasar lista: regla_pasar_asistencia() (la misma que
+     a_asistencia_save). Sin grupo_id no se puede operar sobre una
+     actividad con grupos: un coordinador del grupo A vería/modificaría
+     socios del grupo B. */
+  $conGrupo=!empty($in['grupo_id']);
+  if($r=regla_pasar_asistencia($a,null,$u,$conGrupo)) fail($r['msg'],$r['code']);
+  $g=null; if($conGrupo){ $g=rec_get('grupos',(int)$in['grupo_id']); if(!$g) fail('Grupo no encontrado',404); if(!in_array((int)$g['id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('Ese grupo no pertenece a la actividad',422); if($r=regla_pasar_asistencia($a,$g,$u,true)) fail($r['msg'],$r['code']); }
   $fechas=asis_fechas($a,$g);
   $fecha=(string)($in['fecha']??''); if($fecha===''||!in_array($fecha,$fechas,true)) $fecha=$fechas?asis_fecha_defecto($fechas):'';
   $soc=[]; foreach(act_socios($a,$g?(int)$g['id']:null) as $id=>$n) $soc[]=['id'=>$id,'nombre'=>$n];
@@ -1240,16 +1393,21 @@ function a_asistencia_get(array $in,array $u){
     'grupo_dias'=>$g?(array)($g['data']['dias']??[]):null,'grupo_nombre'=>$g?($g['data']['nombre']??''):null,
     'fechas'=>$fechas,'fecha'=>$fecha,'socios'=>$soc,'marks'=>(object)$marks,'voluntarios'=>$vol,'vmarks'=>(object)$vmarks];
 }
+/* Pasar lista: la regla de quién puede operar vive en
+   regla_pasar_asistencia(); aquí solo se validan grupo, fechas y marcas.
+   El grupo es obligatorio cuando la actividad tiene grupos y el usuario
+   no es Admin/Editor ni responsable. */
 function a_asistencia_save(array $in,array $u){
   $a=rec_get('actividades',(int)($in['actividad_id']??0)); if(!$a) fail('Actividad no encontrada',404);
-  if(!act_for($a,$u)) fail('No puedes gestionar la asistencia de esta actividad',403);
+  /* Quién puede pasar lista: regla_pasar_asistencia(). Sin grupo_id no se
+     puede operar sobre una actividad con grupos: un coordinador del grupo
+     A vería/modificaría socios del grupo B. Solo el responsable general o
+     Admin/Editor pueden operar sin grupo. */
+  $conGrupo=!empty($in['grupo_id']);
+  if($r=regla_pasar_asistencia($a,null,$u,$conGrupo)) fail($r['msg'],$r['code']);
   $marks=$in['marks']??null; if(!is_array($marks)||count($marks)>500) fail('Marcas no válidas',422);
   $vmarks=$in['vmarks']??[]; if(!is_array($vmarks)||count($vmarks)>500) fail('Marcas no válidas',422);
-  $g=null; if(!empty($in['grupo_id'])){ $g=rec_get('grupos',(int)$in['grupo_id']); if(!$g) fail('Grupo no encontrado',404); if(!in_array((int)$g['id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('Ese grupo no pertenece a la actividad',422); if(!is_priv($u)&&strcasecmp((string)($a['data']['responsable_email']??''),$u['email'])!==0&&!in_array((int)$g['id'],array_map('intval',(array)my_groups($u)),true)) fail('Solo puedes gestionar la asistencia de los grupos que coordinas',403); }
-  /* Sin grupo_id no se puede operar sobre una actividad con grupos:
-     un coordinador del grupo A vería/modificaría socios del grupo B.
-     Solo el responsable general o Admin/Editor pueden operar sin grupo. */
-  if($g===null&&!empty($a['data']['grupos'])&&!is_priv($u)&&strcasecmp((string)($a['data']['responsable_email']??''),$u['email'])!==0) fail('Indica el grupo: esta actividad tiene grupos y solo puedes pasar lista de los que coordinas',422);
+  $g=null; if($conGrupo){ $g=rec_get('grupos',(int)$in['grupo_id']); if(!$g) fail('Grupo no encontrado',404); if(!in_array((int)$g['id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('Ese grupo no pertenece a la actividad',422); if($r=regla_pasar_asistencia($a,$g,$u,true)) fail($r['msg'],$r['code']); }
   $fechas=asis_fechas($a,$g);
   $fecha=(string)($in['fecha']??'');
   if($fecha===''||!in_array($fecha,$fechas,true)) fail('Esa fecha no es una sesión de esta actividad',422);
@@ -1279,6 +1437,8 @@ function a_asistencia_save(array $in,array $u){
   });
   return [];
 }
+/* ===== 16. Horas, entradas, cuotas e importación ===== */
+
 function a_hora_validar(array $in,array $u){
   need($u,PRIV); $est=(string)($in['estado']??''); if(!in_array($est,['Validada','Rechazada'],true)) fail('Estado no válido',422);
   $motivo=mb_substr(trim((string)($in['motivo']??'')),0,200); if($est==='Rechazada'&&$motivo==='') fail('Indica el motivo del rechazo',422);
@@ -1367,6 +1527,8 @@ function a_importar_socios(array $in,array $u){
    Se aplica también al Admin: la exportación es un documento para la
    persona interesada; en la interfaz el Admin sigue viendo el registro
    completo. */
+/* ===== 17. RGPD ===== */
+
 function gdpr_project(string $col,array $r):array{
   $allow=['acompanamientos'=>['fecha_inicio','estado'],'acompanamiento_sesiones'=>['fecha','duracion_min','horas']];
   return array_intersect_key($r['data'],array_flip($allow[$col]??[]));
@@ -1444,6 +1606,8 @@ function a_retencion_lista(array $in,array $u){
   foreach(rec_all('socios') as $r){ $d=$r['data']; if(($d['estado']??'')==='Baja'&&empty($d['anonimizado'])&&!empty($d['fecha_baja'])&&$d['fecha_baja']<$lim) $o[]=['id'=>$r['id'],'nombre'=>trim(($d['nombre']??'').' '.($d['apellidos']??'')),'fecha_baja'=>$d['fecha_baja']]; }
   return ['socios'=>$o,'limite'=>$lim];
 }
+/* ===== 18. Búsqueda, panel e informes ===== */
+
 function title_of(string $col,array $d):string{ $p=[]; foreach(schema()[$col]['title']??[] as $k) if(isset($d[$k])) $p[]=(string)$d[$k]; return $p?implode(' ',$p):'#'; }
 function a_search(array $in,array $u){
   $qs=mb_strtolower(trim((string)($in['q']??''))); if(mb_strlen($qs)<2) return ['results'=>[]];
@@ -1696,6 +1860,48 @@ function a_informe_categoria(array $in,array $u){
   return ['informe_categoria'=>['titulo'=>$tit,'subtitulo'=>$sub,'resumen'=>$res,'secciones'=>$secs]];
 }
 
+
+/* Estadísticas: agregados para gráficos (socios, actividades, voluntariado, economía, proyectos). */
+function a_estadisticas(array $in,array $u){
+  need($u,array_merge(PRIV,['Junta'])); /* Junta: informe agregado y de solo lectura */
+  $y=(int)($in['anio']??date('Y')); if($y<2000||$y>2100) fail('Año no válido',422);
+  $ys=(string)$y;
+  $inY=function(string $f) use($ys){ return $f!==''&&substr($f,0,4)===$ys; };
+  $meses=[]; for($m=1;$m<=12;$m++) $meses[]=sprintf('%04d-%02d',$y,$m);
+  $etqMes=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  $socios=[]; $sociosAlta=0; $altasMes=array_fill_keys($meses,0); $asisSocio=[];
+  foreach(rec_all('socios') as $x){ $d=$x['data']; $socios[$x['id']]=$d; if(($d['estado']??'')==='Alta') $sociosAlta++; $m=substr($d['fecha_alta']??'',0,7); if(isset($altasMes[$m])) $altasMes[$m]++; }
+  $asisAct=[]; $actInfo=[]; $actMes=array_fill_keys($meses,0); $actReal=0; $actCanc=0; $actTot=0;
+  foreach(rec_all('actividades') as $x){ $d=$x['data']; $actInfo[$x['id']]=$d; $actTot++; if($inY($d['fecha']??'')){ $m=substr($d['fecha'],0,7); if(isset($actMes[$m])) $actMes[$m]++; if(($d['estado']??'')==='Realizada') $actReal++; if(($d['estado']??'')==='Cancelada') $actCanc++; } }
+  foreach(rec_all('asistencias') as $x){ $d=$x['data']; if(empty($d['presente'])) continue; $sid=(int)($d['socio_id']??0); if($sid>0) $asisSocio[$sid]=($asisSocio[$sid]??0)+1; $aid=(int)($d['actividad_id']??0); if($aid>0) $asisAct[$aid]=($asisAct[$aid]??0)+1; }
+  arsort($asisSocio); $topSocios=[];
+  foreach(array_slice($asisSocio,0,10,true) as $sid=>$n){ $d=$socios[$sid]??null; if(!$d) continue; $topSocios[]=['nombre'=>trim(($d['nombre']??'').' '.($d['apellidos']??'')),'asistencias'=>$n]; }
+  arsort($asisAct); $topAct=[];
+  foreach(array_slice($asisAct,0,10,true) as $aid=>$n){ $d=$actInfo[$aid]??null; if(!$d) continue; $topAct[]=['titulo'=>$d['titulo']??'','fecha'=>$d['fecha']??'','asistencias'=>$n]; }
+  $horVal=0.0; $horPen=0.0; $horVol=[];
+  foreach(rec_all('horas') as $x){ $d=$x['data']; if(!$inY($d['fecha']??'')) continue; $h=(float)($d['horas']??0); $em=$d['persona_email']??''; if(($d['estado']??'')==='Validada'){ $horVal+=$h; $horVol[$em]=($horVol[$em]??0)+$h; } elseif(($d['estado']??'')==='Pendiente') $horPen+=$h; }
+  $volNom=[]; foreach(rec_all('voluntarios') as $x){ $volNom[$x['data']['email']??'']=$x['data']['nombre']??''; }
+  arsort($horVol); $topVol=[];
+  foreach(array_slice($horVol,0,10,true) as $em=>$h){ $topVol[]=['nombre'=>$volNom[$em]??$em,'horas'=>$h]; }
+  $ingMes=array_fill_keys($meses,0.0); $gasMes=array_fill_keys($meses,0.0); $porCat=[]; $porProyEco=[];
+  $gasTot=0.0; $ingTot=0.0;
+  foreach(rec_all('economia') as $x){ $d=$x['data']; if(!$inY($d['fecha']??'')||($d['estado']??'')!=='Confirmado') continue; $imp=(float)($d['importe']??0); $m=substr($d['fecha'],0,7); $esIng=($d['tipo']??'')==='Ingreso'; if($esIng){ $ingTot+=$imp; if(isset($ingMes[$m])) $ingMes[$m]+=$imp; } else { $gasTot+=$imp; if(isset($gasMes[$m])) $gasMes[$m]+=$imp; } $c=($d['categoria']??'')===''?'Sin categoría':$d['categoria']; $porCat[$c]=($porCat[$c]??0.0)+($esIng?$imp:-$imp); $pid=(int)($d['proyecto_id']??0); if(!isset($porProyEco[$pid])) $porProyEco[$pid]=['ing'=>0.0,'gas'=>0.0]; $porProyEco[$pid][$esIng?'ing':'gas']+=$imp; }
+  $prevIng=0.0; $prevGas=0.0;
+  foreach(rec_all('presupuestos') as $x){ $d=$x['data']; if((int)($d['anio']??0)!==$y) continue; if(($d['tipo']??'')==='Ingreso') $prevIng+=(float)($d['importe_previsto']??0); else $prevGas+=(float)($d['importe_previsto']??0); }
+  $fasesPorProy=[]; foreach(rec_all('fases') as $f){ $pid=(int)($f['data']['proyecto_id']??0); if(!isset($fasesPorProy[$pid])) $fasesPorProy[$pid]=['total'=>0,'ok'=>0]; $fasesPorProy[$pid]['total']++; if(($f['data']['estado']??'')==='Completada') $fasesPorProy[$pid]['ok']++; }
+  $proyEstado=[]; $avanceSum=0.0; $avanceN=0; $proyTabla=[];
+  foreach(rec_all('proyectos') as $x){ $d=$x['data']; $e=$d['estado']??'Planificado'; $proyEstado[$e]=($proyEstado[$e]??0)+1; if(isset($d['avance'])&&$d['avance']!==''){ $avanceSum+=(float)$d['avance']; $avanceN++; } $eco=$porProyEco[$x['id']]??['ing'=>0.0,'gas'=>0.0]; $fp=$fasesPorProy[$x['id']]??['total'=>0,'ok'=>0]; $proyTabla[]=['titulo'=>$d['titulo']??'','estado'=>$e,'presupuesto'=>(float)($d['presupuesto']??0),'gastado'=>$eco['gas'],'ingresado'=>$eco['ing'],'balance'=>$eco['ing']-$eco['gas'],'avance'=>isset($d['avance'])&&$d['avance']!==''?(float)$d['avance']:null,'fases'=>$fp['total'],'fases_completadas'=>$fp['ok']]; }
+  audit('estadisticas',null,null,['anio'=>$y],$u);
+  return ['estadisticas'=>[
+    'anio'=>$y,'meses'=>$meses,'etq_mes'=>$etqMes,
+    'socios'=>['total'=>count($socios),'en_alta'=>$sociosAlta,'altas_por_mes'=>array_values($altasMes),'top_activos'=>$topSocios],
+    'actividades'=>['total'=>$actTot,'realizadas'=>$actReal,'canceladas'=>$actCanc,'por_mes'=>array_values($actMes),'top'=>$topAct],
+    'voluntariado'=>['horas_validadas'=>$horVal,'horas_pendientes'=>$horPen,'top'=>$topVol],
+    'economia'=>['ingresos'=>$ingTot,'gastos'=>$gasTot,'balance'=>$ingTot-$gasTot,'ingresos_por_mes'=>array_values($ingMes),'gastos_por_mes'=>array_values($gasMes),'por_categoria'=>$porCat,'presupuesto_previsto_ingresos'=>$prevIng,'presupuesto_previsto_gastos'=>$prevGas],
+    'proyectos'=>['por_estado'=>$proyEstado,'avance_medio'=>$avanceN>0?round($avanceSum/$avanceN,1):null,'tabla'=>$proyTabla],
+  ]];
+}
+
 /* FASE 8 — Calendario: actividades, eventos y tareas del mes, con los permisos de cada colección (can_see). */
 function a_calendario(array $in,array $u){
   $y=(int)($in['anio']??date('Y')); if($y<2000||$y>2100) fail('Año no válido',422);
@@ -1726,6 +1932,8 @@ function a_calendario(array $in,array $u){
   usort($ev,function($a,$b){ return [$a['fecha'],$a['hora_inicio'],$a['titulo']]<=>[$b['fecha'],$b['hora_inicio'],$b['titulo']]; });
   return ['calendario'=>['anio'=>$y,'mes'=>$m,'eventos'=>$ev]];
 }
+/* ===== 19. Público, archivos, email y usuarios ===== */
+
 function a_public(array $in,$u0){
   $ip=client_ip(); if(rl_hits('pub','ip:'.$ip,300)>=60) fail('Demasiadas peticiones. Inténtalo en unos minutos.',429); rl_add('pub','ip:'.$ip);
   $t=date('Y-m-d'); $o=['org'=>setting('org_nombre','Asociación'),'actividades'=>[],'eventos'=>[],'contenidos'=>[]];
@@ -1742,15 +1950,31 @@ function a_public(array $in,$u0){
    La subida se produce antes del alta del registro, así que para el
    coordinador se valida el destino ANTES de guardar el archivo: debe
    coordinar el grupo o la actividad a la que va el archivo. */
+/* Uso real de archivos en disco: lo que cuenta para la cuota (un
+   registro sin fichero en disco no cuenta). Devuelve [nº, bytes].
+   Con $owner, solo los de ese usuario. Lo usan a_upload() (cuotas) y
+   a_health() (contador visible). */
+function uploads_uso(?int $owner=null):array{
+  $dir=data_dir().'/uploads'; $t=0; $n=0;
+  $rows=$owner===null?qa('SELECT path,size FROM files'):qa('SELECT path,size FROM files WHERE owner_id=?',[$owner]);
+  foreach($rows as $ff){ $p=$dir.'/'.basename((string)$ff['path']); if(is_file($p)){ $t+=(int)$ff['size']; $n++; } }
+  return [$n,$t];
+}
+
+/* Subida de archivos: el destino se valida ANTES de guardar el archivo
+   (can() + coord_can_add()); después, ritmo (30/h, 100/día) y cuotas
+   (100 MB por usuario, 500 MB en total, en disco). Solo PDF/PNG/JPG
+   de 5 MB. Los huérfanos se eliminan a las 24 h (cleanup()). */
 function a_upload(array $in,array $u){
   $col=(string)($_POST['col']??''); if(!in_array($col,['documentos','economia','subvenciones'],true)) fail('Destino no válido',422);
   if(!is_priv($u)&&!has_role($u,['Voluntario'])) fail('No puedes subir archivos',403);
-  /* Destino (solo coordinadores: los privados ya pueden subir a cualquier destino). */
+  /* Destino: can() es la única puerta (los privados ya pueden subir a
+     cualquier destino; el coordinador, solo a los suyos). */
   $dest=null;
   if(!is_priv($u)){
-    if($col==='documentos'){ $dest=['entidad'=>(string)($_POST['entidad']??''),'entidad_id'=>(int)($_POST['entidad_id']??0)]; if(!coord_can_add('documentos',$dest,$u)) fail('Solo puedes subir archivos a los grupos que coordinas y a sus actividades',403); }
-    elseif($col==='economia'){ $dest=['grupo_id'=>(int)($_POST['grupo_id']??0),'actividad_id'=>(int)($_POST['actividad_id']??0)]; if(!coord_can_add('economia',$dest,$u)) fail('Solo puedes subir facturas de los grupos que coordinas y de sus actividades',403); }
-    else fail('Solo puedes subir archivos a los grupos que coordinas y a sus actividades',403);
+    if($col==='documentos') $dest=['entidad'=>(string)($_POST['entidad']??''),'entidad_id'=>(int)($_POST['entidad_id']??0)];
+    elseif($col==='economia') $dest=['grupo_id'=>(int)($_POST['grupo_id']??0),'actividad_id'=>(int)($_POST['actividad_id']??0)];
+    if(!can($u,'upload',$col,$dest??[])) fail($col==='economia'?'Solo puedes subir facturas de los grupos que coordinas y de sus actividades':'Solo puedes subir archivos a los grupos que coordinas y a sus actividades',403);
   }
   if(empty($_FILES['file'])||$_FILES['file']['error']!==UPLOAD_ERR_OK) fail('No se recibió el archivo',422);
   $f=$_FILES['file']; if($f['size']>5*1024*1024) fail('El archivo supera 5 MB',422);
@@ -1760,9 +1984,8 @@ function a_upload(array $in,array $u){
   if((int)qv('SELECT COUNT(*) FROM files WHERE owner_id=? AND ts>?',[$u['id'],time()-3600])>=30) fail('Límite de 30 archivos por hora',429);
   if((int)qv('SELECT COUNT(*) FROM files WHERE owner_id=? AND ts>?',[$u['id'],time()-86400])>=100) fail('Límite de 100 archivos por día',429);
   $dir=data_dir().'/uploads';
-  $enDisco=function(array $rows) use($dir){ $t=0; foreach($rows as $ff){ $p=$dir.'/'.basename((string)$ff['path']); if(is_file($p)) $t+=(int)$ff['size']; } return $t; };
-  if($enDisco(qa('SELECT path,size FROM files WHERE owner_id=?',[$u['id']]))>=100*1024*1024) fail('Cuota de archivos alcanzada (100 MB por usuario)',429);
-  if($enDisco(qa('SELECT path,size FROM files'))>=500*1024*1024) fail('Almacenamiento de archivos lleno (500 MB)',429);
+  if(uploads_uso((int)$u['id'])[1]>=100*1024*1024) fail('Cuota de archivos alcanzada (100 MB por usuario)',429);
+  if(uploads_uso()[1]>=500*1024*1024) fail('Almacenamiento de archivos lleno (500 MB)',429);
   if(!is_dir($dir)&&!@mkdir($dir,0700,true)) fail('No se pudo preparar la carpeta de archivos',500);
   $name=bin2hex(random_bytes(16)).'.bin'; if(!move_uploaded_file($f['tmp_name'],$dir.'/'.$name)) fail('No se pudo guardar el archivo',500); @chmod($dir.'/'.$name,0600);
   $orig=preg_replace('/[^\p{L}\p{N} ._()-]/u','_',mb_substr(basename((string)$f['name']),0,100));
@@ -1772,12 +1995,11 @@ function a_upload(array $in,array $u){
 }
 function a_file(array $in,array $u){
   $id=(int)($in['id']??0); $f=q1('SELECT * FROM files WHERE id=?',[$id]); if(!$f) fail('Archivo no encontrado',404);
-  $ok=is_priv($u);
   /* Descargable si algún registro que referencia el archivo es visible para
      el usuario (documento público/propio/de su grupo, factura de un gasto
-     de su grupo o de una actividad de su grupo, justificante visible). */
-  if(!$ok) foreach(schema() as $cc=>$SS) foreach($SS['f']??[] as $k=>$sp) if(($sp['t']??'')==='f') foreach(rec_all($cc) as $r) if((int)($r['data'][$k]??0)===$id&&can_see($cc,$r,$u,read_scope($cc,$u))){ $ok=true; break 3; }
-  if(!$ok) fail('No tienes acceso a este archivo',403);
+     de su grupo o de una actividad de su grupo, justificante visible).
+     La regla vive en can('ver_documento'). */
+  if(!can($u,'ver_documento',null,['file_id'=>$id,'file'=>$f])) fail('No tienes acceso a este archivo',403);
   $p=data_dir().'/uploads/'.basename((string)$f['path']); if(!is_file($p)) fail('El archivo no está disponible en el servidor',404);
   audit('file_download','files',$id,null,$u);
   header_remove('Content-Type'); header('Content-Type: '.$f['mime']); header('Content-Length: '.filesize($p));
@@ -1875,6 +2097,8 @@ function a_user_invite(array $in,array $u){
 /* Carpeta de datos (ajuste data_dir): ruta absoluta, sin barra final.
    data_dir_norm no falla (para db(): un valor malo se ignora y se sigue
    con la carpeta de por defecto); data_dir_valid sí falla (para Ajustes). */
+/* ===== 20. Ajustes y migración de datos ===== */
+
 function data_dir_norm(string $v):string{
   $v=trim($v); if($v==='') return '';
   if(str_contains($v,"\0")) return '';
@@ -1892,6 +2116,11 @@ function data_dir_valid(string $v):string{
      En Nginx el .htaccess no se interpreta, así que se rechaza. */
   $doc=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false;
   if($doc&&($rp===$doc||strpos($rp.DIRECTORY_SEPARATOR,$doc.DIRECTORY_SEPARATOR)===0)) fail('La carpeta de datos debe estar fuera del webroot (DOCUMENT_ROOT: '.$doc.')',422);
+  /* Escritura real: la carpeta (o su ancestro existente más cercano)
+     debe ser escribible por el servidor; si no, el ajuste se rechaza
+     aquí con un mensaje claro en vez de fallar después al guardar. */
+  $p=$rp; while(!is_dir($p)&&dirname($p)!==$p) $p=dirname($p);
+  if(!is_writable($p)) fail('La carpeta de datos no tiene permisos de escritura para el servidor ('.$p.')',422);
   return $n;
 }
 function app_url_valid(string $v):string{
@@ -2010,6 +2239,8 @@ function a_migrar_datos(array $in,array $u){
 }
 
 /* ---------- Auditoría ---------- */
+/* ===== 21. Auditoría y copias ===== */
+
 function a_audit_list(array $in,array $u){
   need($u,['Admin']); $lim=min(200,max(1,(int)($in['limit']??100))); $off=max(0,(int)($in['offset']??0)); $a=trim((string)($in['accion']??''));
   $w=$a!==''?' WHERE action=?':''; $p=$a!==''?[$a]:[];
@@ -2103,6 +2334,11 @@ function a_restore_backup(array $in,array $u){
 }
 
 /* ---------- Estado del sistema ---------- */
+/* Salud del sistema (solo Admin): checks de entorno, datos fuera del
+   webroot, integridad de la base, cadena de auditoría, 2FA, copias y
+   uso de almacenamiento. Lo que muestra la pantalla «Copias y estado». */
+/* ===== 22. Salud, mantenimiento, CLI y router ===== */
+
 function a_health(array $in,array $u){
   need($u,['Admin']); $c=[]; $add=function($n,$ok,$d='') use(&$c){ $c[]=['name'=>$n,'ok'=>(bool)$ok,'detail'=>(string)$d]; };
   $add('PHP 8.1 o superior',version_compare(PHP_VERSION,'8.1.0','>='),PHP_VERSION);
@@ -2119,6 +2355,10 @@ function a_health(array $in,array $u){
   $nb=0; $last=0; foreach(glob(data_dir().'/backups/*.ggbak')?:[] as $f){ $nb++; $last=max($last,filemtime($f)); }
   $add('Copia automática reciente (cron)',$last>time()-3*86400,$nb?('Última: '.date('Y-m-d H:i',$last)):'No hay copias automáticas');
   $add('Remitente de email configurado',filter_var(setting('mail_from',''),FILTER_VALIDATE_EMAIL)!==false);
+  $dbf=data_dir().'/gestgam.sqlite'; $dbs=is_file($dbf)?filesize($dbf):0;
+  $add('Tamaño de la base de datos',true,$dbs>=1048576?round($dbs/1048576,1).' MB':round($dbs/1024).' KB');
+  [$nUp,$tUp]=uploads_uso();
+  $add('Archivos subidos',$tUp<500*1024*1024,$nUp.' archivos · '.round($tUp/1048576,1).' MB de 500 MB');
   return ['checks'=>$c,'version'=>GG_VERSION];
 }
 
@@ -2167,7 +2407,7 @@ function routes():array{
   'entrada_emitir'=>['a_entrada_emitir','POST',true],'entrada_validar'=>['a_entrada_validar','POST',true],'cuotas_generar'=>['a_cuotas_generar','POST',true],
   'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
   'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],
-  'informe_categoria'=>['a_informe_categoria','GET',true],'calendario'=>['a_calendario','GET',true],
+  'informe_categoria'=>['a_informe_categoria','GET',true],'estadisticas'=>['a_estadisticas','GET',true],'calendario'=>['a_calendario','GET',true],
   'upload'=>['a_upload','POST',true],'file'=>['a_file','GET',true],'enviar_email'=>['a_enviar_email','POST',true],
   'users_list'=>['a_users_list','GET',true],'users_pick'=>['a_users_pick','GET',true],'user_save'=>['a_user_save','POST',true],'user_invite'=>['a_user_invite','POST',true],'user_set_password'=>['a_user_set_password','POST',true],'user_logout_all'=>['a_user_logout_all','POST',true],'voluntario_materializar'=>['a_voluntario_materializar','POST',true],'voluntarios_reparar'=>['a_voluntarios_reparar','POST',true],
   'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'migrar_datos'=>['a_migrar_datos','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],

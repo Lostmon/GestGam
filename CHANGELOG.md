@@ -1,12 +1,22 @@
 # CHANGELOG — GestGam 2.0
 
-## v2.0.7 — Archivos vinculados (6 de diciembre de 2026)
+## v2.0.8 — Auditoría externa: privacidad, subidas, almacenamiento, docs (6 de diciembre de 2026)
 
-**Addenda 4: auditoría externa sobre la 2.0.7 (privacidad, subidas, almacenamiento, docs).**
 - Informe de socios: Junta ya no ve las estadísticas de altas/bajas ni la columna «Fecha de alta» (derivaban de campos ocultos para ese rol). Los agregados se calculan desde los datos proyectados.
 - Subidas: el coordinador valida su destino ANTES de guardar el archivo (debe coordinar el grupo o la actividad); ritmo de 30 archivos/hora y 100/día por usuario; cuota de 100 MB por usuario y 500 MB en total (archivos en disco). La subida sigue limitada a PDF/PNG/JPG de 5 MB y los huérfanos se eliminan a las 24 h.
 - Almacenamiento: Ajustes ofrece «Migrar datos fuera del webroot» (solo Admin, con reauth): copia toda la carpeta de datos, verifica la copia y apunta el ajuste; la carpeta antigua queda como copia de seguridad. La app sigue arrancando con datos dentro del webroot (avisa), pero ya hay un camino de migración en un clic.
-- Docs: README y manual describen el rol Junta real (lectura + tareas, no solo tareas); la ayuda catalana dice «avisa», no «bloqueja»; MANIFIESTO regenerado con fecha 6 de diciembre.
+- Docs: README y manual describen el rol Junta real (lectura + tareas, no solo tareas); la ayuda catalana dice «avisa», no «bloqueja».
+- Versión: `GG_VERSION` 2.0.8; cabecera y fichas muestran «v2.0.8». CSP regenerado con los hashes de `index.html` y `manual.html` (el de estilo de `index.html` estaba obsoleto desde la 2.0.7); `php install.php csp` ya incluye los hashes del manual.
+- MANIFIESTO regenerado con fecha 6 de diciembre.
+
+- Monolito (organización): índice de secciones y banners `===== N. … =====` en `api.php`; permiso único `can()` para subir y descargar archivos; regla de asistencia en `regla_pasar_asistencia()`; uso de archivos en `uploads_uso()`; comentarios de garantías en `schema()`, `a_upload()`, `a_asistencia_save()` y `a_health()`.
+- Admin: banner persistente si los datos están dentro del webroot (solo Admin, con botón a Ajustes); «Copias y estado» muestra el tamaño de la base de datos y el uso de archivos («N archivos · X MB de 500 MB»); Ajustes comprueba que la carpeta de datos tiene permisos de escritura antes de aceptarla (o su ancestro existente más cercano).
+
+- Permisos: `can()` cubre `pasar_asistencia` (delega en `regla_pasar_asistencia()`), `ver_economia` (coordinador del grupo del movimiento o de la actividad relacionada) y `ver_documento` optimizado (primero la colección de la subida; quien lo subió puede descargarlo aunque aún no esté vinculado a un registro). `a_asistencia_get` usa la misma regla que `a_asistencia_save`; `can_see()` delega la economía en `can()`.
+- Banner de webroot: pasa de `bad-box` a `warn-box` (discreto, no bloquea) y recomienda migrar la carpeta desde Ajustes.
+- Anti-doble-envío: todos los botones que mutan, suben, descargan, autentican o ejecutan acciones usan `withBusy`. `modal()`, `act()` y el login ya deshabilitaban el botón con el mismo patrón y no se tocan. Lecturas idempotentes (paginación, ordenar, abrir formularios) quedan fuera.
+
+## v2.0.7 — Archivos vinculados (6 de diciembre de 2026)
 
 **Addenda 3: la subida estaba bloqueada en el servidor para el coordinador.**
 - `a_upload` exigía Admin/Editor: aunque el coordinador viera el formulario, al elegir el archivo la subida daba 403 y no podía adjuntar nada. Ahora el coordinador también puede subir; el permiso real sigue estando en el alta del registro (solo sus grupos y sus actividades).

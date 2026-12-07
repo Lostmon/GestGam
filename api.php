@@ -411,7 +411,7 @@ function schema():array{
      'r'=>P('all','all','coord','',''),'c'=>[],'u'=>[],'d'=>['Admin']],
   'voluntarios'=>['l'=>'Voluntarios','sens'=>1,'title'=>['nombre'],'f'=>[
      'socio_id'=>$ref('Socio vinculado','socios'),'nombre'=>$s('Nombre',120,1),'email'=>$em('Email',1),'telefono'=>$ph('Teléfono'),'areas'=>$s('Áreas',200),
-     'disponibilidad'=>$s('Disponibilidad',200),'estado'=>$en('Estado',['Activo','Pausa','Baja'],'Activo',1),'fecha_alta'=>$d('Fecha de alta'),'formacion'=>$x('Formación',300)],
+     'disponibilidad'=>$s('Disponibilidad',200),'estado'=>$en('Estado',['Activo','Pausa','Baja'],'Activo',1),'fecha_alta'=>$d('Fecha de alta'),'formacion'=>$x('Formación',300),'grupos'=>$refs('Grupos','grupos')],
      'own'=>['email'],'r'=>P('all','all','own','','','auth') /* Junta: lectura */,'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'horas'=>['l'=>'Horas de voluntariado','title'=>['persona_email','fecha'],'f'=>[
      'persona_email'=>$em('Voluntario/a',1),'fecha'=>$d('Fecha',1),'horas'=>$n('Horas',0.25,24,1),'tipo'=>$en('Tipo',['Actividad','Acompañamiento','Gestión','Otro'],'Actividad',1),
@@ -1374,6 +1374,23 @@ function act_socios(array $a,?int $gid=null):array{
   foreach(rec_all('socios') as $s){ if(($s['data']['estado']??'')==='Baja') continue; if(array_intersect($s['data']['grupos']??[],$gr)) $o[$s['id']]=trim(($s['data']['nombre']??'').' '.($s['data']['apellidos']??'')); }
   return $o;
 }
+/* Voluntarios de una actividad, filtrados por grupo como act_socios().
+   Un voluntario sin grupos asignados es de la actividad entera: se ve en
+   todos sus grupos (compatibilidad con los voluntarios creados antes de
+   que existiera la relación voluntario-grupo). El responsable de la
+   actividad se añade aparte en asistencia. */
+function act_voluntarios(array $a,?int $gid=null):array{
+  $o=[];
+  foreach((array)($a['data']['voluntarios']??[]) as $vid){
+    $vr=rec_get('voluntarios',(int)$vid); if(!$vr) continue;
+    if($gid!==null){
+      $vg=array_map('intval',(array)($vr['data']['grupos']??[]));
+      if($vg!==[]&&!in_array($gid,$vg,true)) continue;
+    }
+    $o[(int)$vid]=trim((string)($vr['data']['nombre']??''));
+  }
+  return $o;
+}
 function act_for(array $a,array $u):bool{
   if(is_priv($u)) return true;
   return strcasecmp((string)($a['data']['responsable_email']??''),$u['email'])===0||(bool)array_intersect($a['data']['grupos']??[],my_groups($u));
@@ -1413,12 +1430,13 @@ function a_asistencia_get(array $in,array $u){
   $fecha=(string)($in['fecha']??''); if($fecha===''||!in_array($fecha,$fechas,true)) $fecha=$fechas?asis_fecha_defecto($fechas):'';
   $soc=[]; foreach(act_socios($a,$g?(int)$g['id']:null) as $id=>$n) $soc[]=['id'=>$id,'nombre'=>$n];
   $validIds=[]; foreach($soc as $s) $validIds[(int)$s['id']]=true;
-  $vol=[]; $vids=[]; foreach((array)($a['data']['voluntarios']??[]) as $vid){ $vr=rec_get('voluntarios',(int)$vid); if($vr){ $vol[]=['id'=>(int)$vid,'nombre'=>trim((string)($vr['data']['nombre']??''))]; $vids[(int)$vid]=true; } }
+  /* Voluntarios de la actividad filtrados por grupo (act_voluntarios), como los socios. */
+  $vol=[]; $vids=[]; foreach(act_voluntarios($a,$g?(int)$g['id']:null) as $vid=>$n){ $vol[]=['id'=>$vid,'nombre'=>$n]; $vids[$vid]=true; }
   $resp=strtolower(trim((string)($a['data']['responsable_email']??''))); if($resp!==''){ foreach(rec_all('voluntarios') as $vr){ if(strcasecmp((string)($vr['data']['email']??''),$resp)===0&&empty($vids[(int)$vr['id']])){ $vol[]=['id'=>(int)$vr['id'],'nombre'=>trim((string)($vr['data']['nombre']??''))]; break; } } }
   $marks=[]; $vmarks=[]; foreach(rec_all('asistencias') as $r) if((int)($r['data']['actividad_id']??0)===$a['id']){
     /* Registros antiguos sin fecha: pertenecen a la fecha de inicio de la actividad. */
     if(($r['data']['fecha']??$a['data']['fecha'])!==$fecha) continue;
-    if(!empty($r['data']['voluntario_id'])) $vmarks[(string)$r['data']['voluntario_id']]=asis_estado($r['data']); elseif(!empty($r['data']['socio_id'])){ if($g!==null&&!isset($validIds[(int)$r['data']['socio_id']])) continue; $marks[(string)$r['data']['socio_id']]=asis_estado($r['data']); } }
+    if(!empty($r['data']['voluntario_id'])){ if($g!==null&&!isset($vids[(int)$r['data']['voluntario_id']])) continue; $vmarks[(string)$r['data']['voluntario_id']]=asis_estado($r['data']); } elseif(!empty($r['data']['socio_id'])){ if($g!==null&&!isset($validIds[(int)$r['data']['socio_id']])) continue; $marks[(string)$r['data']['socio_id']]=asis_estado($r['data']); } }
   audit('read','asistencias',$a['id'],null,$u);
   return ['actividad'=>['id'=>$a['id'],'titulo'=>$a['data']['titulo'],'fecha'=>$a['data']['fecha'],'fecha_fin'=>$a['data']['fecha_fin']??$a['data']['fecha']],
     'grupo_dias'=>$g?(array)($g['data']['dias']??[]):null,'grupo_nombre'=>$g?($g['data']['nombre']??''):null,
@@ -1444,7 +1462,8 @@ function a_asistencia_save(array $in,array $u){
   if($fecha===''||!in_array($fecha,$fechas,true)) fail('Esa fecha no es una sesión de esta actividad',422);
   if($fecha>date('Y-m-d')) fail('No se puede pasar lista de una sesión futura',422);
   $valid=act_socios($a,$g?(int)$g['id']:null);
-  $validV=[]; foreach((array)($a['data']['voluntarios']??[]) as $vid) $validV[(int)$vid]=true;
+  /* Voluntarios válidos: los de la actividad filtrados por grupo (act_voluntarios). */
+  $validV=[]; foreach(act_voluntarios($a,$g?(int)$g['id']:null) as $vid=>$n) $validV[$vid]=true;
   $resp=strtolower(trim((string)($a['data']['responsable_email']??''))); if($resp!==''){ foreach(rec_all('voluntarios') as $vr){ if(strcasecmp((string)($vr['data']['email']??''),$resp)===0){ $validV[(int)$vr['id']]=true; break; } } }
   tx(function() use($a,$marks,$vmarks,$valid,$validV,$u,$fecha){
     $ex=[]; $exv=[]; foreach(rec_all('asistencias') as $r) if((int)($r['data']['actividad_id']??0)===$a['id']){
@@ -1993,9 +2012,14 @@ function uploads_uso(?int $owner=null):array{
 }
 
 /* Subida de archivos: el destino se valida ANTES de guardar el archivo
-   (can() + coord_can_add()); después, ritmo (30/h, 100/día) y cuotas
-   (100 MB por usuario, 500 MB en total, en disco). Solo PDF/PNG/JPG
-   de 5 MB. Los huérfanos se eliminan a las 24 h (cleanup()). */
+   (can() + coord_can_add()). Después, el archivo sube a un nombre
+   temporal (.staging); ritmo (30/h, 100/día) y cuotas (100 MB por
+   usuario, 500 MB en total) se comprueban DENTRO de la transacción
+   (BEGIN IMMEDIATE), así dos subidas concurrentes no pueden superar
+   la cuota. Si algo falla, se borra el temporal o el registro: nunca
+   queda un archivo sin registro ni un registro sin archivo. Solo
+   PDF/PNG/JPG de 5 MB. Los temporales sin publicar se eliminan a las
+   24 h (cleanup()). */
 function a_upload(array $in,array $u){
   $col=(string)($_POST['col']??''); if(!in_array($col,['documentos','economia','subvenciones'],true)) fail('Destino no válido',422);
   if(!is_priv($u)&&!has_role($u,['Voluntario'])) fail('No puedes subir archivos',403);
@@ -2011,17 +2035,33 @@ function a_upload(array $in,array $u){
   $f=$_FILES['file']; if($f['size']>5*1024*1024) fail('El archivo supera 5 MB',422);
   if(!is_uploaded_file($f['tmp_name'])) fail('Subida no válida',422);
   $mime=(new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']); if(!in_array($mime,['application/pdf','image/png','image/jpeg'],true)) fail('Solo se admiten PDF, PNG o JPG',422);
-  /* Ritmo y cuota, desde la tabla files (owner_id + ts). */
-  if((int)qv('SELECT COUNT(*) FROM files WHERE owner_id=? AND ts>?',[$u['id'],time()-3600])>=30) fail('Límite de 30 archivos por hora',429);
-  if((int)qv('SELECT COUNT(*) FROM files WHERE owner_id=? AND ts>?',[$u['id'],time()-86400])>=100) fail('Límite de 100 archivos por día',429);
+  /* Puesta en escena: el archivo sube a un nombre temporal (.staging). Si
+     algo falla después, se borra: nunca queda un archivo sin registro ni
+     un registro sin archivo. */
   $dir=data_dir().'/uploads';
-  if(uploads_uso((int)$u['id'])[1]>=100*1024*1024) fail('Cuota de archivos alcanzada (100 MB por usuario)',429);
-  if(uploads_uso()[1]>=500*1024*1024) fail('Almacenamiento de archivos lleno (500 MB)',429);
   if(!is_dir($dir)&&!@mkdir($dir,0700,true)) fail('No se pudo preparar la carpeta de archivos',500);
-  $name=bin2hex(random_bytes(16)).'.bin'; if(!move_uploaded_file($f['tmp_name'],$dir.'/'.$name)) fail('No se pudo guardar el archivo',500); @chmod($dir.'/'.$name,0600);
-  $orig=preg_replace('/[^\p{L}\p{N} ._()-]/u','_',mb_substr(basename((string)$f['name']),0,100));
-  q('INSERT INTO files(name,mime,size,sha,path,col,owner_id,ts) VALUES(?,?,?,?,?,?,?,?)',[$orig,$mime,(int)$f['size'],hash_file('sha256',$dir.'/'.$name),$name,$col,$u['id'],time()]);
-  $id=(int)db()->lastInsertId(); audit('upload','files',$id,['col'=>$col,'mime'=>$mime,'destino'=>$dest],$u);
+  $name=bin2hex(random_bytes(16)).'.bin'; $stage=$dir.'/'.$name.'.staging';
+  if(!move_uploaded_file($f['tmp_name'],$stage)) fail('No se pudo guardar el archivo',500); @chmod($stage,0600);
+  $orig=preg_replace('/[^\\p{L}\\p{N} ._()-]/u','_',mb_substr(basename((string)$f['name']),0,100));
+  $sha=hash_file('sha256',$stage);
+  try{
+    /* Ritmo y cuota DENTRO de la transacción (BEGIN IMMEDIATE): dos subidas
+       concurrentes no pueden pasar la cuota a la vez, porque la segunda
+       espera a que la primera registre su archivo. La cuota cuenta el
+       archivo nuevo: uso actual + tamaño. */
+    $id=tx(function() use($u,$col,$orig,$mime,$f,$name,$sha,$dest){
+      if((int)qv('SELECT COUNT(*) FROM files WHERE owner_id=? AND ts>?',[$u['id'],time()-3600])>=30) fail('Límite de 30 archivos por hora',429);
+      if((int)qv('SELECT COUNT(*) FROM files WHERE owner_id=? AND ts>?',[$u['id'],time()-86400])>=100) fail('Límite de 100 archivos por día',429);
+      if(uploads_uso((int)$u['id'])[1]+(int)$f['size']>100*1024*1024) fail('Cuota de archivos alcanzada (100 MB por usuario)',429);
+      if(uploads_uso()[1]+(int)$f['size']>500*1024*1024) fail('Almacenamiento de archivos lleno (500 MB)',429);
+      q('INSERT INTO files(name,mime,size,sha,path,col,owner_id,ts) VALUES(?,?,?,?,?,?,?,?)',[$orig,$mime,(int)$f['size'],$sha,$name,$col,$u['id'],time()]);
+      return (int)db()->lastInsertId();
+    });
+  }catch(Throwable $e){ @unlink($stage); throw $e; }
+  /* Publicar: renombrar es atómico dentro de la misma carpeta. Si falla,
+     se borra el registro: nunca queda un registro sin archivo. */
+  if(!@rename($stage,$dir.'/'.$name)){ @unlink($stage); q('DELETE FROM files WHERE id=?',[$id]); fail('No se pudo guardar el archivo',500); }
+  audit('upload','files',$id,['col'=>$col,'mime'=>$mime,'destino'=>$dest],$u);
   return ['file'=>['id'=>$id,'name'=>$orig,'size'=>(int)$f['size'],'mime'=>$mime]];
 }
 function a_file(array $in,array $u){
@@ -2245,19 +2285,36 @@ function a_migrar_datos(array $in,array $u){
   $actual=data_dir(); if($dest===$actual) fail('La carpeta de destino es la actual',422);
   if(is_file($dest.'/gestgam.sqlite')) fail('La carpeta de destino ya contiene una base de datos de GestGam',422);
   if(!is_dir($dest)&&!@mkdir($dest,0700,true)) fail('No se pudo crear la carpeta de destino',500);
-  /* Punto de control: que la copia de la base de datos incluya lo último. */
-  try{ db()->exec('PRAGMA wal_checkpoint(TRUNCATE)'); }catch(Throwable $e){}
-  $copiados=0;
-  $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($actual,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
-  foreach($it as $f){
-    $rel=substr($f->getPathname(),strlen($actual)+1);
-    if(preg_match('/\.(sqlite-wal|sqlite-shm)$/',$rel)) continue;
-    $t=$dest.'/'.$rel;
-    if($f->isDir()){ if(!is_dir($t)&&!@mkdir($t,0700,true)) fail('No se pudo crear '.$rel.' en el destino',500); }
-    else{ if(!@copy($f->getPathname(),$t)) fail('No se pudo copiar '.$rel,500); @chmod($t,0600); $copiados++; }
-  }
-  if(!is_file($dest.'/gestgam.sqlite')) fail('La copia no contiene gestgam.sqlite',500);
-  if(filesize($dest.'/gestgam.sqlite')!==filesize($actual.'/gestgam.sqlite')) fail('La copia de la base de datos no coincide en tamaño',500);
+  /* Copia bajo bloqueo: BEGIN IMMEDIATE retiene el candado de escritura
+     durante toda la copia, así ninguna escritura concurrente puede dejar
+     la copia desactualizada. Se copia también el WAL (si lo hay): con el
+     candado retenido, base + WAL son un estado consistente. Antes de
+     cambiar la ruta activa se verifica la copia: integrity_check,
+     esquema y recuentos por tabla. Si algo falla, se borran los archivos
+     copiados y la ruta activa no cambia. */
+  $copiados=[]; $copiadosN=0;
+  try{
+    tx(function() use($dest,$actual,&$copiados,&$copiadosN){
+      try{ db()->exec('PRAGMA wal_checkpoint(TRUNCATE)'); }catch(Throwable $e){}
+      $it=new RecursiveIteratorIterator(new RecursiveDirectoryIterator($actual,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
+      foreach($it as $f){
+        $rel=substr($f->getPathname(),strlen($actual)+1);
+        if(preg_match('/\\.sqlite-shm$/',$rel)) continue;
+        $t=$dest.'/'.$rel;
+        if($f->isDir()){ if(!is_dir($t)&&!@mkdir($t,0700,true)) fail('No se pudo crear '.$rel.' en el destino',500); }
+        else{ if(!@copy($f->getPathname(),$t)) fail('No se pudo copiar '.$rel,500); @chmod($t,0600); $copiados[]=$t; $copiadosN++; }
+      }
+      if(!is_file($dest.'/gestgam.sqlite')) fail('La copia no contiene gestgam.sqlite',500);
+      $cp=new PDO('sqlite:'.$dest.'/gestgam.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+      if($cp->query('PRAGMA integrity_check')->fetchColumn()!=='ok') fail('La copia no pasa integrity_check',500);
+      $esq=function($p){ $r=$p->query("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"); return hash('sha256',json_encode($r->fetchAll(PDO::FETCH_ASSOC))); };
+      if($esq(db())!==$esq($cp)) fail('La copia no coincide en esquema',500);
+      foreach(db()->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_COLUMN) as $tb){
+        $tb=str_replace('"','',(string)$tb);
+        if((int)db()->query('SELECT COUNT(*) FROM "'.$tb.'"')->fetchColumn()!==(int)$cp->query('SELECT COUNT(*) FROM "'.$tb.'"')->fetchColumn()) fail('La copia no coincide en recuentos ('.$tb.')',500);
+      }
+    });
+  }catch(Throwable $e){ foreach($copiados as $c) @unlink($c); throw $e; }
   /* El ajuste vive en la base de datos de arranque (la de por defecto),
      no en la viva: se actualiza allí. */
   $e=getenv('GESTGAM_DATA_DIR');
@@ -2266,8 +2323,8 @@ function a_migrar_datos(array $in,array $u){
     $pb=new PDO('sqlite:'.$boot.'/gestgam.sqlite',null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
     $st=$pb->prepare("INSERT INTO settings(k,v) VALUES('data_dir',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v"); $st->execute([$dest]);
   }catch(Throwable $e2){ fail('No se pudo guardar el ajuste en la base de datos de arranque: '.$e2->getMessage(),500); }
-  audit('migrar_datos',null,null,['de'=>$actual,'a'=>$dest,'archivos'=>$copiados],$u);
-  return ['migrado'=>true,'de'=>$actual,'a'=>$dest,'archivos'=>$copiados];
+  audit('migrar_datos',null,null,['de'=>$actual,'a'=>$dest,'archivos'=>$copiadosN],$u);
+  return ['migrado'=>true,'de'=>$actual,'a'=>$dest,'archivos'=>$copiadosN];
 }
 
 /* ---------- Auditoría ---------- */
@@ -2400,6 +2457,8 @@ function cleanup():void{
   q('UPDATE users SET token_hash=NULL,token_exp=NULL WHERE token_exp IS NOT NULL AND token_exp<?',[time()]);
   $used=[]; foreach(['documentos'=>'archivo','economia'=>'factura','subvenciones'=>'justificante'] as $col=>$k) foreach(rec_all($col,false) as $r) if(!empty($r['data'][$k])) $used[(int)$r['data'][$k]]=1;
   foreach(qa('SELECT id,path FROM files WHERE ts<?',[time()-86400]) as $f) if(!isset($used[(int)$f['id']])){ @unlink(data_dir().'/uploads/'.basename((string)$f['path'])); q('DELETE FROM files WHERE id=?',[$f['id']]); }
+  /* Restos de subidas interrumpidas: temporales sin publicar. */
+  foreach(glob(data_dir().'/uploads/*.staging')?:[] as $st) if(is_file($st)&&filemtime($st)<time()-86400) @unlink($st);
 }
 function auto_backup():void{
   $pw=getenv('GESTGAM_BACKUP_PASS'); if(!$pw||strlen($pw)<14){ fwrite(STDERR,"GESTGAM_BACKUP_PASS no definida (min. 14 caracteres): sin copia automática\n"); return; }
@@ -2447,8 +2506,13 @@ function routes():array{
   ];
 }
 const SW_JS=<<<'GGSW'
+/* GestGam Service Worker — caché SOLO estática: cáscara (index.html, logo,
+   iconos, manual). NUNCA se cachean respuestas de api.php, documentos,
+   descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
+   Sin conexión, las navegaciones sirven la cáscara guardada y la app
+   muestra el aviso de sin conexión; ninguna operación se simula guardada. */
 const CACHE='gestgam-2.1.0';
-const CORE=['./','./index.html','./logo.png','./manual.html'];
+const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{

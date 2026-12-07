@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="GestGam">
 <link rel="apple-touch-icon" href="./logo.png">
 <style>
-/* ===== GestGam 2.0.9 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
+/* ===== GestGam 2.1.0 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
 :root{--bg:#f2f5f4;--sf:#fff;--ink:#1d2b30;--mu:#5b6b70;--ln:#d5dedd;--pri:#2b5d7a;--pri2:#2b5d7a;--pk:#fff;--ac:#5f8a73;--ac2:#5f8a73;--wn:#a8641a;--bd:#a63a47;--ok:#2f7a55;--sh:#e8eeed;--shd:0 1px 2px rgba(29,43,48,.05),0 10px 24px rgba(29,43,48,.07);--ring:rgba(43,93,122,.30);--errbg:#fdf2f2;--sel:#d5dfe4}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#3fa8b3;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#6cc79b;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}}
 :root[data-theme=dark]{--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#2bb3bc;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#4cc38d;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}
@@ -146,7 +146,7 @@ main{padding-bottom:calc(64px + env(safe-area-inset-bottom));padding-left:calc(3
 <div id="toasts" aria-live="polite" role="status"></div>
 <noscript>GestGam necesita JavaScript.</noscript>
 <script>
-/* GestGam 2.0.9 — 6 de diciembre de 2026. Al cambiar este bloque hay que regenerar el CSP: php install.php csp (o copiar htaccess.txt como .htaccess). */
+/* GestGam 2.1.0 — 7 de diciembre de 2026. Al cambiar este bloque hay que regenerar el CSP: php install.php csp (o copiar htaccess.txt como .htaccess). */
 'use strict';
 /* PWA: registra el service worker que sirve api.php (sin archivo extra). */
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('./api.php?action=sw').catch(()=>{}); }
@@ -412,7 +412,7 @@ function buildShell(){
     setOpen(g==='Inicio'); /* Al entrar: todo plegado salvo Inicio (Panel, la entrada al CRM) */
     nav.append(grp);}
   try{localStorage.setItem('gg_nav',JSON.stringify(navState));}catch(e){}
-  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.0.9'))),nav);
+  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.1.0'))),nav);
   const res=h('div',{class:'sres hide'});const si=h('input',{type:'search',placeholder:t('Buscar personas, grupos, actividades…'),'aria-label':'Búsqueda global',autocomplete:'off'});
   const doSearch=debounce(async()=>{const q=si.value.trim();if(q.length<2){res.classList.add('hide');return;}
     try{const r=await api('search',{params:{q}});res.replaceChildren(...(r.results.length?r.results.map(x=>h('a',{href:'#/c/'+x.col+'/'+x.id,onclick:()=>{res.classList.add('hide');si.value='';}},x.label,' ',h('small',{},S.schema[x.col]?S.schema[x.col].l:x.col))):[h('div',{class:'pad muted'},t('Sin resultados'))]));res.classList.remove('hide');}catch(e){}},300);
@@ -885,7 +885,7 @@ async function editRec(col,rec,after){
   }
   const parts=[form];
   async function pushPart(p){try{parts.push(await p);}catch(e){parts.push(h('div',{class:'panel err'},'Sección no disponible: '+e.message));}}
-  parts.push(h('p',{class:'hint'},'GestGam v2.0.9 · Tu rol: '+((S.user&&S.user.roles)||[]).join(', ')));
+  parts.push(h('p',{class:'hint'},'GestGam v2.1.0 · Tu rol: '+((S.user&&S.user.roles)||[]).join(', ')));
   if(col==='tareas'&&rec&&S.schema.comentarios)parts.push(await comentariosBox(rec.id));if(col==='grupos'&&rec){await pushPart(documentosBoxGrupo(rec.id));await pushPart(economiaBox('grupo_id',rec.id,'Ingresos y gastos del grupo'));await pushPart(actividadesBox(rec.id));await pushPart(sociosBox(rec.id));await pushPart(voluntariosGrupoBox(rec.id));await pushPart(asistenciaGrupoBox(rec.id));await pushPart(subvencionesBox('grupo_id',rec.id,'Subvenciones del grupo'));await pushPart(tareasBox('grupo_id',rec.id,'Tareas del grupo'));}
   if(col==='actividades'&&rec){await pushPart(documentosBox('Actividad',rec.id,'Documentos de la actividad'));await pushPart(economiaBox('actividad_id',rec.id,'Ingresos y gastos de la actividad'));await pushPart(asistenciaActividadBox(rec.id,rec.d.grupos||[]));await pushPart(tareasBox('actividad_id',rec.id,'Tareas de la actividad'));}
   if(col==='espacios'&&rec)parts.push(await espaciosBox(rec.id));

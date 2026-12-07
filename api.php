@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.0.9';
+const GG_VERSION='2.1.0';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -2446,12 +2446,36 @@ function routes():array{
   'backup'=>['a_backup','POST',true],'restore_backup'=>['a_restore_backup','POST',true],'health'=>['a_health','GET',true],
   ];
 }
+const SW_JS=<<<'GGSW'
+const CACHE='gestgam-2.1.0';
+const CORE=['./','./index.html','./logo.png','./manual.html'];
+self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting()));});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('fetch',e=>{
+ if(e.request.method!=='GET') return;
+ const u=new URL(e.request.url);
+ if(u.searchParams.get('action')==='sw') return;
+ if(u.pathname.endsWith('/api.php')){ e.respondWith(fetch(e.request)); return; }
+ if(e.request.mode==='navigate'){ e.respondWith(fetch(e.request).catch(()=>caches.match('./index.html'))); return; }
+ e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{ if(res.ok){ const c=res.clone(); caches.open(CACHE).then(ch=>ch.put(e.request,c)); } return res; }).catch(()=>caches.match(e.request))));
+});
+GGSW;
 function main():void{
   ini_set('display_errors','0'); error_reporting(E_ALL);
   set_error_handler(function($no,$str,$file,$line){ error_log("GestGam PHP[$no]: $str @$file:$line"); return true; });
   sec_headers();
   try{
     if(!is_https()&&!http_allowed()) fail('Se requiere HTTPS.',426);
+    /* PWA: service worker servido por el propio monolito (sin archivo extra).
+       Antes del router: sin autenticación, sin sobre JSON, y con CSP propia
+       (sec_headers() pone default-src 'none', que impediría al worker hacer fetch). */
+    if((string)($_GET['action']??'')==='sw'&&($_SERVER['REQUEST_METHOD']??'GET')==='GET'){
+      header('Content-Type: application/javascript; charset=utf-8');
+      header('Cache-Control: no-cache');
+      header('Service-Worker-Allowed: ./');
+      header("Content-Security-Policy: default-src 'self'");
+      echo SW_JS; exit;
+    }
     $act=preg_replace('/[^a-z0-9_]/','',strtolower((string)($_GET['action']??''))); $R=routes();
     if(!isset($R[$act])) fail('Acción desconocida',404);
     [$fn,$M,$needAuth]=$R[$act]; $method=$_SERVER['REQUEST_METHOD']??'GET';

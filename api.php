@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.1.2';
+const GG_VERSION='2.1.3';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -2550,7 +2550,7 @@ const SW_JS=<<<'GGSW'
    descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
    Sin conexión, las navegaciones sirven la cáscara guardada y la app
    muestra el aviso de sin conexión; ninguna operación se simula guardada. */
-const CACHE='gestgam-2.1.2';
+const CACHE='gestgam-2.1.3';
 const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('gestgam-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

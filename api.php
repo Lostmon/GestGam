@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.1.4 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.1.5 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.1.4';
+const GG_VERSION='2.1.5';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -640,6 +640,21 @@ function project(string $col,array $r,array $u):array{
 }
 
 /* ---------- Reglas de negocio por colección (se ejecutan siempre en el servidor) ---------- */
+/* 2.1.5: fechas y horas en formatos estrictos. Sin esto, una hora en un campo
+   de fecha («13:00» en fecha_fin) se comparaba como cadena («13:00» < «2026-12-09»
+   porque '1' < '2') y saltaba el error confuso de fechas. La hora siempre se guarda
+   en 24 h (HH:MM); la fecha, en AAAA-MM-DD real. Vacío se deja tal cual. */
+function norm_fecha($v,string $etiqueta){
+  $v=trim((string)$v); if($v==='') return $v;
+  if(!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/',$v,$m)||!checkdate((int)$m[2],(int)$m[3],(int)$m[1])) fail($etiqueta.' no es una fecha válida (AAAA-MM-DD)',422);
+  return $v;
+}
+function norm_hora($v,string $etiqueta){
+  $v=trim((string)$v); if($v==='') return $v;
+  if(!preg_match('/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/',$v,$m)) fail($etiqueta.' debe ser una hora en 24 horas (HH:MM, p. ej. 15:00)',422);
+  $h=(int)$m[1]; $mi=(int)$m[2]; if($h>23||$mi>59) fail($etiqueta.' debe ser una hora en 24 horas (HH:MM, p. ej. 15:00)',422);
+  return sprintf('%02d:%02d',$h,$mi);
+}
 /* Filtro clínico: sin datos de salud en estas colecciones. */
 function is_clinical(string $t):bool{
   /* 2.1.4: detector HEURÍSTICO, no garantía. Aviso, no bloqueo. Sin acentos para
@@ -673,9 +688,14 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
     clinical_check($col,'notas',(string)($d['notas']??''),!empty($in['confirm_clinical']),$u,$id);
     break;
   case 'grupos':
-    if(!empty($d['hora_inicio'])&&!empty($d['hora_fin'])&&$d['hora_fin']<=$d['hora_inicio']) fail('La hora de fin debe ser posterior a la de inicio',422);
-    if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser igual o posterior a la de inicio',422);
-    break;
+     /* 2.1.5: normalizar formatos antes de comparar (una hora en un campo de fecha ya no da el error confuso). */
+     if(array_key_exists('hora_inicio',$d)) $d['hora_inicio']=norm_hora($d['hora_inicio'],'Hora de inicio');
+     if(array_key_exists('hora_fin',$d)) $d['hora_fin']=norm_hora($d['hora_fin'],'Hora de fin');
+     if(array_key_exists('fecha_inicio',$d)) $d['fecha_inicio']=norm_fecha($d['fecha_inicio'],'Fecha inicio');
+     if(array_key_exists('fecha_fin',$d)) $d['fecha_fin']=norm_fecha($d['fecha_fin'],'Fecha fin');
+     if(!empty($d['hora_inicio'])&&!empty($d['hora_fin'])&&$d['hora_fin']<=$d['hora_inicio']) fail('La hora de fin debe ser posterior a la de inicio',422);
+     if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser igual o posterior a la de inicio',422);
+     break;
   case 'voluntarios':
     if(empty($d['socio_id'])&&!empty($d['email'])){ foreach(rec_all('socios') as $s){ if(strcasecmp((string)($s['data']['email']??''),(string)$d['email'])===0){ $d['socio_id']=(int)$s['id']; break; } } }
     break;
@@ -695,8 +715,13 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
     if(!empty($d['grupo_id'])&&!empty($d['actividad_id'])){ $a=rec_get('actividades',(int)$d['actividad_id']); if($a&&!in_array((int)$d['grupo_id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('El grupo no pertenece a la actividad',422); }
     break;
   case 'actividades':
-    if(!empty($d['hora_inicio'])&&!empty($d['hora_fin'])&&$d['hora_fin']<=$d['hora_inicio']) fail('La hora de fin debe ser posterior a la de inicio',422);
-    if(!empty($d['fecha'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha']) fail('La fecha de fin debe ser igual o posterior a la de inicio',422);
+     /* 2.1.5: normalizar formatos antes de comparar. */
+     if(array_key_exists('hora_inicio',$d)) $d['hora_inicio']=norm_hora($d['hora_inicio'],'Inicio');
+     if(array_key_exists('hora_fin',$d)) $d['hora_fin']=norm_hora($d['hora_fin'],'Fin');
+     if(array_key_exists('fecha',$d)) $d['fecha']=norm_fecha($d['fecha'],'Fecha inicio');
+     if(array_key_exists('fecha_fin',$d)) $d['fecha_fin']=norm_fecha($d['fecha_fin'],'Fecha fin');
+     if(!empty($d['hora_inicio'])&&!empty($d['hora_fin'])&&$d['hora_fin']<=$d['hora_inicio']) fail('La hora de fin debe ser posterior a la de inicio',422);
+     if(!empty($d['fecha'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha']) fail('La fecha de fin debe ser igual o posterior a la de inicio',422);
     if(count($d['grupos']??[])>2) fail('Una actividad admite como máximo 2 grupos',422);
     if(($d['estado']??'')==='Realizada'&&trim((string)($d['resultados']??''))==='') fail('Una actividad Realizada exige resultados',422);
     if(count($d['grupos']??[])===2){ $g1=rec_get('grupos',(int)$d['grupos'][0]); $g2=rec_get('grupos',(int)$d['grupos'][1]);
@@ -720,11 +745,17 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
      if(!empty($d['grupo_id'])&&!empty($d['actividad_id'])){ $a=rec_get('actividades',(int)$d['actividad_id']); if($a&&!in_array((int)$d['grupo_id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('El grupo no pertenece a la actividad',422); }
      break;
    case 'proyectos':
-     if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser posterior a la de inicio',422);
+     /* 2.1.5: mismo día de inicio y fin permitido (un proyecto de un día es válido). */
+     if(array_key_exists('fecha_inicio',$d)) $d['fecha_inicio']=norm_fecha($d['fecha_inicio'],'Fecha de inicio');
+     if(array_key_exists('fecha_fin',$d)) $d['fecha_fin']=norm_fecha($d['fecha_fin'],'Fecha de fin');
+     if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser igual o posterior a la de inicio',422);
      break;
    case 'fases':
      if(!empty($d['proyecto_id'])&&!rec_get('proyectos',(int)$d['proyecto_id'])) fail('Proyecto no encontrado',404);
-     if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser posterior a la de inicio',422);
+     /* 2.1.5: mismo día de inicio y fin permitido. */
+     if(array_key_exists('fecha_inicio',$d)) $d['fecha_inicio']=norm_fecha($d['fecha_inicio'],'Fecha de inicio');
+     if(array_key_exists('fecha_fin',$d)) $d['fecha_fin']=norm_fecha($d['fecha_fin'],'Fecha de fin');
+     if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser igual o posterior a la de inicio',422);
      break;
    case 'presupuestos':
      if(!empty($d['proyecto_id'])&&!rec_get('proyectos',(int)$d['proyecto_id'])) fail('Proyecto no encontrado',404);
@@ -2580,7 +2611,7 @@ const SW_JS=<<<'GGSW'
    descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
    Sin conexión, las navegaciones sirven la cáscara guardada y la app
    muestra el aviso de sin conexión; ninguna operación se simula guardada. */
-const CACHE='gestgam-2.1.4';
+const CACHE='gestgam-2.1.5';
 const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('gestgam-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

@@ -1,5 +1,14 @@
 # GestGam — Cambios por versión
 
+## 2.1.5 — Fechas y horas: validación estricta y formato 24 h — 9 de diciembre de 2026
+
+**El bug:** al crear un grupo con hora de inicio 12:00 y hora de fin 13:00, el error que saltaba era el de fechas. Causa: el servidor comparaba fechas y horas como texto, sin comprobar que una fecha sea fecha ni que una hora sea hora. Una hora en un campo de fecha («13:00» en fecha fin) se comparaba como cadena («13:00» < «2026-12-09» porque '1' < '2') y daba el error confuso.
+
+**Servidor (`api.php`):** nuevos `norm_fecha()` y `norm_hora()`. La fecha debe ser `AAAA-MM-DD` real (rechaza «13:00» en un campo de fecha con «Fecha fin no es una fecha válida»); la hora debe ser `HH:MM` en 24 h (rechaza valores fuera de rango o mal formados con mensaje claro) y se guarda normalizada (`3:00` → `03:00`, `15:00:00` → `15:00`). Se aplica en grupos, actividades, proyectos y fases, antes de comparar. En proyectos y fases, el mismo día de inicio y fin ya está permitido (antes exigía «posterior»; ahora «igual o posterior», como en grupos y actividades).
+
+**Formulario (`index.html`):** el campo de hora muestra siempre el valor en 24 h al lado (`· 15:00`), aunque el picker nativo del móvil sea de 12 h. El formulario avisa en el momento si la hora o la fecha no tienen el formato correcto, antes de enviar. Traducciones al catalán de los mensajes nuevos.
+
+
 ## 2.1.4 — Auditoría 2.1.3: copias, integridad y versionado — 7 de diciembre de 2026
 
 **Copias automáticas: una incompleta ya no pasa por buena (prioridad 1).** `dump_payload()` incluye ahora los nombres de los adjuntos omitidos en el JSON (`files_omitted_names`). `auto_backup()` (cron) guarda la copia con `-INCOMPLETO` en el nombre, deja un `.txt` con los adjuntos omitidos y escribe una alerta en STDERR (log del cron). La escritura es atómica (temporal + `rename()`). La copia manual y la restauración ya avisaban de omitidos en el frontend; ahora la automática también queda marcada y la pantalla «Copias y estado» la muestra en rojo.

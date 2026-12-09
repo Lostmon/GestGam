@@ -1,5 +1,14 @@
 # GestGam — Cambios por versión
 
+## 2.1.6 — Hora en 24 h de verdad: campo de texto con normalización — 9 de diciembre de 2026
+
+**El bug real (la 2.1.5 no lo resolvía):** en el móvil, el picker nativo de hora muestra 12 h sin PM. Al elegir las 4:50 de la tarde, el navegador guardaba **04:50 de la madrugada**. Como 04:50 es antes que 10:50, saltaba «la hora de fin debe ser posterior a la de inicio». La 2.1.5 solo mostraba el valor guardado al lado (`· 04:50`), pero no dejaba corregirlo.
+
+**Formulario (`index.html`):** el campo de hora ya no es el picker nativo: es un campo de texto en 24 h (`HH:MM`, teclado numérico). Escribe `16:50` (o `4:50 PM`) y se guarda `16:50`. La normalización admite `16:50`, `4:50`, `4`, `16.50`, `4,50` y `4:50 PM` / `4:50 AM`, y avisa si el formato no se reconoce.
+
+**Servidor (`api.php`):** `norm_hora()` también acepta AM/PM y separadores `.` o `,` y los convierte a 24 h (`4:50 PM` → `16:50`). Es defensa en profundidad: aunque llegue un valor en 12 h, ya no se malinterpreta como madrugada.
+
+
 ## 2.1.5 — Fechas y horas: validación estricta y formato 24 h — 9 de diciembre de 2026
 
 **El bug:** al crear un grupo con hora de inicio 12:00 y hora de fin 13:00, el error que saltaba era el de fechas. Causa: el servidor comparaba fechas y horas como texto, sin comprobar que una fecha sea fecha ni que una hora sea hora. Una hora en un campo de fecha («13:00» en fecha fin) se comparaba como cadena («13:00» < «2026-12-09» porque '1' < '2') y daba el error confuso.

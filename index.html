@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="GestGam">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <style>
-/* ===== GestGam 2.1.5 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
+/* ===== GestGam 2.1.6 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
 :root{--bg:#f2f5f4;--sf:#fff;--ink:#1d2b30;--mu:#5b6b70;--ln:#d5dedd;--pri:#2b5d7a;--pri2:#2b5d7a;--pk:#fff;--ac:#5f8a73;--ac2:#5f8a73;--wn:#a8641a;--bd:#a63a47;--ok:#2f7a55;--sh:#e8eeed;--shd:0 1px 2px rgba(29,43,48,.05),0 10px 24px rgba(29,43,48,.07);--ring:rgba(43,93,122,.30);--errbg:#fdf2f2;--sel:#d5dfe4}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#3fa8b3;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#6cc79b;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}}
 :root[data-theme=dark]{--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#2bb3bc;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#4cc38d;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}
@@ -174,15 +174,15 @@ main{padding-bottom:calc(64px + env(safe-area-inset-bottom));padding-left:calc(3
 <div id="offline-banner" class="offline-banner hide" role="status"></div><div id="toasts" aria-live="polite" role="status"></div>
 <noscript>GestGam necesita JavaScript.</noscript>
 <script>
-/* GestGam 2.1.5 — 7 de diciembre de 2026. El CSP ya no usa hashes de script/style, así que este bloque puede cambiar sin regenerar el .htaccess. */
+/* GestGam 2.1.6 — 7 de diciembre de 2026. El CSP ya no usa hashes de script/style, así que este bloque puede cambiar sin regenerar el .htaccess. */
 'use strict';
-/* Vigilante de arranque (2.1.5): si algo falla antes de boot() o la respuesta
+/* Vigilante de arranque (2.1.6): si algo falla antes de boot() o la respuesta
    de api('me') se queda colgada, la pantalla no puede quedarse en "Cargando…"
    para siempre. Un error no capturado muestra el diagnóstico, y a los 12 s sin
    arrancar aparece un botón para ir al login. */
 function ggBootFail(msg){try{var a=document.getElementById('app');if(!a||!a.querySelector('.boot-hint'))return;var d=document.createElement('div');d.className='card';var h1=document.createElement('h1');h1.textContent='GestGam';var box=document.createElement('div');box.className='bad-box';box.textContent=msg;var b=document.createElement('button');b.className='btn pri';b.type='button';b.textContent='Ir al login';b.onclick=function(){showLogin();};d.append(h1,box,b);a.replaceChildren(d);}catch(_){}}
-window.addEventListener('error',function(e){if(!e||!e.message)return;ggBootFail('No se pudo arrancar la app: '+e.message+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.5.');});
-window.addEventListener('unhandledrejection',function(e){var m=e&&e.reason&&e.reason.message?e.reason.message:'';if(!m)return;ggBootFail('No se pudo arrancar la app: '+m+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.5.');});
+window.addEventListener('error',function(e){if(!e||!e.message)return;ggBootFail('No se pudo arrancar la app: '+e.message+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.6.');});
+window.addEventListener('unhandledrejection',function(e){var m=e&&e.reason&&e.reason.message?e.reason.message:'';if(!m)return;ggBootFail('No se pudo arrancar la app: '+m+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.6.');});
 setTimeout(function(){ggBootFail('GestGam no pudo conectar con el servidor (la respuesta de api.php no llega). Puedes entrar igualmente: al pulsar "Ir al login" se vuelve a intentar.');},12000);
 /* PWA: registra el service worker que sirve api.php (sin archivo extra). */
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('./api.php?action=sw').catch(()=>{}); }
@@ -488,7 +488,7 @@ const CA={
   'General':'General',
   'Generar':'Generar',
   'Generar cuotas anuales':'Generar quotes anuals',
-  'GestGam v2.1.5 · Tu rol: ':'GestGam v2.1.5 · El teu rol: ',
+  'GestGam v2.1.6 · Tu rol: ':'GestGam v2.1.6 · El teu rol: ',
   'Gestiona datos de la entidad, sin administración':'Gestiona dades de l’entitat, sense administració',
   'Grupo':'Grup',
   'Grupos activos':'Grups actius',
@@ -1116,7 +1116,7 @@ function buildShell(){
     setOpen(g==='Inicio'); /* Al entrar: todo plegado salvo Inicio (Panel, la entrada al CRM) */
     nav.append(grp);}
   try{localStorage.setItem('gg_nav',JSON.stringify(navState));}catch(e){}
-  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.1.5'))),nav);
+  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.1.6'))),nav);
   const res=h('div',{class:'sres hide'});const si=h('input',{type:'search',placeholder:t('Buscar personas, grupos, actividades…'),'aria-label':'Búsqueda global',autocomplete:'off'});
   const doSearch=debounce(async()=>{const q=si.value.trim();if(q.length<2){res.classList.add('hide');return;}
     try{const r=await api('search',{params:{q}});res.replaceChildren(...(r.results.length?r.results.map(x=>h('a',{href:'#/c/'+x.col+'/'+x.id,onclick:()=>{res.classList.add('hide');si.value='';}},x.label,' ',h('small',{},S.schema[x.col]?S.schema[x.col].l:x.col))):[h('div',{class:'pad muted'},t('Sin resultados'))]));res.classList.remove('hide');}catch(e){}},300);
@@ -1225,6 +1225,23 @@ function comboBox(items,{multi=false,sel=[],placeholder='Escribe para buscar…'
   wrap.append(inp,list,chips);
   return {el:wrap,get:()=>multi?[...chosen]:chosen};
 }
+/* 2.1.6: normalizar una hora escrita a HH:MM en 24 h. Acepta «16:50», «4:50»,
+   «4», «16.50», «4,50» y «4:50 PM»/«4:50 AM». Devuelve null si no se reconoce. */
+function normHoraInput(v){
+  let s=String(v==null?'':v).trim().toLowerCase().replace(/\u00a0/g,' ');
+  if(!s) return '';
+  let pm=false, am=false;
+  if(/p\.?\s*m\.?$/.test(s)){pm=true; s=s.replace(/p\.?\s*m\.?$/,'').trim();}
+  else if(/a\.?\s*m\.?$/.test(s)){am=true; s=s.replace(/a\.?\s*m\.?$/,'').trim();}
+  s=s.replace(/[.,]/g,':').replace(/\s+/g,'');
+  const m=s.match(/^(\d{1,2})(?::(\d{1,2})(?::(\d{1,2}))?)?$/);
+  if(!m) return null;
+  let h=parseInt(m[1],10), mi=parseInt(m[2]||'0',10);
+  if(mi>59) return null;
+  if(pm){ if(h<12) h+=12; } else if(am){ if(h===12) h=0; }
+  if(h>23) return null;
+  return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0');
+}
 function fieldInput(col,k,sp,val,extra){
   const id='f_'+k;let el,get;
   if(sp.pick){ const wrap=h('div',{class:'combo'});
@@ -1269,14 +1286,15 @@ function fieldInput(col,k,sp,val,extra){
       const fd=new FormData();fd.append('col',col);for(const [kk,vv] of Object.entries(extra||{})) if(vv!==null&&vv!==undefined&&vv!=='') fd.append(kk,vv);fd.append('file',f);st.textContent='Subiendo…';
       try{const r=await api('upload',{form:fd});fid=r.file.id;cleared=false;st.textContent=r.file.name+' ('+Math.round(r.file.size/1024)+' KB)';upd();}catch(e){st.textContent='Error al subir';toast(e.message,'err');}})});
     upd();el=h('div',{},inp,' ',st,' ',ver,' ',quit);get=()=>cleared?'__quitar__':fid;break;}
-  default:{const tp={s:'text',e:'email',p:'tel',dni:'text',n:'number',i:'number',d:'date',t:'time'}[sp.t]||'text';
+  default:{const tp={s:'text',e:'email',p:'tel',dni:'text',n:'number',i:'number',d:'date',t:'text'}[sp.t]||'text';
     const a={id,type:tp,value:val==null?'':val};
     if(sp.t==='n'){a.step='0.01';a.min=sp.min;a.max=sp.max;}if(sp.t==='i'){a.step='1';a.min=sp.min;a.max=sp.max;}
     if(['s','e','p','dni'].includes(sp.t))a.maxlength=sp.max||160;
     const i=h('input',a);el=i;get=()=>i.value;
-    if(sp.t==='t'){ /* 2.1.5: el picker nativo sigue la zona del dispositivo (12 h en algunos móviles). Mostrar siempre el valor en 24 h al lado. */
-      const ro=h('span',{class:'muted'},i.value?' · '+i.value:''); i.addEventListener('input',()=>{ro.textContent=i.value?' · '+i.value:'';});
-      el=h('div',{},i,ro); get=()=>i.value; }}
+    if(sp.t==='t'){ /* 2.1.6: el picker nativo en 12 h no dejaba poner una hora de tarde (4:50 se guardaba como 04:50). Campo de texto en 24 h. */
+      const ti=h('input',{id,type:'text',inputmode:'numeric',placeholder:'HH:MM',maxlength:'8',autocomplete:'off',value:val==null?'':val});
+      ti.addEventListener('change',()=>{const n=normHoraInput(ti.value); if(n!==null) ti.value=n;});
+      el=ti; get=()=>{const n=normHoraInput(ti.value); return n===null?ti.value:n;}; }}
   }
   return{el,get};
 }
@@ -1555,7 +1573,7 @@ async function editRec(col,rec,after){
     form.append(h('div',{class:'field wide'},h('label',{for:'f__actividades'},'Actividades'),actPicker.el,
       h('p',{class:'hint'},'Busca y elige las actividades de este grupo. Al guardar se actualizan las actividades. Cada actividad admite como máximo 2 grupos.')));
   }
-  function fieldMsg(k,v){const sp=sc.f[k];if(sp.req){const empty=v==null||v===''||(Array.isArray(v)&&!v.length);if(empty)return 'Este campo es obligatorio.';}if(sp.t==='e'&&v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v)))return 'Escribe un correo válido (ejemplo: nombre@dominio.com).';if(sp.t==='t'&&v&&!/^\d{1,2}:\d{2}(:\d{2})?$/.test(String(v)))return 'Usa HH:MM en 24 horas (p. ej. 15:00).';if(sp.t==='d'&&v&&!/^\d{4}-\d{2}-\d{2}$/.test(String(v)))return 'Usa AAAA-MM-DD (p. ej. 2026-12-09).';return null;}
+  function fieldMsg(k,v){const sp=sc.f[k];if(sp.req){const empty=v==null||v===''||(Array.isArray(v)&&!v.length);if(empty)return 'Este campo es obligatorio.';}if(sp.t==='e'&&v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v)))return 'Escribe un correo válido (ejemplo: nombre@dominio.com).';if(sp.t==='t'&&v&&normHoraInput(v)===null)return 'Usa HH:MM en 24 horas (p. ej. 15:00).';if(sp.t==='d'&&v&&!/^\d{4}-\d{2}-\d{2}$/.test(String(v)))return 'Usa AAAA-MM-DD (p. ej. 2026-12-09).';return null;}
   function fieldErr(k,msg){const w=fieldEls[k];if(!w)return;w.classList.add('err');let m=w.querySelector('.ferr');if(!m){m=h('div',{class:'ferr'});w.append(m);}m.textContent=msg;const inp=w.querySelector('input,select,textarea');if(inp)inp.setAttribute('aria-invalid','true');}
   function fieldClear(k){const w=fieldEls[k];if(!w)return;w.classList.remove('err');const m=w.querySelector('.ferr');if(m)m.remove();const inp=w.querySelector('input,select,textarea');if(inp)inp.removeAttribute('aria-invalid');}
   for(const k of editable){const w=fieldEls[k];if(!w)continue;w.addEventListener('input',()=>fieldClear(k));w.addEventListener('change',()=>fieldClear(k));w.addEventListener('focusout',()=>{const msg=fieldMsg(k,inputs[k].get());if(msg)fieldErr(k,msg);else fieldClear(k);});}
@@ -1595,7 +1613,7 @@ async function editRec(col,rec,after){
   }
   const parts=[form];
   async function pushPart(p){try{parts.push(await p);}catch(e){parts.push(h('div',{class:'panel err'},t('Sección no disponible: ')+e.message));}}
-  parts.push(h('p',{class:'hint'},t('GestGam v2.1.5 · Tu rol: ')+((S.user&&S.user.roles)||[]).join(', ')));
+  parts.push(h('p',{class:'hint'},t('GestGam v2.1.6 · Tu rol: ')+((S.user&&S.user.roles)||[]).join(', ')));
   if(col==='tareas'&&rec&&S.schema.comentarios)parts.push(await comentariosBox(rec.id));if(col==='grupos'&&rec){await pushPart(documentosBoxGrupo(rec.id));await pushPart(economiaBox('grupo_id',rec.id,'Ingresos y gastos del grupo'));await pushPart(actividadesBox(rec.id));await pushPart(sociosBox(rec.id));await pushPart(voluntariosGrupoBox(rec.id));await pushPart(asistenciaGrupoBox(rec.id));await pushPart(subvencionesBox('grupo_id',rec.id,'Subvenciones del grupo'));await pushPart(tareasBox('grupo_id',rec.id,'Tareas del grupo'));}
   if(col==='actividades'&&rec){await pushPart(documentosBox('Actividad',rec.id,'Documentos de la actividad'));await pushPart(economiaBox('actividad_id',rec.id,'Ingresos y gastos de la actividad'));await pushPart(asistenciaActividadBox(rec.id,rec.d.grupos||[]));await pushPart(tareasBox('actividad_id',rec.id,'Tareas de la actividad'));}
   if(col==='espacios'&&rec)parts.push(await espaciosBox(rec.id));
@@ -2218,7 +2236,7 @@ const CHAT_ROLES={es:[
 {k:'validar entrades esdeveniment',t:'Qui pot validar entrades',a:['Admin, Editor i Voluntari.']},
 {k:'portal continguts publicar',t:'Qui pot publicar al portal',a:['Admin i Editor.']}
 ]};
-/* Base de conocimiento compartida (2.1.5): fuente canónica. El manual (manual.html) espeja las mismas listas (CHAT_COMO, CHAT_ROLES, CHAT_ROUTES) con la misma forma; un cambio aquí se replica allí. El chatbot del manual ignora 'rol' (sin sesión). */
+/* Base de conocimiento compartida (2.1.6): fuente canónica. El manual (manual.html) espeja las mismas listas (CHAT_COMO, CHAT_ROLES, CHAT_ROUTES) con la misma forma; un cambio aquí se replica allí. El chatbot del manual ignora 'rol' (sin sesión). */
 const CHAT_COMO={es:[{k:'instalar app pwa movil pantalla inicio',t:'Cómo instalar la app en el móvil',a:['Abre la app en el navegador con HTTPS.','En Android y en ordenador: pulsa el botón Instalar app de la barra superior.','En iPhone con Safari: Compartir → Añadir a pantalla de inicio.','La app se abre a pantalla completa, sin la barra del navegador.']},
 {k:'socio crear alta nuevo',t:'Cómo crear un socio',a:['Ve a Personas → Socios → Nuevo.','Rellena nombre, apellidos, DNI/NIE, email, teléfono, cuota y consentimiento.','Pulsa Guardar.']},
 {k:'grupo crear nuevo',t:'Cómo crear un grupo',a:['Ve a Actividad → Grupos → Nuevo.','Rellena nombre, días, hora, coordinador/a y plazas.','Pulsa Guardar. Después vincula sus actividades en el campo Actividades de la ficha.']},

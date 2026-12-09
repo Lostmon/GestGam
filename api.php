@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.1.5 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.1.6 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.1.5';
+const GG_VERSION='2.1.6';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -651,8 +651,16 @@ function norm_fecha($v,string $etiqueta){
 }
 function norm_hora($v,string $etiqueta){
   $v=trim((string)$v); if($v==='') return $v;
-  if(!preg_match('/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/',$v,$m)) fail($etiqueta.' debe ser una hora en 24 horas (HH:MM, p. ej. 15:00)',422);
-  $h=(int)$m[1]; $mi=(int)$m[2]; if($h>23||$mi>59) fail($etiqueta.' debe ser una hora en 24 horas (HH:MM, p. ej. 15:00)',422);
+  /* 2.1.6: aceptar AM/PM y separadores . , : el picker en 12 h guardaba «4:50» de la
+     tarde como «04:50» y la validación rechazaba el grupo. «4:50 PM» -> «16:50». */
+  $pm=false; $am=false;
+  if(preg_match('/p\.?\s*m\.?$/i',$v)){ $pm=true; $v=(string)preg_replace('/p\.?\s*m\.?$/i','',$v); }
+  elseif(preg_match('/a\.?\s*m\.?$/i',$v)){ $am=true; $v=(string)preg_replace('/a\.?\s*m\.?$/i','',$v); }
+  $v=str_replace([',','.'],':',trim($v));
+  if(!preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/',$v,$m)) fail($etiqueta.' debe ser una hora en 24 horas (HH:MM, p. ej. 15:00)',422);
+  $h=(int)$m[1]; $mi=(int)$m[2]; if($mi>59) fail($etiqueta.' debe ser una hora en 24 horas (HH:MM, p. ej. 15:00)',422);
+  if($pm){ if($h<12) $h+=12; } elseif($am){ if($h===12) $h=0; }
+  if($h>23) fail($etiqueta.' debe ser una hora en 24 horas (HH:MM, p. ej. 15:00)',422);
   return sprintf('%02d:%02d',$h,$mi);
 }
 /* Filtro clínico: sin datos de salud en estas colecciones. */
@@ -2611,7 +2619,7 @@ const SW_JS=<<<'GGSW'
    descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
    Sin conexión, las navegaciones sirven la cáscara guardada y la app
    muestra el aviso de sin conexión; ninguna operación se simula guardada. */
-const CACHE='gestgam-2.1.5';
+const CACHE='gestgam-2.1.6';
 const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('gestgam-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

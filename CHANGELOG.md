@@ -1,5 +1,27 @@
 # GestGam — Cambios por versión
 
+## 2.1.7 — .htaccess: Error 500 — 9 de diciembre de 2026
+
+**El bug:** el `.htaccess` de la 2.1.6 daba Error 500 en este hosting. Dos intentos:
+1. La primera 2.1.7 sustituyó el bloqueo de archivos por una `RewriteRule` con `[F]` (403), pero en este hosting también daba 500.
+2. La versión final vuelve al `<FilesMatch>` de la 2.1.6, corregido: ahora lleva los dos métodos de denegar, cada uno con su `<IfModule>` — Apache 2.4 usa `Require all denied`, Apache 2.2 usa `Order allow,deny` + `Deny from all`. Antes solo llevaba el de 2.4. **Esta es la que funciona.**
+
+**El arreglo (`htaccess.txt` + el `.htaccess` que genera `install.php`):** mismo bloqueo de archivos sensibles (`install.token`, `installed.lock`, `.sqlite`, `.key`, `.ggbak`, `.ggsnap`) con el doble método. Las cabeceras de seguridad (CSP, HSTS, etc.) no cambian.
+
+**Si aun así da 500:** el hosting no permite directivas en `.htaccess`. Borra el `.htaccess` y pon las cabeceras en el panel del servidor. La app funciona igual sin él.
+
+**Ajustes de formularios (misma 2.1.7, sin subir versión):** el campo de hora es un selector en 24 h: dos desplegables (hora 00–23 y minutos 00–59), sin teclear, sin «:» y sin AM/PM; el servidor sigue aceptando `1650`. El aviso de webroot del panel se puede cerrar con la ✕ (queda oculto hasta que la situación cambie). Los campos de los formularios llevan icono según el tipo (🕐 hora, 📅 fecha, ✉️ correo, 💶 importe…). Las secciones de la ficha (Documentos, gastos, tareas…) son acordeones desplegables.
+
+**Voluntarios, duración y horas del grupo (misma 2.1.7, sin subir versión):** ser voluntario no exige ser socio. La ficha de voluntario tiene campo Apellidos, y al elegir un socio vinculado rellena sola nombre, apellidos, teléfono y email (solo los campos vacíos). Actividades y grupos tienen campo de duración en minutos (la actividad: 90 min = 1 h 30 min; si no se escribe, se calcula de su hora de inicio a su hora de fin). La ficha del grupo tiene un apartado «Horas del grupo» que hereda las horas de sus actividades: por cada actividad, días realizados (fechas con asistencia) × duración de la sesión, más el total global del grupo.
+
+### Fichas, horas, lugar y calendario
+- La **hora** (inicio y fin) **se escribe a mano** en 24 h: «16:30», «4:30», «4», «16.30» o «4:30 PM». Al salir del campo se normaliza a HH:MM. Adiós a los desplegables de hora/minutos.
+- El **lugar del grupo** se elige de **Espacios** (ya no es texto libre). Junto al campo hay un botón **📍 Maps** que abre la ubicación del espacio en Google Maps. Si un grupo tenía el lugar escrito a mano y coincide con el nombre de un Espacio, al abrir la ficha se convierte solo a ese Espacio.
+- Las **fichas** usan **pestañas** (Datos, Documentos, gastos, actividades…) en vez de acordeones: se entra directo a la pestaña que se quiere. Todas las fichas y formularios tienen una **✕ arriba a la derecha** para cerrar sin bajar al botón Cerrar.
+- **Duración calculada:** la de la actividad es la diferencia entre su hora de inicio y su hora de fin; la **duración habitual del grupo** es la suma de las duraciones de sus actividades. Ambos campos son de solo lectura y se recalculan solos.
+- **Color:** actividades y grupos tienen campo de color. El calendario muestra cada evento con el color de su actividad o grupo (si no tienen, el de su tipo).
+- **Calendario:** vistas de **día, semana y mes**, con filtro **Todo / Actividades / Grupos**. Los grupos aparecen en cada día de la semana que tienen marcado, dentro de su fecha de inicio y fin. En la vista de semana, clic en un día para pasar a su vista de día.
+
 ## 2.1.6 — Hora en 24 h de verdad: campo de texto con normalización — 9 de diciembre de 2026
 
 **El bug real (la 2.1.5 no lo resolvía):** en el móvil, el picker nativo de hora muestra 12 h sin PM. Al elegir las 4:50 de la tarde, el navegador guardaba **04:50 de la madrugada**. Como 04:50 es antes que 10:50, saltaba «la hora de fin debe ser posterior a la de inicio». La 2.1.5 solo mostraba el valor guardado al lado (`· 04:50`), pero no dejaba corregirlo.

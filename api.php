@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.1.6 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.1.7 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.1.6';
+const GG_VERSION='2.1.7';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -359,7 +359,7 @@ function schema():array{
   $refs=fn($l,$c,$max=20)=>['t'=>'refs','l'=>$l,'c'=>$c,'max'=>$max];
   $ms=fn($l,$v)=>['t'=>'ms','l'=>$l,'v'=>$v];
   $dni=fn($l)=>['t'=>'dni','l'=>$l];
-  $f=fn($l)=>['t'=>'f','l'=>$l];
+  $f=fn($l)=>['t'=>'f','l'=>$l]; $c=fn($l)=>['t'=>'c','l'=>$l];
   $ST=['Admin','Editor']; $ALL=['Admin','Editor','Voluntario','Socio','Lector']; $W=['Admin','Editor','Voluntario','Socio'];
   $S=[
   'socios'=>['l'=>'Socios','sens'=>1,'title'=>['nombre','apellidos'],'f'=>[
@@ -372,19 +372,19 @@ function schema():array{
      'notas'=>$x('Notas administrativas (nunca datos de salud)',500),'anonimizado'=>$b('Anonimizado')],
      'ro'=>['fecha_baja','anonimizado'],'r'=>P('all','all','coord','own','','auth') /* Junta: lectura */,'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'grupos'=>['l'=>'Grupos','title'=>['nombre'],'f'=>[
-     'nombre'=>$s('Nombre',80,1),'descripcion'=>$x('Descripción',600),'lugar'=>$s('Lugar',120),'coordinador_email'=>$em('Email del coordinador')+['pick'=>'voluntarios'],
-     'dias'=>$ms('Días',['L','M','X','J','V','S','D']),'hora_inicio'=>$tm('Hora de inicio'),'hora_fin'=>$tm('Hora de fin'),'fecha_inicio'=>$d('Fecha inicio'),'fecha_fin'=>$d('Fecha fin'),'plazas'=>$i('Plazas',0,500),
+     'nombre'=>$s('Nombre',80,1),'descripcion'=>$x('Descripción',600),'lugar'=>$ref('Lugar','espacios'),'coordinador_email'=>$em('Email del coordinador')+['pick'=>'voluntarios'],
+     'dias'=>$ms('Días',['L','M','X','J','V','S','D']),'hora_inicio'=>$tm('Hora de inicio'),'hora_fin'=>$tm('Hora de fin'),'duracion_min'=>$i('Duración habitual (min)',0,1440),'color'=>$c('Color'),'fecha_inicio'=>$d('Fecha inicio'),'fecha_fin'=>$d('Fecha fin'),'plazas'=>$i('Plazas',0,500),
      'estado'=>$en('Estado',['Activo','Completo','Inactivo'],'Activo',1)],
      'r'=>P('all','all','auth','auth','auth','auth') /* Junta: lectura */,'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'espacios'=>['l'=>'Espacios','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',80,1),'ubicacion'=>$s('Ubicación',160),'aforo'=>$i('Aforo',0,2000),'notas'=>$x('Notas',400)],
      'r'=>P('all','all','auth','auth','auth'),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'actividades'=>['l'=>'Actividades','title'=>['titulo'],'f'=>[
      'titulo'=>$s('Título',120,1),'tipo'=>$en('Tipo',['Taller','Charla','Sesión de grupo','Evento','Otro'],'Taller',1),'fecha'=>$d('Fecha inicio',1),'fecha_fin'=>$d('Fecha fin'),
-     'hora_inicio'=>$tm('Inicio'),'hora_fin'=>$tm('Fin'),'espacio_id'=>$ref('Espacio','espacios'),'grupos'=>$refs('Grupos (máx. 2)','grupos',2),'voluntarios'=>$refs('Voluntarios/as','voluntarios',20),
+     'hora_inicio'=>$tm('Inicio'),'hora_fin'=>$tm('Fin'),'duracion_min'=>$i('Duración (min)',0,1440),'color'=>$c('Color'),'espacio_id'=>$ref('Espacio','espacios'),'grupos'=>$refs('Grupos (máx. 2)','grupos',2),'voluntarios'=>$refs('Voluntarios/as','voluntarios',20),
      'responsable_email'=>$em('Responsable')+['pick'=>'voluntarios'],'aforo'=>$i('Aforo',0,2000),'publica'=>$b('Visible en el portal público'),
      'estado'=>$en('Estado',['Planificada','Realizada','Cancelada'],'Planificada',1),'descripcion'=>$x('Descripción',1000),'resultados'=>$x('Resultados y observaciones',2000)],
      'r'=>P('all','all','auth','auth','auth','auth') /* Junta: lectura */,'hide'=>['resultados'],'own'=>['responsable_email'],
-     'c'=>['Admin','Editor','Voluntario'],'cf'=>['titulo','tipo','fecha','fecha_fin','hora_inicio','hora_fin','espacio_id','grupos','voluntarios','aforo','descripcion'],
+     'c'=>['Admin','Editor','Voluntario'],'cf'=>['titulo','tipo','fecha','fecha_fin','hora_inicio','hora_fin','duracion_min','espacio_id','grupos','voluntarios','aforo','descripcion'],
      'force'=>['publica'=>false,'responsable_email'=>'@email'],'u'=>['Admin','Editor','Voluntario'],'uf'=>['resultados','estado'],'d'=>['Admin']],
   'proyectos'=>['l'=>'Proyectos','title'=>['titulo'],'f'=>[
       'titulo'=>$s('Título',120,1),'descripcion'=>$x('Descripción',1000),
@@ -410,7 +410,7 @@ function schema():array{
   'asistencias'=>['l'=>'Asistencias','title'=>['actividad_id'],'f'=>['actividad_id'=>$ref('Actividad','actividades',1),'socio_id'=>$ref('Socio','socios'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'fecha'=>$d('Fecha de la sesión'),'presente'=>$b('Presente'),'justificada'=>$b('Falta justificada'),'nota'=>$s('Nota',200)],
      'r'=>P('all','all','coord','',''),'c'=>[],'u'=>[],'d'=>['Admin']],
   'voluntarios'=>['l'=>'Voluntarios','sens'=>1,'title'=>['nombre'],'f'=>[
-     'socio_id'=>$ref('Socio vinculado','socios'),'nombre'=>$s('Nombre',120,1),'email'=>$em('Email',1),'telefono'=>$ph('Teléfono'),'areas'=>$s('Áreas',200),
+     'socio_id'=>$ref('Socio vinculado','socios'),'nombre'=>$s('Nombre',120,1),'apellidos'=>$s('Apellidos',120),'email'=>$em('Email',1),'telefono'=>$ph('Teléfono'),'areas'=>$s('Áreas',200),
      'disponibilidad'=>$s('Disponibilidad',200),'estado'=>$en('Estado',['Activo','Pausa','Baja'],'Activo',1),'fecha_alta'=>$d('Fecha de alta'),'formacion'=>$x('Formación',300),'grupos'=>$refs('Grupos','grupos')],
      'own'=>['email'],'r'=>P('all','all','own','','','auth') /* Junta: lectura */,'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'horas'=>['l'=>'Horas de voluntariado','title'=>['persona_email','fecha'],'f'=>[
@@ -553,7 +553,7 @@ function vfield(array $sp,$v){
     case 'ms': if(!is_array($v)) fail("«$l» no es válido",422); $o=[]; foreach($v as $x){ if(!is_string($x)||!in_array($x,$sp['v'],true)) fail("«$l» contiene un valor no permitido",422); $o[$x]=1; } return array_keys($o);
     case 'ref': if(!is_numeric($v)||(int)$v<1) fail("«$l» no es válido",422); if(!rec_get($sp['c'],(int)$v)) fail("«$l»: el registro seleccionado no existe",422); return (int)$v;
     case 'refs': if(!is_array($v)||count($v)>($sp['max']??20)) fail("«$l» no es válido o tiene demasiados elementos",422); $o=[]; foreach($v as $x){ if(!is_numeric($x)||(int)$x<1||!rec_get($sp['c'],(int)$x)) fail("«$l»: algún registro no existe",422); $o[(int)$x]=1; } return array_keys($o);
-    case 'f': if($v==='__quitar__'){ if(!empty($sp['req'])) fail("«$l» es obligatorio",422); return '__GG_CLEAR__'; } if(!is_numeric($v)||!q1('SELECT id FROM files WHERE id=?',[(int)$v])) fail("«$l»: el archivo no existe",422); return (int)$v;
+    case 'c': if(!is_string($v)||!preg_match('/^#[0-9a-fA-F]{6}$/',$v)) fail("«$l» no es un color válido",422); return strtolower($v); case 'f': if($v==='__quitar__'){ if(!empty($sp['req'])) fail("«$l» es obligatorio",422); return '__GG_CLEAR__'; } if(!is_numeric($v)||!q1('SELECT id FROM files WHERE id=?',[(int)$v])) fail("«$l»: el archivo no existe",422); return (int)$v;
   }
   fail("Tipo de campo desconocido",500);
 }
@@ -657,6 +657,7 @@ function norm_hora($v,string $etiqueta){
   if(preg_match('/p\.?\s*m\.?$/i',$v)){ $pm=true; $v=(string)preg_replace('/p\.?\s*m\.?$/i','',$v); }
   elseif(preg_match('/a\.?\s*m\.?$/i',$v)){ $am=true; $v=(string)preg_replace('/a\.?\s*m\.?$/i','',$v); }
   $v=str_replace([',','.'],':',trim($v));
+  if(preg_match('/^\d{3,4}$/',$v)){ $v=strlen($v)===3?substr($v,0,1).':'.substr($v,1):substr($v,0,2).':'.substr($v,2); } /* 1650 -> 16:50: el teclado numérico del móvil no tiene «:». */
   if(!preg_match('/^(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?$/',$v,$m)) fail($etiqueta.' debe ser una hora en 24 horas (HH:MM, p. ej. 15:00)',422);
   $h=(int)$m[1]; $mi=(int)$m[2]; if($mi>59) fail($etiqueta.' debe ser una hora en 24 horas (HH:MM, p. ej. 15:00)',422);
   if($pm){ if($h<12) $h+=12; } elseif($am){ if($h===12) $h=0; }
@@ -2027,6 +2028,7 @@ function a_calendario(array $in,array $u){
   $y=(int)($in['anio']??date('Y')); if($y<2000||$y>2100) fail('Año no válido',422);
   $m=(int)($in['mes']??date('n')); if($m<1||$m>12) fail('Mes no válido',422);
   $desde=sprintf('%04d-%02d-01',$y,$m); $hasta=date('Y-m-t',strtotime($desde));
+if(!empty($in['desde'])&&preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$in['desde'])&&!empty($in['hasta'])&&preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$in['hasta'])&&$in['desde']<=$in['hasta']){ $desde=(string)$in['desde']; $hasta=(string)$in['hasta']; }
   $ev=[];
   $cols=['actividades'=>['fecha','titulo','hora_inicio','hora_fin','estado','Actividad'],
          'eventos'=>['fecha','nombre','','','estado','Evento'],
@@ -2044,12 +2046,15 @@ function a_calendario(array $in,array $u){
       while($t&&$t<=$lim&&$ndias<62){ $f2=date('Y-m-d',$t);
         $ev[]=['col'=>$col,'id'=>$r['id'],'titulo'=>(string)($d[$ft]??'#'),'fecha'=>$f2,
                'hora_inicio'=>($f2===$f)?(string)($d[$fh1]??''):'','hora_fin'=>($f2===$f)?(string)($d[$fh2]??''):'',
-               'estado'=>(string)($d[$fe]??''),'tipo'=>$tipo];
+               'estado'=>(string)($d[$fe]??''),'tipo'=>$tipo,'color'=>(string)($d['color']??'')];
         $t=strtotime('+1 day',$t); $ndias++;
       }
     }
   }
-  usort($ev,function($a,$b){ return [$a['fecha'],$a['hora_inicio'],$a['titulo']]<=>[$b['fecha'],$b['hora_inicio'],$b['titulo']]; });
+  // Grupos: un evento por cada día de la semana marcado, dentro del rango pedido (día, semana o mes).
+$scopeG=read_scope('grupos',$u);
+if($scopeG!==''){ $diasSem=['L','M','X','J','V','S','D']; foreach(rec_all('grupos') as $r){ if(!can_see('grupos',$r,$u,$scopeG)) continue; $d=$r['data']; if(($d['estado']??'')==='Inactivo') continue; $dias=is_array($d['dias']??null)?$d['dias']:[]; if(!$dias) continue; $fi=(string)($d['fecha_inicio']??''); $ff=(string)($d['fecha_fin']??''); $t=strtotime(max($fi==='' ? $desde : $fi,$desde)); $lim=strtotime(min($ff==='' ? $hasta : $ff,$hasta)); $nd=0; while($t&&$t<=$lim&&$nd<370){ $f2=date('Y-m-d',$t); if(in_array($diasSem[(int)date('N',$t)-1],$dias,true)) $ev[]=['col'=>'grupos','id'=>$r['id'],'titulo'=>(string)($d['nombre']??'#'),'fecha'=>$f2,'hora_inicio'=>(string)($d['hora_inicio']??''),'hora_fin'=>(string)($d['hora_fin']??''),'estado'=>(string)($d['estado']??''),'tipo'=>'Grupo','color'=>(string)($d['color']??'')]; $t=strtotime('+1 day',$t); $nd++; } } }
+usort($ev,function($a,$b){ return [$a['fecha'],$a['hora_inicio'],$a['titulo']]<=>[$b['fecha'],$b['hora_inicio'],$b['titulo']]; });
   return ['calendario'=>['anio'=>$y,'mes'=>$m,'eventos'=>$ev]];
 }
 /* ===== 19. Público, archivos, email y usuarios ===== */
@@ -2619,7 +2624,7 @@ const SW_JS=<<<'GGSW'
    descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
    Sin conexión, las navegaciones sirven la cáscara guardada y la app
    muestra el aviso de sin conexión; ninguna operación se simula guardada. */
-const CACHE='gestgam-2.1.6';
+const CACHE='gestgam-2.1.7';
 const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('gestgam-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

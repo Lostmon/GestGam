@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="GestGam">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <style>
-/* ===== GestGam 2.1.6 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
+/* ===== GestGam 2.1.7 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
 :root{--bg:#f2f5f4;--sf:#fff;--ink:#1d2b30;--mu:#5b6b70;--ln:#d5dedd;--pri:#2b5d7a;--pri2:#2b5d7a;--pk:#fff;--ac:#5f8a73;--ac2:#5f8a73;--wn:#a8641a;--bd:#a63a47;--ok:#2f7a55;--sh:#e8eeed;--shd:0 1px 2px rgba(29,43,48,.05),0 10px 24px rgba(29,43,48,.07);--ring:rgba(43,93,122,.30);--errbg:#fdf2f2;--sel:#d5dfe4}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#3fa8b3;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#6cc79b;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}}
 :root[data-theme=dark]{--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#2bb3bc;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#4cc38d;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}
@@ -25,7 +25,14 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-ap
 h1,h2,h3{font-family:inherit;font-weight:700;line-height:1.25;margin:0 0 .6em;letter-spacing:-.02em}
 h1{font-size:1.9rem}h2{font-size:1.25rem}h3{font-size:1.05rem}
 a{color:var(--pri)}p{margin:.4em 0 .8em}
-.muted{color:var(--mu)}.hide{display:none!important}.pad{padding:18px}.err{color:var(--bd)}
+.muted{color:var(--mu)}.hide{display:none!important}
+.tabs{display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;z-index:3;background:var(--sf);padding:10px 0 8px;margin-bottom:6px}
+.tab-btn{flex:0 0 auto;padding:8px 14px;border:1px solid var(--ln);border-radius:999px;background:var(--sf);color:var(--ink);cursor:pointer;font-size:.95rem}
+.tab-btn.on{background:var(--sel);border-color:var(--pri);font-weight:700}
+.dlg-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.dlg-head h2{margin:0}
+.dlg-x{flex:0 0 auto;border:0;background:transparent;color:var(--mu);font-size:1.5rem;line-height:1;padding:2px 8px;cursor:pointer;border-radius:8px}
+.dlg-x:hover{color:var(--ink);background:var(--sh)}.pad{padding:18px}.err{color:var(--bd)}
 .shell{display:grid;grid-template-columns:264px 1fr;min-height:100vh}
 .side{background:var(--sf);border-right:1px solid var(--ln);padding:18px 14px;position:sticky;top:0;height:100vh;overflow:auto}
 .brand{display:flex;align-items:center;gap:12px;padding:8px 10px 18px;border-bottom:1px solid var(--ln);margin-bottom:8}
@@ -166,6 +173,16 @@ main{padding-bottom:calc(64px + env(safe-area-inset-bottom));padding-left:calc(3
 .gg-chat-form input{flex:1;padding:8px;border:1px solid #d1d5db;border-radius:8px;font-size:15px}
 .gg-chat-form button{padding:8px 14px;border:0;border-radius:8px;background:#2563eb;color:#fff;cursor:pointer}
 .gg-msg a{color:#2563eb}
+
+.inp-wrap{display:flex;align-items:center;gap:6px}
+.inp-wrap>input,.inp-wrap>select,.inp-wrap>textarea{flex:1;min-width:0}
+.fic{flex:0 0 auto;font-size:15px;line-height:1}
+.acc{margin:12px 0}
+.acc summary{cursor:pointer;font-weight:700;padding:9px 12px;background:#eef2f1;border:1px solid #d5dedd;border-radius:6px;list-style:none}
+.acc summary::-webkit-details-marker{display:none}
+.acc summary::before{content:'▶ ';font-size:.75em}
+.acc[open] summary::before{content:'▼ ';font-size:.75em}
+.acc .panel{margin:8px 0 0}
 </style>
 </head>
 <body>
@@ -174,15 +191,15 @@ main{padding-bottom:calc(64px + env(safe-area-inset-bottom));padding-left:calc(3
 <div id="offline-banner" class="offline-banner hide" role="status"></div><div id="toasts" aria-live="polite" role="status"></div>
 <noscript>GestGam necesita JavaScript.</noscript>
 <script>
-/* GestGam 2.1.6 — 7 de diciembre de 2026. El CSP ya no usa hashes de script/style, así que este bloque puede cambiar sin regenerar el .htaccess. */
+/* GestGam 2.1.7 — 7 de diciembre de 2026. El CSP ya no usa hashes de script/style, así que este bloque puede cambiar sin regenerar el .htaccess. */
 'use strict';
-/* Vigilante de arranque (2.1.6): si algo falla antes de boot() o la respuesta
+/* Vigilante de arranque (2.1.7): si algo falla antes de boot() o la respuesta
    de api('me') se queda colgada, la pantalla no puede quedarse en "Cargando…"
    para siempre. Un error no capturado muestra el diagnóstico, y a los 12 s sin
    arrancar aparece un botón para ir al login. */
 function ggBootFail(msg){try{var a=document.getElementById('app');if(!a||!a.querySelector('.boot-hint'))return;var d=document.createElement('div');d.className='card';var h1=document.createElement('h1');h1.textContent='GestGam';var box=document.createElement('div');box.className='bad-box';box.textContent=msg;var b=document.createElement('button');b.className='btn pri';b.type='button';b.textContent='Ir al login';b.onclick=function(){showLogin();};d.append(h1,box,b);a.replaceChildren(d);}catch(_){}}
-window.addEventListener('error',function(e){if(!e||!e.message)return;ggBootFail('No se pudo arrancar la app: '+e.message+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.6.');});
-window.addEventListener('unhandledrejection',function(e){var m=e&&e.reason&&e.reason.message?e.reason.message:'';if(!m)return;ggBootFail('No se pudo arrancar la app: '+m+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.6.');});
+window.addEventListener('error',function(e){if(!e||!e.message)return;ggBootFail('No se pudo arrancar la app: '+e.message+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.7.');});
+window.addEventListener('unhandledrejection',function(e){var m=e&&e.reason&&e.reason.message?e.reason.message:'';if(!m)return;ggBootFail('No se pudo arrancar la app: '+m+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.1.7.');});
 setTimeout(function(){ggBootFail('GestGam no pudo conectar con el servidor (la respuesta de api.php no llega). Puedes entrar igualmente: al pulsar "Ir al login" se vuelve a intentar.');},12000);
 /* PWA: registra el service worker que sirve api.php (sin archivo extra). */
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('./api.php?action=sw').catch(()=>{}); }
@@ -247,6 +264,7 @@ const CA={
   'Sesiones de acompañamiento':'Sessions d’acompanyament',
   'Actividad':'Activitat',
   'Actividades':'Activitats',
+  'Anterior':'Anterior','actividad':'activitat','actividades':'activitats','No se pudo conectar con el servidor. Comprueba tu conexión y vuelve a intentar entrar.':'No s\'ha pogut connectar amb el servidor. Comprova la connexió i torna-ho a intentar.',
   'Pasar lista':'Passar llista',
   'Espacios':'Espais',
   'Reservas':'Reserves',
@@ -288,7 +306,7 @@ const CA={
   'Calendario':'Calendari',
   'Hoy':'Avui',
   'Sin eventos este día':'Sense esdeveniments aquest dia',
-  'Actividades, eventos y tareas del mes. Haz clic en un evento para abrir su ficha; haz clic en un día para ver su lista.':'Activitats, esdeveniments i tasques del mes. Fes clic en un esdeveniment per obrir la seva fitxa; fes clic en un dia per veure la seva llista.',
+  'Actividades, grupos, eventos y tareas. Elige la vista (día, semana o mes) y el filtro. Haz clic en un evento para abrir su ficha; haz clic en un día para ver su lista.':'Activitats, grups, esdeveniments i tasques. Tria la vista (dia, setmana o mes) i el filtre. Fes clic en un esdeveniment per obrir la seva fitxa; fes clic en un dia per veure la seva llista.',
   'Tema':'Tema',
   'Salir':'Surt',
   'Menú':'Menú',
@@ -353,6 +371,28 @@ const CA={
   'Cartel':'Cartell',
   'Categoría':'Categoria',
   'Cerrar':'Tancar',
+  'Cerrar aviso':'Tancar avís',
+  'Datos':'Dades',
+  'Día':'Dia',
+  'Semana':'Setmana',
+  'Todo':'Tot',
+  'Lugar':'Lloc',
+  'Abrir en Google Maps':'Obre a Google Maps',
+  'Elige un color válido.':'Tria un color vàlid.',
+  'Se calcula sola: hora de fin menos hora de inicio.':'Es calcula sola: hora de fi menys hora d’inici.',
+  'Se calcula sola: suma de las duraciones de sus actividades.':'Es calcula sola: suma de les durades de les seves activitats.',
+  'Siguiente':'Següent',
+  'Apellidos':'Cognoms',
+  'Duración (min)':'Duració (min)',
+  'Duración habitual (min)':'Duració habitual (min)',
+  'Horas del grupo':'Hores del grup',
+  'Horas realizadas: ':'Hores realitzades: ',
+  'día realizado':'dia realitzat',
+  'días realizados':'dies realitzats',
+  'Duración/sesión: ':'Durada/sessió: ',
+  'Total: ':'Total: ',
+  'Voluntarios: ':'Voluntaris: ',
+  'Este grupo aún no tiene actividades.':'Aquest grup encara no té activitats.',
   'Cerrar sesiones':'Tancar sessions',
   'Certificado':'Certificat',
   'Certificado de donativo':'Certificat de donatiu',
@@ -488,7 +528,7 @@ const CA={
   'General':'General',
   'Generar':'Generar',
   'Generar cuotas anuales':'Generar quotes anuals',
-  'GestGam v2.1.6 · Tu rol: ':'GestGam v2.1.6 · El teu rol: ',
+  'GestGam v2.1.7 · Tu rol: ':'GestGam v2.1.7 · El teu rol: ',
   'Gestiona datos de la entidad, sin administración':'Gestiona dades de l’entitat, sense administració',
   'Grupo':'Grup',
   'Grupos activos':'Grups actius',
@@ -857,7 +897,7 @@ const CA={
   'Fecha fin no es una fecha válida (AAAA-MM-DD)':'La data de fi no és una data vàlida (AAAA-MM-DD)',
   'Fecha de inicio no es una fecha válida (AAAA-MM-DD)':'La data d’inici no és una data vàlida (AAAA-MM-DD)',
   'Fecha de fin no es una fecha válida (AAAA-MM-DD)':'La data de fi no és una data vàlida (AAAA-MM-DD)',
-  'Usa HH:MM en 24 horas (p. ej. 15:00).':'Fes servir HH:MM en 24 hores (p. ex. 15:00).',
+  'Escribe la hora en 24 h (p. ej. 16:30).':'Escriu l’hora en 24 h (p. ex. 16:30).',
   'Usa AAAA-MM-DD (p. ej. 2026-12-09).':'Fes servir AAAA-MM-DD (p. ex. 2026-12-09).',
   'La política exige 2FA para tu rol.':'La política exigeix 2FA per al teu rol.',
   'La restauración dejaría el sistema sin administradores activos; cancelada':'La restauració deixaria el sistema sense administradors actius; cancel·lada',
@@ -1010,7 +1050,7 @@ function modal(title,body,actions,opts){
   return new Promise(res=>{
     const d=h('dialog',{class:'dlg'+(opts.wide?' wide':'')});
     const close=v=>{d.close();d.remove();res(v);};
-    d.append(h('h2',{},title),h('div',{},body),h('div',{class:'dact noprint'},actions.map(a=>h('button',{class:'btn '+(a.cls||''),type:'button',onclick:async e=>{const b=e.currentTarget;if(b.disabled)return;b.disabled=true;try{if(a.fn)await a.fn(close);else close(a.value);}catch(err){toast(err.message,'err');}finally{b.disabled=false;}}},a.label))));
+    d.append(h('div',{class:'dlg-head'},h('h2',{},title),h('button',{class:'dlg-x',type:'button','aria-label':t('Cerrar'),onclick:()=>close(null)},'✕')),h('div',{},body),h('div',{class:'dact noprint'},actions.map(a=>h('button',{class:'btn '+(a.cls||''),type:'button',onclick:async e=>{const b=e.currentTarget;if(b.disabled)return;b.disabled=true;try{if(a.fn)await a.fn(close);else close(a.value);}catch(err){toast(err.message,'err');}finally{b.disabled=false;}}},a.label))));
     d.addEventListener('cancel',e=>{e.preventDefault();close(null);});
     document.body.append(d);d.showModal();
   });
@@ -1116,7 +1156,7 @@ function buildShell(){
     setOpen(g==='Inicio'); /* Al entrar: todo plegado salvo Inicio (Panel, la entrada al CRM) */
     nav.append(grp);}
   try{localStorage.setItem('gg_nav',JSON.stringify(navState));}catch(e){}
-  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.1.6'))),nav);
+  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.1.7'))),nav);
   const res=h('div',{class:'sres hide'});const si=h('input',{type:'search',placeholder:t('Buscar personas, grupos, actividades…'),'aria-label':'Búsqueda global',autocomplete:'off'});
   const doSearch=debounce(async()=>{const q=si.value.trim();if(q.length<2){res.classList.add('hide');return;}
     try{const r=await api('search',{params:{q}});res.replaceChildren(...(r.results.length?r.results.map(x=>h('a',{href:'#/c/'+x.col+'/'+x.id,onclick:()=>{res.classList.add('hide');si.value='';}},x.label,' ',h('small',{},S.schema[x.col]?S.schema[x.col].l:x.col))):[h('div',{class:'pad muted'},t('Sin resultados'))]));res.classList.remove('hide');}catch(e){}},300);
@@ -1127,7 +1167,7 @@ function buildShell(){
      están dentro del webroot, el Admin lo ve en todas las pantallas
      (también en el dashboard, que es una pantalla más).
      S.user.data_en_webroot viene de me_payload(). */
-  const banner=(S.user&&S.user.roles&&S.user.roles.includes('Admin')&&S.user.data_en_webroot)?h('div',{class:'warn-box'},'⚠ Los datos están dentro del webroot. Te recomendamos migrar la carpeta desde Ajustes. ',h('button',{class:'btn sm',type:'button',onclick:()=>{location.hash='#/ajustes';}},'Ir a Ajustes')):null;
+  let hideWarn=false;try{hideWarn=localStorage.getItem('gg_hide_webroot_warn')==='1';if(S.user&&S.user.roles&&S.user.roles.includes('Admin')&&!S.user.data_en_webroot)localStorage.removeItem('gg_hide_webroot_warn');}catch(e){} const banner=(S.user&&S.user.roles&&S.user.roles.includes('Admin')&&S.user.data_en_webroot&&!hideWarn)?h('div',{class:'warn-box'},'⚠ Los datos están dentro del webroot. Te recomendamos migrar la carpeta desde Ajustes. ',h('button',{class:'btn sm',type:'button',onclick:()=>{location.hash='#/ajustes';}},'Ir a Ajustes'),h('button',{class:'btn sm',type:'button','aria-label':t('Cerrar aviso'),onclick:e=>{try{localStorage.setItem('gg_hide_webroot_warn','1');}catch(err){} const b=e.currentTarget.closest('.warn-box');if(b)b.remove();}},'✕')):null;
   const col=h('div',{class:'col'},banner,top,h('main',{id:'main',tabindex:'-1'}));
   /* En móvil, tocar fuera del menú lo cierra: el botón del menú queda tapado por el propio menú abierto. */
   col.addEventListener('click',e=>{ if(!e.target.closest('.menu-btn')) side.classList.remove('open'); });
@@ -1173,7 +1213,7 @@ function cellText(sp,v){
   switch(sp.t){case 'b':return v?'Sí':'No';case 'ref':return refName(sp.c,v);case 'refs':return Array.isArray(v)?v.map(x=>refName(sp.c,x)).join(', '):String(v??'');
     case 'ms':return Array.isArray(v)?v.join(', '):String(v??'');case 'n':return /€/.test(sp.l)?money(v):String(v);case 'f':return 'Archivo #'+v;case 'd':return fmtD(v);default:return String(v);}
 }
-function cellNode(sp,v){if(sp.t==='f'&&v)return h('button',{class:'btn sm',type:'button',onclick:e=>{e.stopPropagation();withBusy(e.currentTarget,()=>dlFile(v));}},'Descargar');return(sp.t==='en'&&v)?h('span',{class:'badge b-'+slug(v)},v):cellText(sp,v);}
+function cellNode(sp,v){if(sp.t==='f'&&v)return h('button',{class:'btn sm',type:'button',onclick:e=>{e.stopPropagation();withBusy(e.currentTarget,()=>dlFile(v));}},'Descargar');if(sp.t==='c'&&v)return h('span',{},h('span',{style:'display:inline-block;width:16px;height:16px;border-radius:4px;border:1px solid var(--ln);background:'+v+';vertical-align:middle;margin-right:6px'},''),v); return(sp.t==='en'&&v)?h('span',{class:'badge b-'+slug(v)},v):cellText(sp,v);}
 async function dlFile(id){
   try{const r=await fetch('api.php?action=file&id='+encodeURIComponent(id),{credentials:'same-origin'});
     if(!r.ok){let m='No se pudo descargar el archivo';try{m=(await r.json()).error||m;}catch(e){}throw new Error(m);}
@@ -1209,9 +1249,9 @@ function comboBox(items,{multi=false,sel=[],placeholder='Escribe para buscar…'
     list.classList.toggle('hide',!open||!show.length);
     inp.setAttribute('aria-expanded',String(open&&!!show.length));
     inp.setAttribute('aria-activedescendant',hi>=0?uid+'-opt-'+hi:''); }
-  function renderChips(){ chips.replaceChildren(...chosen.map(v=>h('span',{class:'chip'},labelOf(v),h('button',{type:'button',class:'chip-x',onclick:()=>{chosen=chosen.filter(c=>c!==v);renderChips();renderList();}},'×')))); }
+  function renderChips(){ chips.replaceChildren(...chosen.map(v=>h('span',{class:'chip'},labelOf(v),h('button',{type:'button',class:'chip-x',onclick:()=>{chosen=chosen.filter(c=>c!==v);renderChips();renderList();inp.dispatchEvent(new Event('change',{bubbles:true}));}},'×')))); }
   function pick(x){ if(multi){if(!chosen.includes(x.id))chosen.push(x.id);inp.value='';renderChips();}
-    else{chosen=x.id;inp.value=x.label??'';} close(); }
+    else{chosen=x.id;inp.value=x.label??'';} close(); inp.dispatchEvent(new Event('change',{bubbles:true})); /* Elegir en el desplegable avisa como un change: así la ficha de voluntario puede rellenar los datos del socio. */ }
   function close(){open=false;list.classList.add('hide');inp.setAttribute('aria-expanded','false');inp.setAttribute('aria-activedescendant','');}
   inp.addEventListener('focus',()=>{hi=-1;open=true;renderList();});
   inp.addEventListener('input',()=>{if(!multi)chosen=null;hi=-1;open=true;renderList();});
@@ -1234,6 +1274,7 @@ function normHoraInput(v){
   if(/p\.?\s*m\.?$/.test(s)){pm=true; s=s.replace(/p\.?\s*m\.?$/,'').trim();}
   else if(/a\.?\s*m\.?$/.test(s)){am=true; s=s.replace(/a\.?\s*m\.?$/,'').trim();}
   s=s.replace(/[.,]/g,':').replace(/\s+/g,'');
+  if(/^\d{3,4}$/.test(s)){ s=s.length===3?s.slice(0,1)+':'+s.slice(1):s.slice(0,2)+':'+s.slice(2); } /* 1650 -> 16:50, 950 -> 9:50: el teclado numérico del móvil no tiene «:». */
   const m=s.match(/^(\d{1,2})(?::(\d{1,2})(?::(\d{1,2}))?)?$/);
   if(!m) return null;
   let h=parseInt(m[1],10), mi=parseInt(m[2]||'0',10);
@@ -1266,7 +1307,7 @@ function fieldInput(col,k,sp,val,extra){
     inp.addEventListener('blur',()=>setTimeout(close,180));
     wrap.append(inp,list); el=wrap; get=()=>inp.value.trim(); return {el,get}; }
   switch(sp.t){
-  case 'b':{const i=h('input',{type:'checkbox',id,checked:!!val});el=i;get=()=>i.checked;break;}
+  case 'b':{const i=h('input',{type:'checkbox',id,checked:!!val});el=i;get=()=>i.checked;break;} case 'c':{const i=h('input',{type:'color',id,value:/^#[0-9a-fA-F]{6}$/.test(val||'')?val:'#2563eb'});el=i;get=()=>i.value;break;}
   case 'x':{const i=h('textarea',{id,rows:5,maxlength:sp.max},val==null?'':val);el=i;get=()=>i.value;break;}
   case 'en':{const i=h('select',{id},h('option',{value:''},'—'),sp.v.map(o=>h('option',{value:o},o)));i.value=val==null?'':val;el=i;get=()=>i.value;break;}
   case 'ms':{const set=new Set(Array.isArray(val)?val:[]);const bx=sp.v.map(o=>h('input',{type:'checkbox',value:o,checked:set.has(o)}));el=h('div',{class:'chks',id},sp.v.map((o,n)=>h('label',{class:'chk'},bx[n],o)));get=()=>bx.filter(b=>b.checked).map(b=>b.value);break;}
@@ -1291,12 +1332,25 @@ function fieldInput(col,k,sp,val,extra){
     if(sp.t==='n'){a.step='0.01';a.min=sp.min;a.max=sp.max;}if(sp.t==='i'){a.step='1';a.min=sp.min;a.max=sp.max;}
     if(['s','e','p','dni'].includes(sp.t))a.maxlength=sp.max||160;
     const i=h('input',a);el=i;get=()=>i.value;
-    if(sp.t==='t'){ /* 2.1.6: el picker nativo en 12 h no dejaba poner una hora de tarde (4:50 se guardaba como 04:50). Campo de texto en 24 h. */
-      const ti=h('input',{id,type:'text',inputmode:'numeric',placeholder:'HH:MM',maxlength:'8',autocomplete:'off',value:val==null?'':val});
-      ti.addEventListener('change',()=>{const n=normHoraInput(ti.value); if(n!==null) ti.value=n;});
-      el=ti; get=()=>{const n=normHoraInput(ti.value); return n===null?ti.value:n;}; }}
+    if(sp.t==='t'){ /* Se escribe la hora en 24 h: «16:30», «4:30», «4», «16.30», «4:30 PM». Al salir del campo se normaliza a HH:MM. */ i.placeholder='HH:MM'; i.inputMode='numeric'; i.setAttribute('aria-label','Hora en 24 h, por ejemplo 16:30'); get=()=>{ const n=normHoraInput(i.value); return n===null?i.value:n; }; i.addEventListener('blur',()=>{ const n=normHoraInput(i.value); if(n!==null) i.value=n; }); }}
   }
-  return{el,get};
+  const FICON={s:'📝',e:'✉️',p:'📞',dni:'👤',n:'💶',i:'🔢',d:'📅',t:'🕐',x:'📝',en:'📋',c:'🎨'}; if(FICON[sp.t]&&el&&el.tagName&&/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) el=h('div',{class:'inp-wrap'},h('span',{class:'fic','aria-hidden':'true'},FICON[sp.t]),el); return{el,get};
+}
+function fmtDur(min){ min=Math.max(0,Math.round(Number(min)||0)); const h=Math.floor(min/60), m=min%60; if(!h) return m+' min'; if(!m) return h+' h'; return h+' h '+m+' min'; }
+function minEntre(inicio,fin){ const a=normHoraInput(inicio||''), b=normHoraInput(fin||''); if(!a||!b) return 0; const d=(Number(b.slice(0,2))*60+Number(b.slice(3,5)))-(Number(a.slice(0,2))*60+Number(a.slice(3,5))); return d>0?d:0; }
+async function horasGrupoBox(gid){ /* El grupo hereda las horas de sus actividades: por cada actividad, días realizados (fechas con asistencia presente) × duración de la sesión. Si la actividad no tiene duración escrita, se calcula de su hora de inicio a su hora de fin. */
+  const box=h('div',{},h('h3',{},'Horas del grupo'));
+  try{
+    const acts=(await api('list',{params:{col:'actividades',limit:500}})).rows.filter(a=>(a.d.grupos||[]).includes(gid));
+    const asis=(await api('list',{params:{col:'asistencias',limit:500}})).rows.filter(a=>acts.some(x=>x.id===Number(a.d.actividad_id)));
+    await loadMap('voluntarios'); const vmap=S.maps['voluntarios'];
+    const rows=acts.map(a=>{ const fechas=[...new Set(asis.filter(s=>Number(s.d.actividad_id)===a.id&&s.d.presente).map(s=>s.d.fecha))].filter(Boolean).sort(); const dur=Number(a.d.duracion_min||0)||minEntre(a.d.hora_inicio,a.d.hora_fin); const vols=(a.d.voluntarios||[]).map(id=>{ const lb=vmap&&vmap.get(Number(id)); return lb||('#'+id); }); return {a,dias:fechas.length,dur,tot:dur*fechas.length,vols}; });
+    const tot=rows.reduce((s,r)=>s+r.tot,0);
+    box.append(h('div',{class:'panel'},h('div',{},h('b',{},t('Horas realizadas: ')+fmtDur(tot)),h('span',{class:'muted'},' · '+rows.length+' '+(rows.length===1?t('actividad'):t('actividades'))))));
+    if(!rows.length) box.append(h('p',{class:'muted'},t('Este grupo aún no tiene actividades.')));
+    else box.append(...rows.map(r=>h('div',{class:'panel'},h('div',{},h('b',{},r.a.d.titulo||''),h('span',{class:'muted'},' · '+r.dias+' '+(r.dias===1?t('día realizado'):t('días realizados'))+' · '+t('Duración/sesión: ')+fmtDur(r.dur)+' · '+t('Total: ')+fmtDur(r.tot))),r.vols.length?h('div',{class:'muted'},t('Voluntarios: ')+r.vols.join(', ')):null)));
+  }catch(e){ box.append(h('div',{class:'panel err'},e.message)); }
+  return box;
 }
 async function comentariosBox(tid){
   const list=h('div'),ta=h('textarea',{rows:2,'aria-label':'Nuevo comentario',maxlength:'1000'});
@@ -1557,7 +1611,7 @@ async function acompanamientoBox(aid){
 }
 async function editRec(col,rec,after){
   if(rec&&rec._virtual){try{const m=await api('voluntario_materializar',{body:{user_id:Number(String(rec.id).slice(1))}});rec=m.rec;delete pickCache.voluntarios;}catch(e){toast(e.message,'err');return;}}
-  const sc=S.schema[col],isNew=!rec;await Promise.all(refCols(sc).map(loadMap));
+  const sc=S.schema[col],isNew=!rec;await Promise.all(refCols(sc).map(loadMap)); /* MIGR-LUGAR-INI */ /* Grupos: el lugar antiguo era texto libre; si coincide con el nombre de un Espacio, se convierte a su ID. */ if(col==='grupos'&&rec&&typeof rec.d.lugar==='string'&&rec.d.lugar!==''&&isNaN(Number(rec.d.lugar))){ const em=S.maps['espacios']; let lid=null; if(em) for(const [a,nm] of em) if(norm(nm)===norm(rec.d.lugar)){ lid=Number(a); break; } rec.d.lugar=lid; } /* MIGR-LUGAR-FIN */
   let actsGrupo=[]; if(col==='grupos'){try{await loadMap('actividades');actsGrupo=(await api('list',{params:{col:'actividades',limit:500}})).rows;}catch(e){}}
   const editable=new Set(isNew?sc.fe:(sc.u?sc.fu:[]));const inputs={},fieldEls={},form=h('div',{class:'form'});
   for(const k of Object.keys(sc.f)){
@@ -1573,7 +1627,7 @@ async function editRec(col,rec,after){
     form.append(h('div',{class:'field wide'},h('label',{for:'f__actividades'},'Actividades'),actPicker.el,
       h('p',{class:'hint'},'Busca y elige las actividades de este grupo. Al guardar se actualizan las actividades. Cada actividad admite como máximo 2 grupos.')));
   }
-  function fieldMsg(k,v){const sp=sc.f[k];if(sp.req){const empty=v==null||v===''||(Array.isArray(v)&&!v.length);if(empty)return 'Este campo es obligatorio.';}if(sp.t==='e'&&v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v)))return 'Escribe un correo válido (ejemplo: nombre@dominio.com).';if(sp.t==='t'&&v&&normHoraInput(v)===null)return 'Usa HH:MM en 24 horas (p. ej. 15:00).';if(sp.t==='d'&&v&&!/^\d{4}-\d{2}-\d{2}$/.test(String(v)))return 'Usa AAAA-MM-DD (p. ej. 2026-12-09).';return null;}
+  function fieldMsg(k,v){const sp=sc.f[k];if(sp.req){const empty=v==null||v===''||(Array.isArray(v)&&!v.length);if(empty)return 'Este campo es obligatorio.';}if(sp.t==='e'&&v&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v)))return 'Escribe un correo válido (ejemplo: nombre@dominio.com).';if(sp.t==='t'&&v&&normHoraInput(v)===null)return 'Escribe la hora en 24 h (p. ej. 16:30).';if(sp.t==='c'&&v&&!/^#[0-9a-fA-F]{6}$/.test(String(v)))return 'Elige un color válido.';if(sp.t==='d'&&v&&!/^\d{4}-\d{2}-\d{2}$/.test(String(v)))return 'Usa AAAA-MM-DD (p. ej. 2026-12-09).';return null;}
   function fieldErr(k,msg){const w=fieldEls[k];if(!w)return;w.classList.add('err');let m=w.querySelector('.ferr');if(!m){m=h('div',{class:'ferr'});w.append(m);}m.textContent=msg;const inp=w.querySelector('input,select,textarea');if(inp)inp.setAttribute('aria-invalid','true');}
   function fieldClear(k){const w=fieldEls[k];if(!w)return;w.classList.remove('err');const m=w.querySelector('.ferr');if(m)m.remove();const inp=w.querySelector('input,select,textarea');if(inp)inp.removeAttribute('aria-invalid');}
   for(const k of editable){const w=fieldEls[k];if(!w)continue;w.addEventListener('input',()=>fieldClear(k));w.addEventListener('change',()=>fieldClear(k));w.addEventListener('focusout',()=>{const msg=fieldMsg(k,inputs[k].get());if(msg)fieldErr(k,msg);else fieldClear(k);});}
@@ -1597,7 +1651,10 @@ async function editRec(col,rec,after){
     inputs['entidad_id']={el:idBox,get:()=>idPicker?idPicker.get():null};
     inputs['entidad'].el.addEventListener('change',async()=>{await buildIdPicker(null);fieldClear('entidad_id');});
     await buildIdPicker(curId);
-  }
+  } /* Voluntarios: ser socio no es requisito para ser voluntario. Si se elige un socio vinculado, se rellenan los campos VACÍOS (nombre, apellidos, teléfono, email) con sus datos; lo que ya esté escrito no se toca, y al abrir la ficha no se rellena nada. */
+  if(col==='voluntarios'&&inputs['socio_id']&&inputs['nombre']){ inputs['socio_id'].el.addEventListener('change',async()=>{ const sid=inputs['socio_id'].get(); if(sid==null||sid==='')return; try{ const rows=(await api('list',{params:{col:'socios',limit:500}})).rows; const s=rows.find(r=>r.id===Number(sid)); if(!s)return; for(const k of ['nombre','apellidos','telefono','email']){ const fi=inputs[k]; if(!fi)continue; const inp=fi.el.querySelector('input,select,textarea'); if(!inp||inp.value.trim()!=='')continue; inp.value=s.d[k]==null?'':s.d[k]; inp.dispatchEvent(new Event('input',{bubbles:true})); } }catch(e){} }); }
+  /* MAPS-INI */ /* Grupos: el lugar se elige de Espacios; junto al campo aparece un botón 📍 que abre la ubicación del espacio en Google Maps. */ if(col==='grupos'&&inputs['lugar']&&fieldEls['lugar']){ let espaciosCache=null; const mapsBtn=h('a',{class:'btn sm',target:'_blank',rel:'noopener',style:'margin-top:6px;display:none',href:'#'},'📍 Maps'); mapsBtn.setAttribute('aria-label',t('Abrir en Google Maps')); fieldEls['lugar'].append(mapsBtn); async function updMaps(){ try{ const sid=inputs['lugar'].get(); if(sid==null||sid===''){mapsBtn.style.display='none';return;} if(!espaciosCache) espaciosCache=(await api('list',{params:{col:'espacios',limit:500}})).rows; const e=espaciosCache.find(r=>r.id===Number(sid)); if(!e){mapsBtn.style.display='none';return;} const q=((e.d.ubicacion||'')+' '+(e.d.nombre||'')).trim(); mapsBtn.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q); mapsBtn.style.display=''; }catch(err){mapsBtn.style.display='none';} } inputs['lugar'].el.addEventListener('change',updMaps); updMaps(); } /* MAPS-FIN */
+  /* DUR-SYNC-INI */ /* Duración calculada: en la actividad es la diferencia entre la hora de inicio y la de fin; en el grupo, la suma de las duraciones de sus actividades. El campo queda de solo lectura y se recalcula al cambiar las horas o las actividades. */ if(col==='actividades'&&inputs['duracion_min']&&inputs['hora_inicio']&&inputs['hora_fin']){ const dInp=inputs['duracion_min'].el.querySelector('input'); if(dInp){ dInp.readOnly=true; dInp.title=t('Se calcula sola: hora de fin menos hora de inicio.'); const syncDur=()=>{ const a=inputs['hora_inicio'].get(),b=inputs['hora_fin'].get(); if(a&&b) dInp.value=minEntre(a,b); }; inputs['hora_inicio'].el.addEventListener('change',syncDur); inputs['hora_fin'].el.addEventListener('change',syncDur); syncDur(); } } if(col==='grupos'&&inputs['duracion_min']&&actPicker){ const gInp=inputs['duracion_min'].el.querySelector('input'); if(gInp){ gInp.readOnly=true; gInp.title=t('Se calcula sola: suma de las duraciones de sus actividades.'); let actsCache=null; const syncGrupoDur=async()=>{ try{ if(!actsCache) actsCache=(await api('list',{params:{col:'actividades',limit:500}})).rows; const ids=actPicker.get()||[]; let tot=0; for(const id of ids){ const a=actsCache.find(r=>r.id===Number(id)); if(!a) continue; tot+=Number(a.d.duracion_min||0)||minEntre(a.d.hora_inicio,a.d.hora_fin); } gInp.value=tot; }catch(e){} }; actPicker.el.addEventListener('change',()=>{actsCache=null;syncGrupoDur();}); syncGrupoDur(); } } /* DUR-SYNC-FIN */
   async function syncGrupoActividades(gid,wanted){
     if(!gid) return;
     let acts=[]; try{acts=(await api('list',{params:{col:'actividades',limit:500}})).rows;}catch(e){toast(t('No se pudieron sincronizar las actividades: ')+e.message,'err');return;}
@@ -1611,10 +1668,10 @@ async function editRec(col,rec,after){
     }
     if(errs.length)toast('Algunas actividades no se pudieron actualizar: '+errs.join(' · '),'err');
   }
-  const parts=[form];
+   const parts=[form];
   async function pushPart(p){try{parts.push(await p);}catch(e){parts.push(h('div',{class:'panel err'},t('Sección no disponible: ')+e.message));}}
-  parts.push(h('p',{class:'hint'},t('GestGam v2.1.6 · Tu rol: ')+((S.user&&S.user.roles)||[]).join(', ')));
-  if(col==='tareas'&&rec&&S.schema.comentarios)parts.push(await comentariosBox(rec.id));if(col==='grupos'&&rec){await pushPart(documentosBoxGrupo(rec.id));await pushPart(economiaBox('grupo_id',rec.id,'Ingresos y gastos del grupo'));await pushPart(actividadesBox(rec.id));await pushPart(sociosBox(rec.id));await pushPart(voluntariosGrupoBox(rec.id));await pushPart(asistenciaGrupoBox(rec.id));await pushPart(subvencionesBox('grupo_id',rec.id,'Subvenciones del grupo'));await pushPart(tareasBox('grupo_id',rec.id,'Tareas del grupo'));}
+  parts.push(h('p',{class:'hint'},t('GestGam v2.1.7 · Tu rol: ')+((S.user&&S.user.roles)||[]).join(', ')));
+  if(col==='tareas'&&rec&&S.schema.comentarios)parts.push(await comentariosBox(rec.id));if(col==='grupos'&&rec){await pushPart(documentosBoxGrupo(rec.id));await pushPart(economiaBox('grupo_id',rec.id,'Ingresos y gastos del grupo'));await pushPart(actividadesBox(rec.id));await pushPart(horasGrupoBox(rec.id));await pushPart(sociosBox(rec.id));await pushPart(voluntariosGrupoBox(rec.id));await pushPart(asistenciaGrupoBox(rec.id));await pushPart(subvencionesBox('grupo_id',rec.id,'Subvenciones del grupo'));await pushPart(tareasBox('grupo_id',rec.id,'Tareas del grupo'));}
   if(col==='actividades'&&rec){await pushPart(documentosBox('Actividad',rec.id,'Documentos de la actividad'));await pushPart(economiaBox('actividad_id',rec.id,'Ingresos y gastos de la actividad'));await pushPart(asistenciaActividadBox(rec.id,rec.d.grupos||[]));await pushPart(tareasBox('actividad_id',rec.id,'Tareas de la actividad'));}
   if(col==='espacios'&&rec)parts.push(await espaciosBox(rec.id));
    if(col==='proyectos'&&rec){parts.push(await economiaBox('proyecto_id',rec.id,'Ingresos y gastos del proyecto'));parts.push(await subvencionesBox('proyecto_id',rec.id,'Subvenciones del proyecto'));parts.push(await tareasBox('proyecto_id',rec.id,'Tareas del proyecto'));parts.push(await donativosBox('proyecto_id',rec.id,'Donativos del proyecto'));parts.push(await documentosBox('Proyecto',rec.id,'Documentos del proyecto'));}
@@ -1644,7 +1701,13 @@ async function editRec(col,rec,after){
     }
     if(col==='grupos'&&actPicker)await syncGrupoActividades(isNew?savedRec?.id:rec.id,actPicker.get());
     if(col==='voluntarios')delete pickCache.voluntarios;toast('Guardado','ok');c(true);if(after)after();}});
-  await modal((isNew?'Nuevo · ':'')+sc.l+(isNew?'':' · '+titleOf(col,rec.d)),parts,actions,{wide:true});
+  /* TABS-INI */ /* Pestañas: «Datos» con el formulario y una pestaña por sección (Documentos, gastos, actividades…). Así se entra directo a lo que se quiere sin bajar hasta el final. */
+  const tabBar=h('div',{class:'tabs',role:'tablist'});
+  const tabPanels=[]; const tabBtns=[];
+  function addTab(label,node,first){ const btn=h('button',{type:'button',class:'tab-btn'+(first?' on':''),role:'tab','aria-selected':first?'true':'false',onclick:()=>{ tabBtns.forEach((b,i)=>{ const on=b===btn; b.classList.toggle('on',on); b.setAttribute('aria-selected',on?'true':'false'); tabPanels[i].classList.toggle('hide',!on); }); }}); btn.textContent=label; tabBar.append(btn); tabBtns.push(btn); node.classList.add('tab-panel'); if(!first) node.classList.add('hide'); tabPanels.push(node); }
+  const datosPanel=h('div',{},parts[0]); addTab(t('Datos'),datosPanel,true);
+  for(let n=1;n<parts.length;n++){ const sec=parts[n]; if(!sec||!sec.querySelector){ datosPanel.append(sec); continue; } const h3=sec.querySelector('h3'); if(!h3){ datosPanel.append(sec); continue; } const tl=h3.textContent; h3.remove(); addTab(tl,sec,false); }
+  /* TABS-FIN */ await modal((isNew?'Nuevo · ':'')+sc.l+(isNew?'':' · '+titleOf(col,rec.d)),[tabBar,...tabPanels],actions,{wide:true});
 }
 function certificado(d){
   const org=S.user.org;
@@ -1901,54 +1964,7 @@ SCREENS.estadisticas=async()=>{
   return h('div',{},h('h2',{},t('Estadísticas')),h('div',{class:'row'},h('label',{class:'field'},t('Año')+' ',sel)),out);
 };
 
-SCREENS.calendario=async()=>{
-  let Y=new Date().getFullYear(),M=new Date().getMonth()+1,sel=null;
-  const title=h('h2',{}),grid=h('div',{style:'display:grid;grid-template-columns:repeat(7,1fr);gap:4px'}),dayBox=h('div');
-  const loc=()=>LANG==='ca'?'ca-ES':'es-ES';
-  const monthName=()=>new Date(Y,M-1,1).toLocaleString(loc(),{month:'long',year:'numeric'});
-  const colors={Actividad:'#2563eb',Evento:'#16a34a',Tarea:'#ea580c'};
-  const dim=e=>['Cancelada','Cancelado','Hecha','Realizado'].includes(e.estado);
-  const pad=n=>String(n).padStart(2,'0');
-  function showDay(f,evs){
-    dayBox.replaceChildren(h('section',{class:'panel'},h('h2',{},f+' · '+evs.length+' '+(evs.length===1?'evento':'eventos')),
-      evs.length?evs.map(e=>h('div',{style:'margin:4px 0'},
-        h('a',{href:'#/c/'+e.col+'/'+e.id},e.titulo),' ',
-        h('small',{},e.tipo+(e.hora_inicio?' · '+e.hora_inicio+(e.hora_fin?'–'+e.hora_fin:''):'')+(e.estado?' · '+e.estado:''))))
-      :h('p',{class:'muted'},t('Sin eventos este día'))));
-  }
-  async function go(){
-    try{
-      const r=(await api('calendario',{params:{anio:Y,mes:M}})).calendario;
-      title.textContent=monthName();
-      const by={};r.eventos.forEach(e=>{(by[e.fecha]=by[e.fecha]||[]).push(e);});
-      const first=new Date(Y,M-1,1),start=(first.getDay()+6)%7,days=new Date(Y,M,0).getDate();
-      const cells=(LANG==='ca'?['Dl','Dm','Dc','Dj','Dv','Ds','Dg']:['L','M','X','J','V','S','D'])
-        .map(d=>h('div',{class:'muted',style:'font-weight:600;text-align:center'},d));
-      for(let i=0;i<start;i++)cells.push(h('div'));
-      for(let d=1;d<=days;d++){
-        const f=Y+'-'+pad(M)+'-'+pad(d),evs=by[f]||[];
-        cells.push(h('div',{class:'panel',role:'button',tabindex:0,'aria-label':t('Día ')+d+' de '+monthName()+', '+evs.length+' '+(evs.length===1?'evento':'eventos'),'aria-pressed':sel===f?'true':'false',style:'min-height:74px;padding:6px;cursor:pointer'+(sel===f?';outline:2px solid #2563eb':''),onclick:()=>{sel=f;go();},onkeydown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();sel=f;go();}}},
-          h('div',{style:'font-weight:600'},String(d)),
-          ...evs.slice(0,3).map(e=>h('a',{href:'#/c/'+e.col+'/'+e.id,onclick:ev=>ev.stopPropagation(),style:'display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:'+colors[e.tipo]+(dim(e)?';text-decoration:line-through;opacity:.6':'')},(e.hora_inicio?e.hora_inicio+' ':'')+e.titulo)),
-          evs.length>3?h('div',{class:'muted',style:'font-size:12px'},'+'+(evs.length-3)+t(' más')):null));
-      }
-      grid.replaceChildren(...cells);
-      if(sel)showDay(sel,by[sel]||[]);else dayBox.replaceChildren();
-    }catch(e){dayBox.replaceChildren(h('div',{class:'bad-box'},e.message));}
-  }
-  const prev=()=>{M--;if(M<1){M=12;Y--;}sel=null;go();};
-  const next=()=>{M++;if(M>12){M=1;Y++;}sel=null;go();};
-  const today=()=>{const n=new Date();Y=n.getFullYear();M=n.getMonth()+1;sel=null;go();};
-  await go();
-  return h('div',{},h('h1',{},t('Calendario')),
-    h('p',{class:'hint'},t('Actividades, eventos y tareas del mes. Haz clic en un evento para abrir su ficha; haz clic en un día para ver su lista.')),
-    h('div',{class:'tools'},
-      h('button',{class:'btn',type:'button',onclick:prev,'aria-label':'Mes anterior'},'‹'),
-      h('button',{class:'btn',type:'button',onclick:today},t('Hoy')),
-      h('button',{class:'btn',type:'button',onclick:next,'aria-label':'Mes siguiente'},'›'),
-      title),
-    grid,dayBox);
-};
+SCREENS.calendario=async()=>{ let vista='mes',filtro='todo',ref=new Date(); ref.setHours(0,0,0,0); let sel=null; const title=h('h2',{}),grid=h('div'),dayBox=h('div'); const loc=()=>LANG==='ca'?'ca-ES':'es-ES'; const pad=n=>String(n).padStart(2,'0'); const fmtF=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); const colors={Actividad:'#2563eb',Grupo:'#7c3aed',Evento:'#16a34a',Tarea:'#ea580c','Límite de justificación':'#b45309'}; const dim=e=>['Cancelada','Cancelado','Hecha','Realizado'].includes(e.estado); const chipColor=e=>e.color||colors[e.tipo]||'#2563eb'; function rango(){ if(vista==='dia') return [fmtF(ref),fmtF(ref)]; if(vista==='semana'){ const off=(ref.getDay()+6)%7; const ini=new Date(ref); ini.setDate(ref.getDate()-off); const fin=new Date(ini); fin.setDate(ini.getDate()+6); return [fmtF(ini),fmtF(fin)]; } return [ref.getFullYear()+'-'+pad(ref.getMonth()+1)+'-01',ref.getFullYear()+'-'+pad(ref.getMonth()+1)+'-'+new Date(ref.getFullYear(),ref.getMonth()+1,0).getDate()]; } function titulo(){ if(vista==='dia') return ref.toLocaleDateString(loc(),{weekday:'long',day:'numeric',month:'long',year:'numeric'}); if(vista==='semana'){ const [a,b]=rango(); const d1=new Date(a+'T00:00:00'),d2=new Date(b+'T00:00:00'); return d1.toLocaleDateString(loc(),{day:'numeric',month:'long'})+' – '+d2.toLocaleDateString(loc(),{day:'numeric',month:'long',year:'numeric'}); } return ref.toLocaleString(loc(),{month:'long',year:'numeric'}); } function filtra(evs){ if(filtro==='grupos') return evs.filter(e=>e.col==='grupos'); if(filtro==='actividades') return evs.filter(e=>e.col!=='grupos'); return evs; } function evChip(e){ return h('a',{href:'#/c/'+e.col+'/'+e.id,onclick:ev=>ev.stopPropagation(),style:'display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid '+chipColor(e)+';padding-left:5px;color:var(--ink)'+(dim(e)?';text-decoration:line-through;opacity:.6':'')},(e.hora_inicio?e.hora_inicio+' ':'')+e.titulo); } function showDay(f,evs){ dayBox.replaceChildren(h('section',{class:'panel'},h('h2',{},f+' · '+evs.length+' '+(evs.length===1?'evento':'eventos')), evs.length?evs.map(e=>h('div',{style:'margin:6px 0;border-left:3px solid '+chipColor(e)+';padding-left:8px'}, h('a',{href:'#/c/'+e.col+'/'+e.id},e.titulo),' ', h('small',{},e.tipo+(e.hora_inicio?' · '+e.hora_inicio+(e.hora_fin?'–'+e.hora_fin:''):'')+(e.estado?' · '+e.estado:'')))) :h('p',{class:'muted'},t('Sin eventos este día')))); } async function go(){ try{ const [desde,hasta]=rango(); const r=(await api('calendario',{params:{anio:ref.getFullYear(),mes:ref.getMonth()+1,desde,hasta}})).calendario; const evs=filtra(r.eventos); const by={}; evs.forEach(e=>{(by[e.fecha]=by[e.fecha]||[]).push(e);}); title.textContent=titulo(); grid.replaceChildren(); if(vista==='mes'){ const Y=ref.getFullYear(),M=ref.getMonth()+1; const first=new Date(Y,M-1,1),start=(first.getDay()+6)%7,days=new Date(Y,M,0).getDate(); const cells=(LANG==='ca'?['Dl','Dm','Dc','Dj','Dv','Ds','Dg']:['L','M','X','J','V','S','D']).map(d=>h('div',{class:'muted',style:'font-weight:600;text-align:center'},d)); for(let i=0;i<start;i++)cells.push(h('div')); for(let d=1;d<=days;d++){ const f=Y+'-'+pad(M)+'-'+pad(d),evsD=by[f]||[]; cells.push(h('div',{class:'panel',role:'button',tabindex:0,'aria-label':t('Día ')+d+' de '+titulo()+', '+evsD.length+' '+(evsD.length===1?'evento':'eventos'),'aria-pressed':sel===f?'true':'false',style:'min-height:74px;padding:6px;cursor:pointer'+(sel===f?';outline:2px solid #2563eb':''),onclick:()=>{sel=f;go();},onkeydown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();sel=f;go();}}}, h('div',{style:'font-weight:600'},String(d)), ...evsD.slice(0,3).map(e=>evChip(e)), evsD.length>3?h('div',{class:'muted',style:'font-size:12px'},'+'+(evsD.length-3)+t(' más')):null)); } grid.replaceChildren(...cells); if(sel)showDay(sel,by[sel]||[]);else dayBox.replaceChildren(); } else if(vista==='semana'){ const [a]=rango(); const cols=[]; for(let i=0;i<7;i++){ const d=new Date(a+'T00:00:00'); d.setDate(d.getDate()+i); const f=fmtF(d),evsD=by[f]||[]; cols.push(h('div',{class:'panel',role:'button',tabindex:0,style:'min-height:120px;padding:6px;cursor:pointer',onclick:()=>{vista='dia';ref=new Date(d);go();}}, h('div',{style:'font-weight:600'},d.toLocaleDateString(loc(),{weekday:'short',day:'numeric'})), ...evsD.slice(0,4).map(e=>evChip(e)), evsD.length>4?h('div',{class:'muted',style:'font-size:12px'},'+'+(evsD.length-4)+t(' más')):null)); } grid.replaceChildren(h('div',{style:'display:grid;grid-template-columns:repeat(7,1fr);gap:4px'},...cols)); dayBox.replaceChildren(); } else { showDay(fmtF(ref),by[fmtF(ref)]||[]); } }catch(e){ dayBox.replaceChildren(h('div',{class:'bad-box'},e.message)); } } const prev=()=>{ if(vista==='dia') ref.setDate(ref.getDate()-1); else if(vista==='semana') ref.setDate(ref.getDate()-7); else { ref.setDate(1); ref.setMonth(ref.getMonth()-1); } sel=null; go(); }; const next=()=>{ if(vista==='dia') ref.setDate(ref.getDate()+1); else if(vista==='semana') ref.setDate(ref.getDate()+7); else { ref.setDate(1); ref.setMonth(ref.getMonth()+1); } sel=null; go(); }; const today=()=>{ ref=new Date(); ref.setHours(0,0,0,0); sel=null; go(); }; function segRefresh(){ viewBtns.forEach(b=>b.className='btn'+(vista===b.dataset.v?' pri':'')); filterBtns.forEach(b=>b.className='btn'+(filtro===b.dataset.v?' pri':'')); } const viewBtns=['dia','semana','mes'].map(v=>{ const b=h('button',{class:'btn',type:'button','data-v':v,onclick:()=>{vista=v;sel=null;segRefresh();go();}}); b.textContent=t(v==='dia'?'Día':v==='semana'?'Semana':'Mes'); return b; }); const filterBtns=['todo','actividades','grupos'].map(v=>{ const b=h('button',{class:'btn',type:'button','data-v':v,onclick:()=>{filtro=v;segRefresh();go();}}); b.textContent=t(v==='todo'?'Todo':v==='actividades'?'Actividades':'Grupos'); return b; }); await go(); segRefresh(); return h('div',{},h('h1',{},t('Calendario')), h('p',{class:'hint'},t('Actividades, grupos, eventos y tareas. Elige la vista (día, semana o mes) y el filtro. Haz clic en un evento para abrir su ficha; haz clic en un día para ver su lista.')), h('div',{class:'tools'}, h('button',{class:'btn',type:'button',onclick:prev,'aria-label':t('Anterior')},'‹'), h('button',{class:'btn',type:'button',onclick:today},t('Hoy')), h('button',{class:'btn',type:'button',onclick:next,'aria-label':t('Siguiente')},'›'), title), h('div',{class:'tools'},...viewBtns), h('div',{class:'tools'},...filterBtns), grid,dayBox); };
 
 SCREENS.ayuda=async()=>{
   const AYUDA={es:[['Entrar y verificación en dos pasos','Entra con tu email y contraseña. Admin y Editor deben activar la verificación en dos pasos en «Seguridad de mi cuenta». Si pierdes el acceso, un Admin te re-invita.'],
@@ -2236,7 +2252,7 @@ const CHAT_ROLES={es:[
 {k:'validar entrades esdeveniment',t:'Qui pot validar entrades',a:['Admin, Editor i Voluntari.']},
 {k:'portal continguts publicar',t:'Qui pot publicar al portal',a:['Admin i Editor.']}
 ]};
-/* Base de conocimiento compartida (2.1.6): fuente canónica. El manual (manual.html) espeja las mismas listas (CHAT_COMO, CHAT_ROLES, CHAT_ROUTES) con la misma forma; un cambio aquí se replica allí. El chatbot del manual ignora 'rol' (sin sesión). */
+/* Base de conocimiento compartida (2.1.7): fuente canónica. El manual (manual.html) espeja las mismas listas (CHAT_COMO, CHAT_ROLES, CHAT_ROUTES) con la misma forma; un cambio aquí se replica allí. El chatbot del manual ignora 'rol' (sin sesión). */
 const CHAT_COMO={es:[{k:'instalar app pwa movil pantalla inicio',t:'Cómo instalar la app en el móvil',a:['Abre la app en el navegador con HTTPS.','En Android y en ordenador: pulsa el botón Instalar app de la barra superior.','En iPhone con Safari: Compartir → Añadir a pantalla de inicio.','La app se abre a pantalla completa, sin la barra del navegador.']},
 {k:'socio crear alta nuevo',t:'Cómo crear un socio',a:['Ve a Personas → Socios → Nuevo.','Rellena nombre, apellidos, DNI/NIE, email, teléfono, cuota y consentimiento.','Pulsa Guardar.']},
 {k:'grupo crear nuevo',t:'Cómo crear un grupo',a:['Ve a Actividad → Grupos → Nuevo.','Rellena nombre, días, hora, coordinador/a y plazas.','Pulsa Guardar. Después vincula sus actividades en el campo Actividades de la ficha.']},
@@ -2246,7 +2262,7 @@ const CHAT_COMO={es:[{k:'instalar app pwa movil pantalla inicio',t:'Cómo instal
 {k:'horas registrar voluntario',t:'Cómo registrar horas',a:['Ve a Horas → Nuevo (o desde la ficha del voluntario/a).','Elige persona, actividad o tarea, fecha y horas.','Pulsa Guardar. Un Admin las valida después.']},
 {k:'documento añadir subir archivo cartel',t:'Cómo añadir un documento a una ficha',a:['Abre la ficha (grupo, actividad, subvención, socio, usuario…).','En la sección Documentos, escribe título, elige categoría y archivo (PDF, PNG o JPG, máx. 5 MB).','Pulsa Añadir documento. Para el cartel de una actividad, elige categoría Cartel.','Marca «Visible para socios y voluntarios» si ellos deben poder descargarlo.']},
 {k:'usuario invitar crear cuenta acceso',t:'Cómo invitar a un usuario',rol:['Admin'],a:['Ve a Usuarios (solo Admin) → Nuevo usuario.','Rellena nombre, email y roles.','Pulsa Guardar. La persona recibe un enlace para crear su contraseña.']},
-{k:'dos pasos 2fa verificación activar autenticación',t:'Cómo activar la verificación en dos pasos',a:['Ve a Seguridad de mi cuenta.','Pulsa Activar y escanea el QR con tu app de autenticación.','Escribe el código que muestra la app. Guarda los códigos de recuperación.']},
+{k:'dos pasos 2fa verificación activar autenticación',t:'Cómo activar la verificación en dos pasos',a:['Ve a Mi espacio → Seguridad de mi cuenta y pulsa Empezar (te pedirá tu contraseña).','Instala Google Authenticator en el móvil (o Aegis, Authy, 2FAS). GestGam no usa QR: te da una clave y un enlace.','Abre ese enlace en el móvil: la app añade la cuenta sola. Si no puedes, en la app pulsa + → Introducir clave de configuración y escribe la clave que muestra GestGam (tipo Basada en el tiempo).','Escribe en GestGam el código de 6 dígitos que muestra la app y pulsa Activar.','Descarga y guarda los códigos de recuperación fuera del móvil: cada uno sirve una sola vez.']},{k:'google authenticator autenticador app configurar instalar',t:'Cómo configurar Google Authenticator',a:['Instala Google Authenticator (Play Store / App Store). No hace falta cuenta de Google para usarla.','En GestGam: Mi espacio → Seguridad de mi cuenta → Empezar.','Abre en el móvil el enlace que muestra GestGam (la app añade la cuenta sola), o añade la clave a mano: + → Introducir clave de configuración, tipo Basada en el tiempo.','Escribe el código de 6 dígitos y pulsa Activar.','Guarda los códigos de recuperación fuera del móvil.','Si el código no funciona: pon la hora del móvil en automática y prueba con el código nuevo.']},
 {k:'copia seguridad backup descargar',t:'Cómo hacer una copia de seguridad',rol:['Admin'],a:['Ve a Copias y estado → Crear y descargar.','Escribe tu contraseña y la frase de la copia.','Pulsa Crear y descargar y guarda el archivo .ggbak en un lugar seguro.']},
 {k:'restaurar copia recuperar',t:'Cómo restaurar una copia',rol:['Admin'],a:['Ve a Copias y estado → Restaurar una copia.','Elige el archivo .ggbak, escribe la frase de la copia y tu contraseña.','Escribe RESTAURAR y pulsa Restaurar.']},
 {k:'carpeta datos mover ruta directorio',t:'Cómo mover la carpeta de datos',a:['Mueve la carpeta entera (con gestgam.sqlite y app.key) con el gestor de archivos.','Ve a Ajustes → Carpeta de datos y escribe la ruta nueva.','Pulsa Guardar. Si la carpeta no existe, se sigue usando la actual.']},
@@ -2299,7 +2315,7 @@ const CHAT_COMO={es:[{k:'instalar app pwa movil pantalla inicio',t:'Cómo instal
 {k:'hores registrar voluntari',t:'Com registrar hores',a:['Ves a Hores → Nou (o des de la fitxa del voluntari/a).','Tria persona, activitat o tasca, data i hores.','Prem Desar. Un Admin les valida després.']},
 {k:'document afegir pujar arxiu cartell',t:'Com afegir un document a una fitxa',a:['Obre la fitxa (grup, activitat, subvenció, soci, usuari…).','A la secció Documents, escriu el títol, tria la categoria i l’arxiu (PDF, PNG o JPG, màx. 5 MB).','Prem Afegir document. Per al cartell d’una activitat, tria la categoria Cartell.','Marca «Visible per a socis i voluntaris» si ells han de poder descarregar-lo.']},
 {k:'usuari convidar crear compte accés',t:'Com convidar un usuari',rol:['Admin'],a:['Ves a Usuaris (només Admin) → Nou usuari.','Omple nom, correu i rols.','Prem Desar. La persona rep un enllaç per crear la seva contrasenya.']},
-{k:'dos passos 2fa verificació activar autenticació',t:'Com activar la verificació en dos passos',a:['Ves a Seguretat del meu compte.','Prem Activar i escaneja el QR amb la teva app d’autenticació.','Escriu el codi que mostra l’app. Desa els codis de recuperació.']},
+{k:'dos passos 2fa verificació activar autenticació',t:'Com activar la verificació en dos passos',a:['Ves a El meu espai → Seguretat del meu compte i prem Començar (et demanarà la teva contrasenya).','Instal·la Google Authenticator al mòbil (o Aegis, Authy, 2FAS). GestGam no fa servir QR: et dona una clau i un enllaç.','Obre aquest enllaç al mòbil: l’app afegeix el compte tot sol. Si no pots, a l’app prem + → Introduir clau de configuració i escriu la clau que mostra GestGam (tipus Basada en el temps).','Escriu a GestGam el codi de 6 dígits que mostra l’app i prem Activar.','Descarrega i desa els codis de recuperació fora del mòbil: cadascun serveix una sola vegada.']},{k:'google authenticator autenticador app configurar instal·lar',t:'Com configurar Google Authenticator',a:['Instal·la Google Authenticator (Play Store / App Store). No cal compte de Google per fer-la servir.','A GestGam: El meu espai → Seguretat del meu compte → Començar.','Obre al mòbil l’enllaç que mostra GestGam (l’app afegeix el compte tot sol), o afegeix la clau a mà: + → Introduir clau de configuració, tipus Basada en el temps.','Escriu el codi de 6 dígits i prem Activar.','Desa els codis de recuperació fora del mòbil.','Si el codi no funciona: posa l’hora del mòbil en automàtica i prova amb el codi nou.']},
 {k:'còpia seguretat backup descarregar',t:'Com fer una còpia de seguretat',rol:['Admin'],a:['Ves a Còpies i estat → Crear i descarregar.','Escriu la teva contrasenya i la frase de la còpia.','Prem Crear i descarregar i desa l’arxiu .ggbak en un lloc segur.']},
 {k:'restaurar còpia recuperar',t:'Com restaurar una còpia',rol:['Admin'],a:['Ves a Còpies i estat → Restaurar una còpia.','Tria l’arxiu .ggbak, escriu la frase de la còpia i la teva contrasenya.','Escriu RESTAURAR i prem Restaurar.']},
 {k:'carpeta dades moure ruta directori',t:'Com moure la carpeta de dades',a:['Mou la carpeta sencera (amb gestgam.sqlite i app.key) amb el gestor d’arxius.','Ves a Paràmetres → Carpeta de dades i escriu la ruta nova.','Prem Desar. Si la carpeta no existeix, se segueix usant l’actual.']},

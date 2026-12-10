@@ -1,4 +1,4 @@
-# GestGam 2.1.6 — Léeme
+# GestGam 2.1.8 — Léeme
 
 Gestión para asociaciones: socios, grupos, actividades, voluntarios, economía, proyectos y documentos. Monolito PHP + JS, cero dependencias, hosting compartido.
 

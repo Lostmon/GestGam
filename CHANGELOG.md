@@ -2,6 +2,52 @@
 
 Versión de trabajo abierta tras publicar la 2.1.7. No se cierra hasta decirlo.
 
+### ERP Fase 4 — Justificación de subvenciones y certificados de donación
+
+**Partidas de justificación.** Nueva colección con subvención, concepto, importe previsto e importe justificado. Pestaña «Partidas de justificación» en la ficha de la subvención: totales, porcentaje justificado, pendiente de justificar y días para el límite.
+
+**Gastos vinculados.** El movimiento de Economía puede indicar su partida de subvención. Los gastos confirmados vinculados se muestran en la pestaña para comparar lo justificado con lo gastado.
+
+**Justificación.** Nueva pantalla (Economía → Justificación): subvenciones pendientes con límite, días restantes, concedido, justificado, pendiente y porcentaje; justificadas aparte.
+
+**Transiciones.** Botones Concedida (desde Solicitada) y Justificada (desde Concedida) en la ficha de la subvención.
+
+**Certificados.** Nueva pantalla (Economía → Certificados): por año, genera los certificados pendientes de todos los donativos recibidos (marca, fecha y número CERT-año-id), imprime el certificado de un donativo y el certificado anual por donante con el total y el desglose. Manual actualizado (sección 12 quinquies, en español y catalán).
+
+### ERP Fase 3 — Cobros, recibos, domiciliación y morosos
+
+**Recibos.** Botón Recibo en los pagos Pagados: vista imprimible con número de recibo (R-año-id), socio, concepto, importe, fecha de pago y método.
+
+**Domiciliación.** Ficha del socio con IBAN y Autoriza domiciliación. Solo entran en remesa las cuotas pendientes con método Domiciliación de socios con IBAN y autorización.
+
+**Remesas.** Nueva colección con fecha, cuenta destino, estado y total. Botón Nueva remesa en la lista: agrupa las cuotas pendientes por domiciliación. Pestaña «Recibos de la remesa» en la ficha. Botones Enviada, Marcar cobrada (marca los recibos como Pagados y crea un ingreso en Economía por el total) y Anular (desvincula los recibos).
+
+**Morosos.** Nueva pantalla (Economía → Morosos): cuotas vencidas y facturas vencidas con días de vencimiento y total, botones Cobrado/Pagada y Avisar (correo al socio).
+
+**Vencimientos.** Las cuotas generadas vencen el 31 de marzo de su año. Los pagos tienen vencimiento y remesa (solo lectura). Las facturas Pendientes pueden marcarse como Vencidas. Manual actualizado (sección 12 quater, en español y catalán).
+
+### ERP Fase 2 — Tesorería
+
+**Cuentas.** Nueva colección con nombre, tipo (Banco/Caja/Otro), banco, IBAN, saldo inicial y activa. Solo Admin/Editor crean y editan; solo Admin borra.
+
+**Tesorería.** Nueva pantalla (Economía → Tesorería): saldos por cuenta calculados en vivo desde los movimientos confirmados de Economía (saldo inicial + ingresos − gastos), previsión (a cobrar: cuotas + facturas emitidas + donativos pendientes; a pagar: facturas recibidas pendientes; saldo previsto) y movimientos por cuenta (con «Sin cuenta» aparte).
+
+**Ficha de la cuenta.** Pestaña «Movimientos de la cuenta» con su saldo actual.
+
+**Economía.** El movimiento puede indicar su cuenta (campo Cuenta). Solo cuentan en el saldo los movimientos con cuenta asignada. Manual actualizado (sección 12 ter, en español y catalán).
+
+### ERP Fase 1 — Facturación y Proveedores
+
+**Proveedores.** Nueva colección con nombre, CIF/NIF, contacto, teléfono, email, dirección e IBAN. Solo Admin/Editor crean y editan; solo Admin borra.
+
+**Facturas.** Nueva colección con tipo Emitida/Recibida, serie, número, fechas, proveedor o cliente (socio o nombre+DNI), concepto, base, % IVA, cuota IVA, total, estado y enlace a movimiento económico. Numeración automática y correlativa por serie y año (A-1, A-2…); el número no es editable. El IVA y el total se calculan solos; si la factura tiene líneas, la base es la suma de las líneas. La factura recibida exige proveedor; la emitida exige cliente.
+
+**Líneas de factura.** Nueva colección con descripción, cantidad, precio e importe calculado. Se gestionan en la pestaña «Líneas de factura» dentro de la ficha de la factura; borrar una línea recalcula la factura.
+
+**Lista de facturas.** Botones Pagada, Anular, Recalcular e Imprimir (vista imprimible con líneas y totales, con aviso de revisar con gestoría).
+
+**Economía.** El movimiento puede ligarse a una factura (campo Factura). Manual actualizado (sección 12 bis, en español y catalán).
+
 ### Fase 1 — Actividades y grupos integral
 
 **Historial de asistencia (revisión, prioridad alta).** La asistencia pasada se conserva y se consulta aunque la persona haya salido del grupo o esté de baja: la lista de cada sesión incluye a los miembros actuales más a las personas con marca en esa sesión, señaladas como «ya no pertenece al grupo». Sus marcas se pueden corregir.
@@ -30,6 +76,23 @@ Versión de trabajo abierta tras publicar la 2.1.7. No se cierra hasta decirlo.
 
 - **Problema.** En cualquier listado, varios clics rápidos en la misma fila lanzaban varias llamadas a `editRec` en paralelo (hace `await` antes de mostrar el modal) y se apilaban varios formularios iguales.
 - **Solución.** Guard `editAbiertos`: mientras un registro (o un «Nuevo» de la misma sección) se está abriendo o está abierto, las siguientes llamadas se ignoran. Al cerrar el formulario, el guard se libera siempre (`finally`), así que el registro se puede volver a abrir con normalidad.
+
+### Corrección: error al elegir actividad en Pasar lista
+
+- Al elegir la actividad, vaciar el buscador de grupo rompía con `Cannot read properties of null (reading 'map')`: `clearSel` llamaba a `renderChips` con `chosen=null` en modo simple. Ahora `renderChips` solo itera en modo múltiple y `clearSel` solo la llama en ese modo.
+
+### Selects con buscador y carga perezosa
+
+- **Nuevo componente `relCombo`.** Todos los campos que eligen un registro (actividad, grupo, socio, voluntario, evento…) ya no son `<select>` con la colección entera: son buscadores. No piden nada al servidor hasta que se empieza a escribir, y solo muestran las coincidencias (máximo 30).
+- **Dónde cambia:** Pasar lista (actividad y grupo), formularios (campos `ref` y `refs`: socio, grupo, actividad…), asistencia por actividad/grupo, emitir entradas (evento), informes por categoría (grupo), editar usuario (ficha de socio), lista de espera y socios del grupo (buscar socio), documentos (registro vinculado) y los pick de usuario/voluntario.
+- **Se quedan como listas** los desplegables de valores fijos: estado, mes, día de la sesión, año, tipo, categoría… Ahí no hay colección que cargar.
+- **Detalles:** al abrir una ficha, el valor guardado se muestra con su nombre (una sola petición `get`, sin cargar la colección). En Pasar lista, al elegir la actividad el grupo se vacía y solo busca entre los grupos de esa actividad; si la actividad tiene un solo grupo, se elige solo. La × borra la selección; con flechas + Enter se elige sin ratón.
+- `comboBox` queda sin uso (se conserva por si hace falta); el buscador nuevo es `relCombo`.
+
+### Corrección: calendario en móvil
+
+- **Vista Mes.** Las celdas se añadían sueltas, sin rejilla: las letras L M X J V S D salían apiladas en vertical y los días de uno en uno a ancho completo. Ahora van dentro de una rejilla de 7 columnas.
+- **Vista Semana.** La rejilla era `repeat(7,1fr)` y los chips tienen `white-space:nowrap`: cada columna empujaba con su contenido mínimo y la rejilla reventaba el ancho de la pantalla, cortando el resto de la página por la izquierda. Ahora es `repeat(7,minmax(0,1fr))` y las celdas llevan `min-width:0`, así que las columnas se encogen y los chips recortan con puntos suspensivos.
 
 ### Pendiente
 

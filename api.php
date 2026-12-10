@@ -366,7 +366,7 @@ function schema():array{
      'nombre'=>$s('Nombre',80,1),'apellidos'=>$s('Apellidos',120,1),'dni'=>$dni('DNI/NIE'),'email'=>$em('Email'),'telefono'=>$ph('Teléfono'),
      'direccion'=>$s('Dirección',160),'cp'=>$s('C.P.',10),'poblacion'=>$s('Población',80),'fecha_alta'=>$d('Fecha de alta'),
      'estado'=>$en('Estado',['Alta','Pendiente','Baja'],'Alta',1),'fecha_baja'=>$d('Fecha de baja'),
-     'periodicidad'=>$en('Cuota',['Anual','Exento'],'Anual'),'cuota'=>$n('Importe cuota (€)',0,5000),
+     'periodicidad'=>$en('Cuota',['Anual','Exento'],'Anual'),'cuota'=>$n('Importe cuota (€)',0,5000),'iban'=>$s('IBAN',34),'domiciliacion'=>$b('Autoriza domiciliación'),
      'grupos'=>$refs('Grupos','grupos'),'roles'=>$ms('Roles',['Socio','Voluntario','Junta']),
      'consentimiento'=>$b('Consentimiento RGPD'),'consentimiento_fecha'=>$d('Fecha del consentimiento'),
      'notas'=>$x('Notas administrativas (nunca datos de salud)',500),'anonimizado'=>$b('Anonimizado')],
@@ -450,11 +450,11 @@ function schema():array{
   'economia'=>['l'=>'Economía','title'=>['concepto'],'f'=>[
      'tipo'=>$en('Tipo',['Ingreso','Gasto'],'Gasto',1),'fecha'=>$d('Fecha',1),'concepto'=>$s('Concepto',160,1),'importe'=>$n('Importe (€)',0.01,10000000,1),
      'categoria'=>$s('Categoría',60),'subvencion_id'=>$ref('Subvención','subvenciones'),
-     'proyecto_id'=>$ref('Proyecto','proyectos'),'grupo_id'=>$ref('Grupo','grupos'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'actividad_id'=>$ref('Actividad','actividades'),'socio_id'=>$ref('Socio','socios'),'factura'=>$f('Factura'),
-     'proveedor'=>$s('Proveedor',120),'vencimiento'=>$d('Vencimiento'),'metodo'=>$en('Método',['Efectivo','Transferencia','Bizum','Otro']),'notas'=>$x('Notas',500),
+     'proyecto_id'=>$ref('Proyecto','proyectos'),'grupo_id'=>$ref('Grupo','grupos'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'actividad_id'=>$ref('Actividad','actividades'),'socio_id'=>$ref('Socio','socios'),'factura'=>$f('Factura'),'factura_id'=>$ref('Factura','facturas'),
+     'proveedor'=>$s('Proveedor',120),'vencimiento'=>$d('Vencimiento'),'metodo'=>$en('Método',['Efectivo','Transferencia','Bizum','Otro']),'cuenta_id'=>$ref('Cuenta','cuentas'),'subv_partida_id'=>$ref('Partida de subvención','subv_partidas'),'notas'=>$x('Notas',500),
      'estado'=>$en('Estado',['Previsto','Confirmado'],'Confirmado',1)],
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
-     'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','factura','proveedor','vencimiento','metodo','notas','estado']],
+     'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','factura','factura_id','proveedor','vencimiento','metodo','cuenta_id','subv_partida_id','notas','estado']],
   'presupuestos'=>['l'=>'Presupuestos','title'=>['categoria','anio'],'f'=>[
       'anio'=>$i('Año',2000,2100,1),
       'categoria'=>$s('Categoría',60,1),
@@ -470,7 +470,8 @@ function schema():array{
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'pagos'=>['l'=>'Cuotas y pagos','title'=>['concepto'],'f'=>[
      'socio_id'=>$ref('Socio','socios',1),'concepto'=>$s('Concepto',120,1),'anio'=>$i('Año',2000,2100),'importe'=>$n('Importe (€)',0,100000,1),
-     'estado'=>$en('Estado',['Pendiente','Pagado','Anulado'],'Pendiente',1),'fecha_pago'=>$d('Fecha de pago'),'metodo'=>$en('Método',['Efectivo','Transferencia','Domiciliación','Bizum'])],
+     'estado'=>$en('Estado',['Pendiente','Pagado','Anulado'],'Pendiente',1),'fecha_pago'=>$d('Fecha de pago'),'metodo'=>$en('Método',['Efectivo','Transferencia','Domiciliación','Bizum']),'vencimiento'=>$d('Vencimiento'),'remesa_id'=>$ref('Remesa','remesas')],
+      'ro'=>['remesa_id'],
      'ownsoc'=>'socio_id','r'=>P('all','all','','own',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'donativos'=>['l'=>'Donativos','title'=>['donante_nombre'],'f'=>[
      'donante_nombre'=>$s('Nombre',120,1),'donante_dni'=>$dni('DNI/NIE (para el certificado)'),'donante_email'=>$em('Email'),'importe'=>$n('Importe (€)',0.01,1000000,1),
@@ -479,7 +480,59 @@ function schema():array{
      'num_certificado'=>$s('Nº de certificado',20),'anonimo'=>$b('Anónimo')],
      'ro'=>['num_certificado'],'r'=>P('all','all','','own',''),'c'=>['Admin','Editor','Socio'],'cf'=>['donante_nombre','importe','fecha','metodo','anonimo','proyecto_id','campana_id'],
      'force'=>['estado'=>'Pendiente'],'u'=>$ST,'d'=>['Admin']],
-  'campanas'=>['l'=>'Campañas','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',120,1),'descripcion'=>$x('Descripción',800),'objetivo_eur'=>$n('Objetivo (€)',0,10000000),
+  'proveedores'=>['l'=>'Proveedores','title'=>['nombre'],'f'=>[
+      'nombre'=>$s('Nombre',150,1),'cif'=>$s('CIF/NIF',20),'contacto'=>$s('Persona de contacto',120),
+      'telefono'=>$ph('Teléfono'),'email'=>$em('Email'),'direccion'=>$s('Dirección',200),
+      'iban'=>$s('IBAN / cuenta',34),'notas'=>$x('Notas',500)],
+      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
+      'cf'=>['nombre','cif','contacto','telefono','email','direccion','iban','notas'],
+      'uf'=>['nombre','cif','contacto','telefono','email','direccion','iban','notas']],
+   'facturas'=>['l'=>'Facturas','title'=>['serie','numero'],'f'=>[
+      'tipo'=>$en('Tipo',['Emitida','Recibida'],'Emitida',1),'serie'=>$s('Serie',4,1),'numero'=>$i('Número',1,999999),
+      'fecha'=>$d('Fecha de emisión',1),'vencimiento'=>$d('Vencimiento'),
+      'proveedor_id'=>$ref('Proveedor','proveedores'),'socio_id'=>$ref('Socio','socios'),
+      'cliente_nombre'=>$s('Cliente / razón social',150),'cliente_dni'=>$s('DNI/NIF del cliente',20),
+      'concepto'=>$s('Concepto',200,1),'base'=>$n('Base imponible (€)',0,10000000,1),
+      'iva_pct'=>$n('IVA (%)',0,100,1),'iva'=>$n('Cuota IVA (€)',0,10000000),'total'=>$n('Total (€)',0,10000000),
+      'estado'=>$en('Estado',['Pendiente','Pagada','Vencida','Anulada'],'Pendiente',1),
+      'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500)],
+      'ro'=>['numero','iva','total'],
+      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
+      'cf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','economia_id','archivo','notas'],
+      'uf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','economia_id','archivo','notas']],
+   'factura_lineas'=>['l'=>'Líneas de factura','title'=>['descripcion'],'f'=>[
+      'factura_id'=>$ref('Factura','facturas',1),'descripcion'=>$s('Descripción',200,1),
+      'cantidad'=>$n('Cantidad',0,100000,1),'precio'=>$n('Precio unitario (€)',0,1000000,1),
+      'importe'=>$n('Importe (€)',0,100000000)],
+      'ro'=>['importe'],
+      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
+      'cf'=>['factura_id','descripcion','cantidad','precio'],
+      'uf'=>['factura_id','descripcion','cantidad','precio']],
+'cuentas'=>['l'=>'Cuentas','title'=>['nombre'],'f'=>[
+      'nombre'=>$s('Nombre',120,1),'tipo'=>$en('Tipo',['Banco','Caja','Otro'],'Banco',1),
+      'banco'=>$s('Banco',120),'iban'=>$s('IBAN / cuenta',34),
+      'saldo_inicial'=>$n('Saldo inicial (€)',-10000000,10000000),'activa'=>$b('Activa'),'notas'=>$x('Notas',500)],
+      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
+      'cf'=>['nombre','tipo','banco','iban','saldo_inicial','activa','notas'],
+      'uf'=>['nombre','tipo','banco','iban','saldo_inicial','activa','notas']],
+'remesas'=>['l'=>'Remesas','title'=>['fecha'],'f'=>[
+      'fecha'=>$d('Fecha',1),'cuenta_id'=>$ref('Cuenta','cuentas',1),
+      'estado'=>$en('Estado',['Pendiente','Enviada','Cobrada','Anulada'],'Pendiente',1),
+      'total'=>$n('Total (€)',0,10000000),'notas'=>$x('Notas',500)],
+      'ro'=>['total'],
+      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
+      'cf'=>['fecha','cuenta_id','notas'],
+      'uf'=>['fecha','cuenta_id','estado','notas']],
+'subv_partidas'=>['l'=>'Partidas de subvención','title'=>['concepto'],'f'=>[
+      'subvencion_id'=>$ref('Subvención','subvenciones',1),
+      'concepto'=>$s('Concepto',160,1),
+      'importe_previsto'=>$n('Importe previsto (€)',0,10000000),
+      'importe_justificado'=>$n('Importe justificado (€)',0,10000000),
+      'notas'=>$x('Notas',500)],
+      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
+      'cf'=>['subvencion_id','concepto','importe_previsto','importe_justificado','notas'],
+      'uf'=>['subvencion_id','concepto','importe_previsto','importe_justificado','notas']],
+'campanas'=>['l'=>'Campañas','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',120,1),'descripcion'=>$x('Descripción',800),'objetivo_eur'=>$n('Objetivo (€)',0,10000000),
      'inicio'=>$d('Inicio'),'fin'=>$d('Fin'),'estado'=>$en('Estado',['Planificada','Activa','Cerrada'],'Planificada',1)],
      'r'=>P('all','all','auth','auth','auth'),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'eventos'=>['l'=>'Eventos y entradas','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',120,1),'fecha'=>$d('Fecha',1),'lugar'=>$s('Lugar',120),'aforo'=>$i('Aforo',0,10000),
@@ -686,6 +739,14 @@ function clinical_check(string $col,string $campo,string $texto,bool $confirmado
   if(!$confirmado) fail('Este texto parece contener un dato clínico ('.$campo.'). Revisa que no sea información de salud; si es necesario guardarlo tal cual, confirma el aviso.',422,['code'=>'clinical_warning','campo'=>$campo]);
   audit('clinical_override',$col,$id,['campo'=>$campo],$u);
 }
+/* ERP Fase 1: recalcula base/IVA/total de una factura a partir de sus líneas. */
+function factura_recalcular_valores(int $fid,float $base):void{
+  $f=rec_get('facturas',$fid); if(!$f) return;
+  $d=$f['data']; $pct=(float)($d['iva_pct']??21);
+  $d['base']=round($base,2); $d['iva']=round($base*$pct/100,2); $d['total']=round($base+$d['iva'],2);
+  q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
+}
+
 /* ===== 10. Hooks y automatizaciones ===== */
 
 function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,array $in=[]):void{
@@ -719,6 +780,33 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
   case 'voluntarios':
     if(empty($d['socio_id'])&&!empty($d['email'])){ foreach(rec_all('socios') as $s){ if(strcasecmp((string)($s['data']['email']??''),(string)$d['email'])===0){ $d['socio_id']=(int)$s['id']; break; } } }
     break;
+  case 'facturas':
+     /* ERP Fase 1: numeración correlativa por serie y año; totales calculados. */
+     if($op==='update'&&$old){ $d['numero']=$old['numero']??($d['numero']??null); $d['serie']=$old['serie']??($d['serie']??'A'); }
+     if(empty($d['serie'])) $d['serie']='A';
+     if($op==='create'&&empty($d['numero'])){
+       $anio=substr((string)($d['fecha']??$today),0,4);
+       $d['numero']=next_id('factura-'.$anio.'-'.$d['serie']);
+     }
+     if(($d['tipo']??'Emitida')==='Recibida'&&empty($d['proveedor_id'])) fail('La factura recibida necesita un proveedor',422);
+     if(($d['tipo']??'Emitida')==='Emitida'&&empty($d['cliente_nombre'])&&empty($d['socio_id'])) fail('La factura emitida necesita un cliente (socio o nombre)',422);
+     if($op==='update'){
+       /* Si la factura ya tiene líneas, la base manda desde las líneas, no a mano. */
+       $sum=0.0; $n=0; foreach(rec_all('factura_lineas') as $r){ if((int)($r['data']['factura_id']??0)===(int)$id){ $sum+=(float)($r['data']['importe']??0); $n++; } }
+       if($n>0) $d['base']=round($sum,2);
+     }
+     $base=(float)($d['base']??0); $pct=(float)($d['iva_pct']??21);
+     $d['iva']=round($base*$pct/100,2); $d['total']=round($base+$d['iva'],2);
+     break;
+  case 'factura_lineas':
+     /* ERP Fase 1: importe de la línea y recálculo de la factura padre. */
+     $d['importe']=round((float)($d['cantidad']??0)*(float)($d['precio']??0),2);
+     $fid=(int)($d['factura_id']??0);
+     if($fid){
+       $sum=0.0; foreach(rec_all('factura_lineas') as $r){ $x=$r['data']; if((int)($x['factura_id']??0)!==$fid) continue; if($op==='update'&&(int)$r['id']===(int)$id) continue; $sum+=(float)($x['importe']??0); }
+       factura_recalcular_valores($fid,$sum+$d['importe']);
+     }
+     break;
   case 'tareas':
     /* Solo el administrador asigna tareas a miembros de la Junta (a otros: asignarse
        una tarea a uno mismo siempre está permitido, y tocar otros campos de una tarea
@@ -1861,6 +1949,113 @@ function a_entrada_validar(array $in,array $u){
     fail('Código no encontrado',404);
   });
 }
+function a_factura_recalcular(array $in,array $u){
+  need($u,PRIV);
+  $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422);
+  $sum=0.0; $n=0; foreach(rec_all('factura_lineas') as $r){ if((int)($r['data']['factura_id']??0)===$fid){ $sum+=(float)($r['data']['importe']??0); $n++; } }
+  if($n===0) return ['ok'=>false,'motivo'=>'sin líneas'];
+  factura_recalcular_valores($fid,$sum);
+  return ['ok'=>true];
+}
+function a_tesoreria(array $in,array $u){
+  need($u,PRIV);
+  /* ERP Fase 2: saldos calculados en vivo (sin saldo guardado que pueda desincronizarse). */
+  $cuentas=[]; $sin=['ingresos'=>0.0,'gastos'=>0.0,'prev_ingresos'=>0.0,'prev_gastos'=>0.0];
+  $movs=[]; foreach(rec_all('economia') as $e){ $movs[(int)$e['id']]=$e['data']; }
+  foreach(rec_all('cuentas') as $r){
+    $d=$r['data']; $id=(int)$r['id'];
+    $ing=0.0; $gas=0.0; $ingPrev=0.0; $gasPrev=0.0;
+    foreach($movs as $x){
+      if((int)($x['cuenta_id']??0)!==$id) continue;
+      $imp=(float)($x['importe']??0); $tipo=$x['tipo']??'Gasto'; $est=$x['estado']??'Confirmado';
+      if($est==='Confirmado'){ if($tipo==='Ingreso') $ing+=$imp; else $gas+=$imp; }
+      else { if($tipo==='Ingreso') $ingPrev+=$imp; else $gasPrev+=$imp; }
+    }
+    $cuentas[]=['id'=>$id,'nombre'=>$d['nombre']??'','tipo'=>$d['tipo']??'Banco','banco'=>$d['banco']??'','iban'=>$d['iban']??'','activa'=>!empty($d['activa']),'saldo_inicial'=>(float)($d['saldo_inicial']??0),'ingresos'=>$ing,'gastos'=>$gas,'saldo'=>(float)($d['saldo_inicial']??0)+$ing-$gas,'prev_ingresos'=>$ingPrev,'prev_gastos'=>$gasPrev];
+  }
+  foreach($movs as $x){
+    if(!empty($x['cuenta_id'])) continue;
+    $imp=(float)($x['importe']??0); $tipo=$x['tipo']??'Gasto'; $est=$x['estado']??'Confirmado';
+    if($est==='Confirmado'){ if($tipo==='Ingreso') $sin['ingresos']+=$imp; else $sin['gastos']+=$imp; }
+    else { if($tipo==='Ingreso') $sin['prev_ingresos']+=$imp; else $sin['prev_gastos']+=$imp; }
+  }
+  $cuotasPend=0.0; foreach(rec_all('pagos') as $r){ if(($r['data']['estado']??'')==='Pendiente') $cuotasPend+=(float)($r['data']['importe']??0); }
+  $facCobrar=0.0; $facPagar=0.0; foreach(rec_all('facturas') as $r){ $x=$r['data']; if(($x['estado']??'')==='Pendiente'){ if(($x['tipo']??'Emitida')==='Emitida') $facCobrar+=(float)($x['total']??0); else $facPagar+=(float)($x['total']??0); } }
+  $donPend=0.0; foreach(rec_all('donativos') as $r){ if(($r['data']['estado']??'')==='Pendiente') $donPend+=(float)($r['data']['importe']??0); }
+  $saldoTotal=0.0; foreach($cuentas as $c) $saldoTotal+=$c['saldo'];
+  return ['cuentas'=>$cuentas,'sin_cuenta'=>$sin,'saldo_total'=>$saldoTotal,'cuotas_pendientes'=>$cuotasPend,'facturas_cobrar'=>$facCobrar,'facturas_pagar'=>$facPagar,'donativos_pendientes'=>$donPend];
+}
+function a_remesa_crear(array $in,array $u){
+  need($u,PRIV);
+  $cuenta=(int)($in['cuenta_id']??0); if(!$cuenta) fail('Elige la cuenta destino',422);
+  $fecha=$in['fecha']??date('Y-m-d');
+  $socios=[]; foreach(rec_all('socios') as $s) $socios[(int)$s['id']]=$s['data'];
+  $ids=[]; $total=0.0;
+  foreach(rec_all('pagos') as $r){
+    $x=$r['data'];
+    if(($x['estado']??'')!=='Pendiente') continue;
+    if(($x['metodo']??'')!=='Domiciliación') continue;
+    if(!empty($x['remesa_id'])) continue;
+    $s=$socios[(int)($x['socio_id']??0)]??null;
+    if(!$s||empty($s['iban'])||empty($s['domiciliacion'])) continue;
+    $ids[]=(int)$r['id']; $total+=(float)($x['importe']??0);
+  }
+  if(!$ids) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
+  return tx(function() use($ids,$total,$cuenta,$fecha,$u){
+    $rid=insert_rec('remesas',['fecha'=>$fecha,'cuenta_id'=>$cuenta,'estado'=>'Pendiente','total'=>round($total,2)],(int)$u['id']);
+    foreach($ids as $pid){ $row=rec_get('pagos',$pid); if(!$row) continue; $d=$row['data']; $d['remesa_id']=$rid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'pagos',$pid]); }
+    audit('remesa_crear','remesas',$rid,['recibos'=>count($ids),'total'=>$total],$u);
+    return ['remesa_id'=>$rid,'recibos'=>count($ids),'total'=>round($total,2)];
+  });
+}
+function a_remesa_cobrar(array $in,array $u){
+  need($u,PRIV);
+  $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
+  return tx(function() use($rid,$u){
+    $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
+    $d=$rem['data']; if(in_array($d['estado']??'', ['Cobrada','Anulada'], true)) fail('La remesa ya está cerrada',422);
+    $n=0; $total=0.0; $today=date('Y-m-d');
+    foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pendiente') continue; $x['estado']='Pagado'; $x['fecha_pago']=$today; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); }
+    if($n===0) fail('La remesa no tiene recibos pendientes',422);
+    insert_rec('economia',['tipo'=>'Ingreso','fecha'=>$today,'concepto'=>'Remesa '.($d['fecha']??'').' ('.$n.' recibos)','importe'=>round($total,2),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Confirmado','notas'=>'Cobro de remesa SEPA'],(int)$u['id']);
+    $d['estado']='Cobrada'; $d['total']=round($total,2);
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
+    audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total],$u);
+    return ['ok'=>true,'recibos'=>$n,'total'=>round($total,2)];
+  });
+}
+function a_remesa_anular(array $in,array $u){
+  need($u,PRIV);
+  $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
+  return tx(function() use($rid,$u){
+    $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
+    $d=$rem['data']; if(in_array($d['estado']??'', ['Cobrada','Anulada'], true)) fail('La remesa ya está cerrada',422);
+    foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; unset($x['remesa_id']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); }
+    $d['estado']='Anulada';
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
+    audit('remesa_anular','remesas',$rid,[],$u);
+    return ['ok'=>true];
+  });
+}
+function a_certificados_generar(array $in,array $u){
+  need($u,PRIV);
+  $anio=(int)($in['anio']??date('Y')); if($anio<2000||$anio>2100) fail('Año no válido',422);
+  return tx(function() use($anio,$u){
+    $n=0; $total=0.0; $today=date('Y-m-d');
+    foreach(rec_all('donativos') as $r){
+      $x=$r['data'];
+      if(($x['estado']??'')!=='Recibido') continue;
+      if(substr((string)($x['fecha']??''),0,4)!==(string)$anio) continue;
+      if(!empty($x['certificado'])) continue;
+      $x['certificado']=true; $x['certificado_fecha']=$today;
+      if(empty($x['num_certificado'])) $x['num_certificado']='CERT-'.$anio.'-'.(int)$r['id'];
+      q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'donativos',(int)$r['id']]);
+      $n++; $total+=(float)($x['importe']??0);
+    }
+    audit('certificados_generar','donativos',null,['anio'=>$anio,'count'=>$n,'total'=>$total],$u);
+    return ['ok'=>true,'anio'=>$anio,'count'=>$n,'total'=>round($total,2)];
+  });
+}
 function a_cuotas_generar(array $in,array $u){
   need($u,PRIV); $y=(int)($in['anio']??date('Y')); if($y<2000||$y>2100) fail('Año no válido',422); $con='Cuota socio '.$y;
   return tx(function() use($y,$con,$u){
@@ -1869,7 +2064,7 @@ function a_cuotas_generar(array $in,array $u){
     foreach(rec_all('socios') as $r){ $x=$r['data'];
       if(($x['estado']??'')!=='Alta'||($x['periodicidad']??'Anual')!=='Anual'||empty($x['cuota'])) continue;
       if(isset($have[$r['id']])){ $s++; continue; }
-      insert_rec('pagos',['socio_id'=>$r['id'],'concepto'=>$con,'anio'=>$y,'importe'=>(float)$x['cuota'],'estado'=>'Pendiente'],(int)$u['id']); $c++;
+      insert_rec('pagos',['socio_id'=>$r['id'],'concepto'=>$con,'anio'=>$y,'importe'=>(float)$x['cuota'],'estado'=>'Pendiente','vencimiento'=>$y.'-03-31'],(int)$u['id']); $c++;
     }
     audit('cuotas_generar','pagos',null,['anio'=>$y,'creadas'=>$c,'omitidas'=>$s],$u);
     return ['creadas'=>$c,'omitidas'=>$s];
@@ -2866,6 +3061,10 @@ function routes():array{
   'list'=>['a_list','GET',true],'get'=>['a_get','GET',true],'create'=>['a_create','POST',true],'update'=>['a_update','POST',true],'delete'=>['a_delete','POST',true],'restore'=>['a_restore','POST',true],
   'asistencia_get'=>['a_asistencia_get','GET',true],'asistencia_save'=>['a_asistencia_save','POST',true],'grupo_sync_actividades'=>['a_grupo_sync_actividades','POST',true],'lista_espera_promover'=>['a_lista_espera_promover','POST',true],'pertenencias_backfill'=>['a_pertenencias_backfill','POST',true],'grupo_horas'=>['a_grupo_horas','GET',true],'grupo_inscribir'=>['a_grupo_inscribir','POST',true],'grupo_admitir_espera'=>['a_grupo_admitir_espera','POST',true],'hora_validar'=>['a_hora_validar','POST',true],
   'entrada_emitir'=>['a_entrada_emitir','POST',true],'entrada_validar'=>['a_entrada_validar','POST',true],'cuotas_generar'=>['a_cuotas_generar','POST',true],
+  'tesoreria'=>['a_tesoreria','GET',true],
+  'remesa_crear'=>['a_remesa_crear','POST',true],
+  'certificados_generar'=>['a_certificados_generar','POST',true],'remesa_cobrar'=>['a_remesa_cobrar','POST',true],'remesa_anular'=>['a_remesa_anular','POST',true],
+  'factura_recalcular'=>['a_factura_recalcular','POST',true],
   'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
   'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],
   'informe_categoria'=>['a_informe_categoria','GET',true],'estadisticas'=>['a_estadisticas','GET',true],'calendario'=>['a_calendario','GET',true],

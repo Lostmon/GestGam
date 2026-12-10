@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.1.7 — install.php (monolito 3 de 3)
+/* BojosXtu GestGam 2.1.8 — install.php (monolito 3 de 3)
  * Instalador de un solo uso. Protegido por una clave que SOLO puede poner quien tenga acceso al servidor:
  *   a) variable de entorno GESTGAM_SETUP_TOKEN, o
  *   b) un fichero «install.token» junto a este archivo (mín. 16 caracteres, súbelo por FTP).
@@ -78,7 +78,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     @chmod($dd.'/gestgam.sqlite',0600);
     // Cabeceras de seguridad (Apache). En otros servidores, ver las instrucciones finales.
     $ht=__DIR__.'/.htaccess'; $csp=csp_line();
-    $rules="# GestGam 2.1.7 — seguridad (requiere mod_headers)\n<IfModule mod_headers.c>\n  Header always set Content-Security-Policy \"$csp\"\n  Header always set X-Content-Type-Options \"nosniff\"\n  Header always set X-Frame-Options \"DENY\"\n  Header always set Referrer-Policy \"no-referrer\"\n  Header always set Permissions-Policy \"camera=(), microphone=(), geolocation=(), payment=()\"\n  Header always set Cross-Origin-Opener-Policy \"same-origin\"\n  Header always set Strict-Transport-Security \"max-age=31536000; includeSubDomains\"\n</IfModule>\n<FilesMatch \"(^install\\.token|^installed\\.lock|\\.sqlite.*|\\.key|\\.ggbak|\\.ggsnap)$\">\n  <IfModule mod_authz_core.c>\n    Require all denied\n  </IfModule>\n</FilesMatch>\n";
+    $rules="# GestGam 2.1.8 — seguridad (requiere mod_headers)\n<IfModule mod_headers.c>\n  Header always set Content-Security-Policy \"$csp\"\n  Header always set X-Content-Type-Options \"nosniff\"\n  Header always set X-Frame-Options \"DENY\"\n  Header always set Referrer-Policy \"no-referrer\"\n  Header always set Permissions-Policy \"camera=(), microphone=(), geolocation=(), payment=()\"\n  Header always set Cross-Origin-Opener-Policy \"same-origin\"\n  Header always set Strict-Transport-Security \"max-age=31536000; includeSubDomains\"\n</IfModule>\n<FilesMatch \"(^install\\.token|^installed\\.lock|\\.sqlite.*|\\.key|\\.ggbak|\\.ggsnap)$\">\n  <IfModule mod_authz_core.c>\n    Require all denied\n  </IfModule>\n  <IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n  </IfModule>\n</FilesMatch>\n";
     $htmsg=is_file($ht)?(@file_put_contents(__DIR__.'/.htaccess.gestgam',$rules)!==false?'Ya existía un .htaccess: he guardado las reglas en <code>.htaccess.gestgam</code>; añádelas al tuyo.':'No se pudo escribir .htaccess'):(@file_put_contents($ht,$rules)!==false?'He creado <code>.htaccess</code> con las cabeceras de seguridad.':'No se pudo escribir .htaccess');
     file_put_contents(__DIR__.'/installed.lock','installed '.date('c')."\n"); @unlink(__DIR__.'/install.token');
     // ¿Está la carpeta de datos accesible por web?
@@ -100,7 +100,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   }catch(ApiError $e){ $err=$e->getMessage(); }
   catch(Throwable $e){ error_log('GestGam install: '.$e->getMessage()); $err='Error durante la instalación: '.$e->getMessage(); }
 }
-page('Instalar GestGam','<h1>Instalar GestGam 2.1.7</h1><p class="hint">Gestión para asociaciones: socios, grupos, actividades, voluntariado y acompañamientos.</p>'
+page('Instalar GestGam','<h1>Instalar GestGam 2.1.8</h1><p class="hint">Gestión para asociaciones: socios, grupos, actividades, voluntariado y acompañamientos.</p>'
  .($err?'<div class="err" role="alert">'.h($err).'</div>':'')
  .'<form method="post" autocomplete="off"><input type="hidden" name="csrf" value="'.h($cs).'">'
  .'<label for="token">Clave de instalación (de <code>install.token</code>)</label><input id="token" name="token" type="password" required>'

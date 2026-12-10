@@ -1,3 +1,40 @@
+## 2.1.8 — en desarrollo (sin cerrar)
+
+Versión de trabajo abierta tras publicar la 2.1.7. No se cierra hasta decirlo.
+
+### Fase 1 — Actividades y grupos integral
+
+**Historial de asistencia (revisión, prioridad alta).** La asistencia pasada se conserva y se consulta aunque la persona haya salido del grupo o esté de baja: la lista de cada sesión incluye a los miembros actuales más a las personas con marca en esa sesión, señaladas como «ya no pertenece al grupo». Sus marcas se pueden corregir.
+
+**Asistencia por grupo (revisión, prioridad media-alta).** Cada registro de asistencia guarda su `grupo_id`. En una actividad con dos grupos, el guardado de un grupo no toca las marcas del otro ni las antiguas sin grupo. Las filas antiguas sin grupo se atribuyen al grupo si la persona pertenece o perteneció a él (socios) o si el voluntario es del grupo o de toda la actividad.
+
+**Sincronización grupo ↔ actividad (revisión, prioridad alta).** Antes eran N peticiones (una por actividad) y una podía fallar dejando vínculos a medias. Ahora es una sola petición (`grupo_sync_actividades`) que el servidor ejecuta en una única transacción: si una actividad no puede asumir el grupo (ya tiene 2, o comparte coordinador), no se cambia ninguna.
+
+**Plazas y lista de espera (revisión, prioridad media).** La ocupación se calcula con los socios en alta del grupo; al llenarse pasa a Completo y al quedar vacante vuelve a Activo. La lista de espera tiene posición automática por orden de llegada y promoción controlada (`lista_espera_promover`, solo Admin): comprueba plazas, inscribe y marca Admitido. Las entradas pueden vincularse a un socio.
+
+**Indicadores de participación (revisión, prioridad media).** En la ficha del grupo: personas únicas participantes, participación media por sesión, porcentaje de asistencia, incorporaciones y bajas, actividades por estado y evolución por mes. Personas únicas ≠ asistencias acumuladas.
+
+**Historial de pertenencia (revisión, arquitectura).** Nueva colección `pertenencias` (socio, grupo, fecha de alta, fecha de baja, estado, motivo de baja), sincronizada al crear/editar un socio, al borrar/restaurar/anonimizar y al promover desde la lista de espera. La pertenencia actual sigue viviendo en `socios.grupos`; `pertenencias` es su historial.
+
+**Horas.** La ficha del grupo distingue horas programadas (sesiones del grupo × duración) de horas realizadas, y añade horas por persona (sesiones asistidas y horas, incluidas las personas que ya no pertenecen).
+
+**Permisos (decisión 9).** Solo el Admin crea y edita grupos y actividades, y edita la lista de espera. Pasar lista sigue como hasta ahora: Admin, Editor, responsable de la actividad y coordinadores de sus grupos. El alta en lista de espera sigue abierta para apuntarse uno mismo.
+
+### Cierre de la 2.1.8
+
+- **Backfill de pertenencias.** Botón «Generar historial actual» en Actividad → Pertenencias (solo Admin, endpoint `pertenencias_backfill`): crea la pertenencia activa de cada socio en alta con grupo, con fecha de alta = fecha de alta del socio. No duplica las existentes y omite a los de baja. Ejecutarlo una vez al actualizar deja el historial completo desde el primer día.
+- **Versión.** `GG_VERSION` y la caché del service worker suben a 2.1.8.
+- **Corrección.** En una primera pasada se había restringido pasar lista a solo Admin; se retiró antes de publicar: pasar lista sigue como estaba (Admin, Editor, responsable y coordinadores).
+
+### Corrección: doble clic en un registro abría el formulario varias veces
+
+- **Problema.** En cualquier listado, varios clics rápidos en la misma fila lanzaban varias llamadas a `editRec` en paralelo (hace `await` antes de mostrar el modal) y se apilaban varios formularios iguales.
+- **Solución.** Guard `editAbiertos`: mientras un registro (o un «Nuevo» de la misma sección) se está abriendo o está abierto, las siguientes llamadas se ignoran. Al cerrar el formulario, el guard se libera siempre (`finally`), así que el registro se puede volver a abrir con normalidad.
+
+### Pendiente
+
+- (Se irá rellenando con cada cambio.)
+
 # GestGam — Cambios por versión
 
 ## 2.1.7 — .htaccess: Error 500 — 9 de diciembre de 2026

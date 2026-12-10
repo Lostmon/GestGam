@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.1.7 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.1.8 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.1.7';
+const GG_VERSION='2.1.8';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -375,7 +375,7 @@ function schema():array{
      'nombre'=>$s('Nombre',80,1),'descripcion'=>$x('Descripción',600),'lugar'=>$ref('Lugar','espacios'),'coordinador_email'=>$em('Email del coordinador')+['pick'=>'voluntarios'],
      'dias'=>$ms('Días',['L','M','X','J','V','S','D']),'hora_inicio'=>$tm('Hora de inicio'),'hora_fin'=>$tm('Hora de fin'),'duracion_min'=>$i('Duración habitual (min)',0,1440),'color'=>$c('Color'),'fecha_inicio'=>$d('Fecha inicio'),'fecha_fin'=>$d('Fecha fin'),'plazas'=>$i('Plazas',0,500),
      'estado'=>$en('Estado',['Activo','Completo','Inactivo'],'Activo',1)],
-     'r'=>P('all','all','auth','auth','auth','auth') /* Junta: lectura */,'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
+     'r'=>P('all','all','auth','auth','auth','auth') /* Junta: lectura */,'c'=>['Admin'],'u'=>['Admin'],'d'=>['Admin']],
   'espacios'=>['l'=>'Espacios','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',80,1),'ubicacion'=>$s('Ubicación',160),'aforo'=>$i('Aforo',0,2000),'notas'=>$x('Notas',400)],
      'r'=>P('all','all','auth','auth','auth'),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'actividades'=>['l'=>'Actividades','title'=>['titulo'],'f'=>[
@@ -384,8 +384,8 @@ function schema():array{
      'responsable_email'=>$em('Responsable')+['pick'=>'voluntarios'],'aforo'=>$i('Aforo',0,2000),'publica'=>$b('Visible en el portal público'),
      'estado'=>$en('Estado',['Planificada','Realizada','Cancelada'],'Planificada',1),'descripcion'=>$x('Descripción',1000),'resultados'=>$x('Resultados y observaciones',2000)],
      'r'=>P('all','all','auth','auth','auth','auth') /* Junta: lectura */,'hide'=>['resultados'],'own'=>['responsable_email'],
-     'c'=>['Admin','Editor','Voluntario'],'cf'=>['titulo','tipo','fecha','fecha_fin','hora_inicio','hora_fin','duracion_min','espacio_id','grupos','voluntarios','aforo','descripcion'],
-     'force'=>['publica'=>false,'responsable_email'=>'@email'],'u'=>['Admin','Editor','Voluntario'],'uf'=>['resultados','estado'],'d'=>['Admin']],
+     'c'=>['Admin'],'cf'=>['titulo','tipo','fecha','fecha_fin','hora_inicio','hora_fin','duracion_min','espacio_id','grupos','voluntarios','aforo','descripcion'],
+     'force'=>['publica'=>false,'responsable_email'=>'@email'],'u'=>['Admin'],'uf'=>['resultados','estado'],'d'=>['Admin']],
   'proyectos'=>['l'=>'Proyectos','title'=>['titulo'],'f'=>[
       'titulo'=>$s('Título',120,1),'descripcion'=>$x('Descripción',1000),
       'estado'=>$en('Estado',['Planificado','En curso','Pausado','Finalizado','Cancelado'],'Planificado',1),
@@ -407,7 +407,7 @@ function schema():array{
       'notas'=>$x('Notas',600)],
       'r'=>P('all','all','auth','auth','auth'),'own'=>['responsable_email'],
       'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
-  'asistencias'=>['l'=>'Asistencias','title'=>['actividad_id'],'f'=>['actividad_id'=>$ref('Actividad','actividades',1),'socio_id'=>$ref('Socio','socios'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'fecha'=>$d('Fecha de la sesión'),'presente'=>$b('Presente'),'justificada'=>$b('Falta justificada'),'nota'=>$s('Nota',200)],
+  'asistencias'=>['l'=>'Asistencias','title'=>['actividad_id'],'f'=>['actividad_id'=>$ref('Actividad','actividades',1),'grupo_id'=>$ref('Grupo','grupos'),'socio_id'=>$ref('Socio','socios'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'fecha'=>$d('Fecha de la sesión'),'presente'=>$b('Presente'),'justificada'=>$b('Falta justificada'),'nota'=>$s('Nota',200)],
      'r'=>P('all','all','coord','',''),'c'=>[],'u'=>[],'d'=>['Admin']],
   'voluntarios'=>['l'=>'Voluntarios','sens'=>1,'title'=>['nombre'],'f'=>[
      'socio_id'=>$ref('Socio vinculado','socios'),'nombre'=>$s('Nombre',120,1),'apellidos'=>$s('Apellidos',120),'email'=>$em('Email',1),'telefono'=>$ph('Teléfono'),'areas'=>$s('Áreas',200),
@@ -494,10 +494,14 @@ function schema():array{
      'own'=>['email'],'r'=>P('all','all','own','own',''),'c'=>$W,'cf'=>['actividad_id','telefono','notas'],'force'=>['nombre'=>'@name','email'=>'@email'],
      'u'=>$W,'uf'=>['estado'],'d'=>['Admin']],
   'lista_espera'=>['l'=>'Lista de espera','title'=>['nombre'],'f'=>[
-     'grupo_id'=>$ref('Grupo','grupos',1),'nombre'=>$s('Nombre',120,1),'email'=>$em('Email'),'telefono'=>$ph('Teléfono'),
+     'grupo_id'=>$ref('Grupo','grupos',1),'socio_id'=>$ref('Socio','socios'),'nombre'=>$s('Nombre',120,1),'email'=>$em('Email'),'telefono'=>$ph('Teléfono'),
      'estado'=>$en('Estado',['Pendiente','Contactado','Admitido','Descartado'],'Pendiente',1),'posicion'=>$i('Posición',0,10000),'notas'=>$s('Notas',200)],
-     'ro'=>['posicion'],'own'=>['email'],'r'=>P('all','all','own','own',''),'c'=>$W,'cf'=>['grupo_id','telefono','notas'],'force'=>['nombre'=>'@name','email'=>'@email'],
-     'u'=>$ST,'d'=>['Admin']],
+     'ro'=>['posicion'],'own'=>['email'],'r'=>P('all','all','own','own',''),'c'=>['Admin'],'cf'=>['grupo_id','telefono','notas'],'force'=>['nombre'=>'@name','email'=>'@email'],
+     'u'=>['Admin'],'d'=>['Admin']],
+  'pertenencias'=>['l'=>'Pertenencias','title'=>['socio_id'],'f'=>[
+     'socio_id'=>$ref('Socio','socios',1),'grupo_id'=>$ref('Grupo','grupos',1),'fecha_alta'=>$d('Fecha de alta',1),'fecha_baja'=>$d('Fecha de baja'),
+     'estado'=>$en('Estado',['Activa','Finalizada'],'Activa',1),'motivo_baja'=>$s('Motivo de baja',200)],
+     'r'=>P('all','all','auth','auth','auth','auth') /* Junta: lectura */,'c'=>['Admin'],'u'=>['Admin'],'d'=>['Admin']],
   'contactos'=>['l'=>'Contactos','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',120,1),'entidad'=>$s('Entidad',120),'cargo'=>$s('Cargo',80),'email'=>$em('Email'),'telefono'=>$ph('Teléfono'),'notas'=>$x('Notas',500)],
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'entidades'=>['l'=>'Entidades colaboradoras','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',120,1),'tipo'=>$s('Tipo',60),'web'=>$s('Web',200),'convenio'=>$b('Convenio firmado'),'notas'=>$x('Notas',500)],
@@ -693,6 +697,9 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
       if(!empty($d['email'])&&($x['email']??null)===$d['email']) fail('Ya existe un socio con ese email',409); }
     if(($d['estado']??'')==='Baja'){ if(empty($d['fecha_baja'])) $d['fecha_baja']=$old['fecha_baja']??$today; } else unset($d['fecha_baja']);
     if(!empty($old['anonimizado'])) $d['anonimizado']=true;
+    /* Fase 1: capacidad. Al añadir un grupo al socio, el grupo debe tener plaza libre. */
+    $nuevos=array_diff(array_map('intval',(array)($d['grupos']??[])),array_map('intval',(array)($old['grupos']??[])));
+    foreach($nuevos as $gid){ $g=rec_get('grupos',(int)$gid); if(!$g) continue; $pl=grupo_plazas($g); if($pl>0&&grupo_ocupadas((int)$gid)>=$pl) fail('Grupo completo: «'.($g['data']['nombre']??'').'» no tiene plazas libres. La persona queda en la lista de espera.',409,['code'=>'grupo_completo','grupo_id'=>(int)$gid]); }
     if(!empty($d['consentimiento'])&&empty($d['consentimiento_fecha'])) $d['consentimiento_fecha']=$today;
     clinical_check($col,'notas',(string)($d['notas']??''),!empty($in['confirm_clinical']),$u,$id);
     break;
@@ -705,6 +712,10 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
      if(!empty($d['hora_inicio'])&&!empty($d['hora_fin'])&&$d['hora_fin']<=$d['hora_inicio']) fail('La hora de fin debe ser posterior a la de inicio',422);
      if(!empty($d['fecha_inicio'])&&!empty($d['fecha_fin'])&&$d['fecha_fin']<$d['fecha_inicio']) fail('La fecha de fin debe ser igual o posterior a la de inicio',422);
      break;
+  case 'lista_espera':
+    /* Posición automática: la siguiente del grupo (el campo es de solo lectura). */
+    if(empty($d['posicion'])){ $mx=0; foreach(rec_all('lista_espera') as $r) if((int)($r['data']['grupo_id']??0)===(int)($d['grupo_id']??0)) $mx=max($mx,(int)($r['data']['posicion']??0)); $d['posicion']=$mx+1; }
+    break;
   case 'voluntarios':
     if(empty($d['socio_id'])&&!empty($d['email'])){ foreach(rec_all('socios') as $s){ if(strcasecmp((string)($s['data']['email']??''),(string)$d['email'])===0){ $d['socio_id']=(int)$s['id']; break; } } }
     break;
@@ -1016,7 +1027,7 @@ function rec_write(string $col,string $op,?int $id,array $in,array $u):array{
       q('INSERT INTO records(col,id,data,owner_id,version,created_at,updated_at) VALUES(?,?,?,?,1,?,?)',[$col,$rid,je($d),(int)$u['id'],$now,$now]);
       audit('create',$col,$rid,null,$u);
     }
-    $new=rec_get($col,$rid); if($col==='acompanamiento_sesiones') sync_sesion_horas($rid,$d,$u); return out_rec($new,project($col,$new,$u));
+    $new=rec_get($col,$rid); if($col==='acompanamiento_sesiones') sync_sesion_horas($rid,$d,$u); if($col==='socios') sync_pertenencias($rid,(array)($d['grupos']??[]),$u); return out_rec($new,project($col,$new,$u));
   });
 }
 function insert_rec(string $col,array $d,?int $owner=null):int{
@@ -1095,6 +1106,8 @@ function rec_delete(string $col,int $id,array $u):void{
     $changes=[]; $seen=[];
     q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),$col,$id]);
     refs_scrub($col,$id,$seen,$changes);
+    if($col==='socios') pertenencias_finalizar($id,null,$u);
+    if($col==='grupos') pertenencias_finalizar(null,$id,$u);
     audit('delete',$col,$id,['rel_snapshot'=>$changes],$u);
   });
 }
@@ -1432,6 +1445,9 @@ function a_restore(array $in,array $u){
       }
       $noRest++;
     }
+    /* Pertenencias: al restaurar un socio o un grupo, la pertenencia vuelve a ser activa. */
+    if($col==='socios'){ $sr=rec_get('socios',$id); if($sr) sync_pertenencias($id,(array)($sr['data']['grupos']??[]),$u); }
+    if($col==='grupos'){ foreach(rec_all('socios') as $sr){ if(in_array($id,array_map('intval',(array)($sr['data']['grupos']??[])),true)) sync_pertenencias((int)$sr['id'],(array)($sr['data']['grupos']??[]),$u); } }
     audit('restore',$col,$id,['relaciones_restauradas'=>$rest,'relaciones_no_restauradas'=>$noRest],$u);
     return ['restaurado'=>true,'relaciones_restauradas'=>$rest,'relaciones_no_restauradas'=>$noRest];
   });
@@ -1488,6 +1504,15 @@ function asis_status($v):array{
   return [false,false];
 }
 function asis_estado(array $d):string{ return !empty($d['presente'])?'Presente':(!empty($d['justificada'])?'Justificada':'Ausente'); }
+/* ===== Fase 1: capacidad, horas programadas y horas por persona ===== */
+/* Socios en alta asignados al grupo. */
+function grupo_ocupadas(int $gid):int{ $n=0; foreach(rec_all('socios') as $s){ if(($s['data']['estado']??'')==='Baja') continue; if(in_array($gid,array_map('intval',(array)($s['data']['grupos']??[])),true)) $n++; } return $n; }
+/* Plazas del grupo; 0 = sin límite. */
+function grupo_plazas(?array $g):int{ return $g?(int)($g['data']['plazas']??0):0; }
+/* Minutos entre dos horas HH:MM (0 si falta alguna o la de fin no es posterior). */
+function minutos_entre_horas($a,$b):int{ $a=(string)($a??''); $b=(string)($b??''); if(!preg_match('/^(\d{1,2}):(\d{2})/',$a,$ma)||!preg_match('/^(\d{1,2}):(\d{2})/',$b,$mb)) return 0; $d=((int)$mb[1]*60+(int)$mb[2])-((int)$ma[1]*60+(int)$ma[2]); return $d>0?$d:0; }
+/* Duración de una actividad: el campo, o la diferencia entre sus horas. */
+function actividad_duracion_min(array $a):int{ $d=(int)($a['data']['duracion_min']??0); return $d>0?$d:minutos_entre_horas($a['data']['hora_inicio']??'',$a['data']['hora_fin']??''); }
 function a_asistencia_get(array $in,array $u){
   $a=rec_get('actividades',(int)($in['actividad_id']??0)); if(!$a) fail('Actividad no encontrada',404);
   /* Quién puede ver/pasar lista: regla_pasar_asistencia() (la misma que
@@ -1499,18 +1524,29 @@ function a_asistencia_get(array $in,array $u){
   $g=null; if($conGrupo){ $g=rec_get('grupos',(int)$in['grupo_id']); if(!$g) fail('Grupo no encontrado',404); if(!in_array((int)$g['id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('Ese grupo no pertenece a la actividad',422); if($r=regla_pasar_asistencia($a,$g,$u,true)) fail($r['msg'],$r['code']); }
   $fechas=asis_fechas($a,$g);
   $fecha=(string)($in['fecha']??''); if($fecha===''||!in_array($fecha,$fechas,true)) $fecha=$fechas?asis_fecha_defecto($fechas):'';
-  $soc=[]; foreach(act_socios($a,$g?(int)$g['id']:null) as $id=>$n) $soc[]=['id'=>$id,'nombre'=>$n];
+  $soc=[]; foreach(act_socios($a,$g?(int)$g['id']:null) as $id=>$n) $soc[]=['id'=>$id,'nombre'=>$n,'historico'=>false];
   $validIds=[]; foreach($soc as $s) $validIds[(int)$s['id']]=true;
   /* Voluntarios de la actividad filtrados por grupo (act_voluntarios), como los socios. */
-  $vol=[]; $vids=[]; foreach(act_voluntarios($a,$g?(int)$g['id']:null) as $vid=>$n){ $vol[]=['id'=>$vid,'nombre'=>$n]; $vids[$vid]=true; }
-  $resp=strtolower(trim((string)($a['data']['responsable_email']??''))); if($resp!==''){ foreach(rec_all('voluntarios') as $vr){ if(strcasecmp((string)($vr['data']['email']??''),$resp)===0&&empty($vids[(int)$vr['id']])){ $vol[]=['id'=>(int)$vr['id'],'nombre'=>trim((string)($vr['data']['nombre']??''))]; break; } } }
+  $vol=[]; $vids=[]; foreach(act_voluntarios($a,$g?(int)$g['id']:null) as $vid=>$n){ $vol[]=['id'=>$vid,'nombre'=>$n,'historico'=>false]; $vids[$vid]=true; }
+  $resp=strtolower(trim((string)($a['data']['responsable_email']??''))); if($resp!==''){ foreach(rec_all('voluntarios') as $vr){ if(strcasecmp((string)($vr['data']['email']??''),$resp)===0&&empty($vids[(int)$vr['id']])){ $vol[]=['id'=>(int)$vr['id'],'nombre'=>trim((string)($vr['data']['nombre']??'')),'historico'=>false]; break; } } }
+  /* Historial: personas con marca en ESTA sesión aunque ya no pertenezcan al
+     grupo (baja, salida del grupo). Sin esto, su asistencia pasada desaparecía
+     de la interfaz al dejar de ser miembros. Se marcan como históricas. */
+  foreach(rec_all('asistencias') as $r){
+    if((int)($r['data']['actividad_id']??0)!==$a['id']) continue;
+    if(($r['data']['fecha']??$a['data']['fecha'])!==$fecha) continue;
+    if($g!==null&&!empty($r['data']['grupo_id'])&&(int)$r['data']['grupo_id']!==(int)$g['id']) continue;
+    if(!empty($r['data']['socio_id'])){ $sid=(int)$r['data']['socio_id']; if(!isset($validIds[$sid])){ $sr=rec_get('socios',$sid); $soc[]=['id'=>$sid,'nombre'=>$sr?trim(($sr['data']['nombre']??'').' '.($sr['data']['apellidos']??'')):('#'.$sid),'historico'=>true]; $validIds[$sid]=true; } }
+    elseif(!empty($r['data']['voluntario_id'])){ $vid=(int)$r['data']['voluntario_id']; if(!isset($vids[$vid])){ $vr=rec_get('voluntarios',$vid); $vol[]=['id'=>$vid,'nombre'=>$vr?trim((string)($vr['data']['nombre']??'')):('#'.$vid),'historico'=>true]; $vids[$vid]=true; } }
+  }
   $marks=[]; $vmarks=[]; foreach(rec_all('asistencias') as $r) if((int)($r['data']['actividad_id']??0)===$a['id']){
     /* Registros antiguos sin fecha: pertenecen a la fecha de inicio de la actividad. */
     if(($r['data']['fecha']??$a['data']['fecha'])!==$fecha) continue;
+    if($g!==null&&!empty($r['data']['grupo_id'])&&(int)$r['data']['grupo_id']!==(int)$g['id']) continue;
     if(!empty($r['data']['voluntario_id'])){ if($g!==null&&!isset($vids[(int)$r['data']['voluntario_id']])) continue; $vmarks[(string)$r['data']['voluntario_id']]=asis_estado($r['data']); } elseif(!empty($r['data']['socio_id'])){ if($g!==null&&!isset($validIds[(int)$r['data']['socio_id']])) continue; $marks[(string)$r['data']['socio_id']]=asis_estado($r['data']); } }
   audit('read','asistencias',$a['id'],null,$u);
   return ['actividad'=>['id'=>$a['id'],'titulo'=>$a['data']['titulo'],'fecha'=>$a['data']['fecha'],'fecha_fin'=>$a['data']['fecha_fin']??$a['data']['fecha']],
-    'grupo_dias'=>$g?(array)($g['data']['dias']??[]):null,'grupo_nombre'=>$g?($g['data']['nombre']??''):null,
+    'grupo_id'=>$g?(int)$g['id']:null,'grupo_dias'=>$g?(array)($g['data']['dias']??[]):null,'grupo_nombre'=>$g?($g['data']['nombre']??''):null,
     'fechas'=>$fechas,'fecha'=>$fecha,'socios'=>$soc,'marks'=>(object)$marks,'voluntarios'=>$vol,'vmarks'=>(object)$vmarks];
 }
 /* Pasar lista: la regla de quién puede operar vive en
@@ -1536,27 +1572,247 @@ function a_asistencia_save(array $in,array $u){
   /* Voluntarios válidos: los de la actividad filtrados por grupo (act_voluntarios). */
   $validV=[]; foreach(act_voluntarios($a,$g?(int)$g['id']:null) as $vid=>$n) $validV[$vid]=true;
   $resp=strtolower(trim((string)($a['data']['responsable_email']??''))); if($resp!==''){ foreach(rec_all('voluntarios') as $vr){ if(strcasecmp((string)($vr['data']['email']??''),$resp)===0){ $validV[(int)$vr['id']]=true; break; } } }
-  tx(function() use($a,$marks,$vmarks,$valid,$validV,$u,$fecha){
+  /* Histórico: quien tiene marca en esta sesión puede corregirse aunque ya no pertenezca. */
+  foreach(rec_all('asistencias') as $r){
+    if((int)($r['data']['actividad_id']??0)!==$a['id']) continue;
+    if(($r['data']['fecha']??$a['data']['fecha'])!==$fecha) continue;
+    if($conGrupo&&!empty($r['data']['grupo_id'])&&(int)$r['data']['grupo_id']!==(int)$g['id']) continue;
+    if(!empty($r['data']['socio_id'])) $valid[(int)$r['data']['socio_id']]=true;
+    elseif(!empty($r['data']['voluntario_id'])) $validV[(int)$r['data']['voluntario_id']]=true;
+  }
+  tx(function() use($a,$marks,$vmarks,$valid,$validV,$u,$fecha,$g,$conGrupo){
+    $gid=$conGrupo?(int)$g['id']:null;
     $ex=[]; $exv=[]; foreach(rec_all('asistencias') as $r) if((int)($r['data']['actividad_id']??0)===$a['id']){
       if(($r['data']['fecha']??$a['data']['fecha'])!==$fecha) continue;
+      /* Una fila con grupo_id pertenece a ese grupo: no la toca un guardado de otro grupo ni uno sin grupo. */
+      if(!empty($r['data']['grupo_id'])&&($gid===null||(int)$r['data']['grupo_id']!==$gid)) continue;
       if(!empty($r['data']['voluntario_id'])) $exv[(int)$r['data']['voluntario_id']]=$r; elseif(!empty($r['data']['socio_id'])) $ex[(int)$r['data']['socio_id']]=$r; }
     foreach($marks as $sid=>$st){
       $sid=(int)$sid; if(!isset($valid[$sid])) fail('Una persona marcada no pertenece al grupo de la actividad',422);
       [$pres,$just]=asis_status($st);
-      $d=['actividad_id'=>$a['id'],'socio_id'=>$sid,'fecha'=>$fecha,'presente'=>$pres,'justificada'=>$just];
-      if(isset($ex[$sid])){ if(!empty($ex[$sid]['data']['presente'])!==$d['presente']||!empty($ex[$sid]['data']['justificada'])!==$d['justificada']) q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'asistencias',$ex[$sid]['id']]); }
+      $d=['actividad_id'=>$a['id'],'grupo_id'=>$gid,'socio_id'=>$sid,'fecha'=>$fecha,'presente'=>$pres,'justificada'=>$just];
+      if(isset($ex[$sid])){ if(!empty($ex[$sid]['data']['nota'])) $d['nota']=$ex[$sid]['data']['nota']; if(!empty($ex[$sid]['data']['presente'])!==$d['presente']||!empty($ex[$sid]['data']['justificada'])!==$d['justificada']||(($ex[$sid]['data']['grupo_id']??null)!==$gid)) q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'asistencias',$ex[$sid]['id']]); }
       else insert_rec('asistencias',$d,(int)$u['id']);
     }
     foreach($vmarks as $vid=>$st){
       $vid=(int)$vid; if(!isset($validV[$vid])) fail('Un voluntario marcado no está asignado a la actividad',422);
       [$pres,$just]=asis_status($st);
-      $d=['actividad_id'=>$a['id'],'voluntario_id'=>$vid,'fecha'=>$fecha,'presente'=>$pres,'justificada'=>$just];
-      if(isset($exv[$vid])){ if(!empty($exv[$vid]['data']['presente'])!==$d['presente']||!empty($exv[$vid]['data']['justificada'])!==$d['justificada']) q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'asistencias',$exv[$vid]['id']]); }
+      $d=['actividad_id'=>$a['id'],'grupo_id'=>$gid,'voluntario_id'=>$vid,'fecha'=>$fecha,'presente'=>$pres,'justificada'=>$just];
+      if(isset($exv[$vid])){ if(!empty($exv[$vid]['data']['nota'])) $d['nota']=$exv[$vid]['data']['nota']; if(!empty($exv[$vid]['data']['presente'])!==$d['presente']||!empty($exv[$vid]['data']['justificada'])!==$d['justificada']||(($exv[$vid]['data']['grupo_id']??null)!==$gid)) q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'asistencias',$exv[$vid]['id']]); }
       else insert_rec('asistencias',$d,(int)$u['id']);
     }
-    audit('asistencia_save','actividades',$a['id'],['n'=>count($marks)+count($vmarks),'fecha'=>$fecha],$u);
+    audit('asistencia_save','actividades',$a['id'],['n'=>count($marks)+count($vmarks),'fecha'=>$fecha,'grupo_id'=>$gid],$u);
   });
   return [];
+}
+/* ---------- Pertenencias, plazas y lista de espera (fase 1) ---------- */
+/* Ocupación real de un grupo: socios no de baja que lo tienen en sus grupos. */
+function grupo_ocupacion(int $gid):int{
+  $n=0; foreach(rec_all('socios') as $s){ if(($s['data']['estado']??'')==='Baja') continue; if(in_array($gid,array_map('intval',(array)($s['data']['grupos']??[])),true)) $n++; }
+  return $n;
+}
+/* Estado Completo/Activo según plazas: se recalcula al cambiar la pertenencia. */
+function grupo_refrescar_estado(int $gid,?array $u=null):void{
+  $g=rec_get('grupos',$gid); if(!$g) return;
+  $plazas=(int)($g['data']['plazas']??0); if($plazas<=0) return;
+  $occ=grupo_ocupacion($gid); $est=(string)($g['data']['estado']??'Activo');
+  $nuevo=$occ>=$plazas?'Completo':($est==='Completo'?'Activo':$est);
+  if($nuevo===$est) return;
+  $d=$g['data']; $d['estado']=$nuevo;
+  q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'grupos',$gid]);
+  if($u!==null) audit('update','grupos',$gid,['campo'=>'estado','estado'=>$nuevo,'ocupacion'=>$occ,'plazas'=>$plazas],$u);
+}
+/* Concilia las pertenencias de un socio con sus grupos actuales: alta si entra,
+   baja si sale, y refresca el estado de los grupos tocados. */
+function sync_pertenencias(int $socio_id,array $grupos_new,?array $u=null):void{
+  $s=rec_get('socios',$socio_id); if(!$s) return;
+  $today=date('Y-m-d');
+  $new=array_values(array_unique(array_map('intval',$grupos_new)));
+  $tocados=[];
+  $activas=[]; foreach(rec_all('pertenencias') as $r){ if((int)($r['data']['socio_id']??0)!==$socio_id) continue; if(($r['data']['estado']??'')==='Activa') $activas[(int)($r['data']['grupo_id']??0)]=$r; }
+  foreach($activas as $gid=>$r){ if(in_array($gid,$new,true)) continue; $d=$r['data']; $d['estado']='Finalizada'; if(empty($d['fecha_baja'])) $d['fecha_baja']=$today; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'pertenencias',(int)$r['id']]); $tocados[$gid]=true; }
+  foreach($new as $gid){ if(isset($activas[$gid])) continue; $tuvo=false; foreach(rec_all('pertenencias') as $r){ if((int)($r['data']['socio_id']??0)===$socio_id&&(int)($r['data']['grupo_id']??0)===$gid){ $tuvo=true; break; } }
+    $alta=$tuvo?$today:((string)($s['data']['fecha_alta']??'')!==''?(string)$s['data']['fecha_alta']:$today);
+    insert_rec('pertenencias',['socio_id'=>$socio_id,'grupo_id'=>$gid,'fecha_alta'=>$alta,'estado'=>'Activa'],$u?(int)$u['id']:null); $tocados[$gid]=true; }
+  foreach(array_keys($tocados) as $gid) grupo_refrescar_estado($gid,$u);
+}
+/* Finaliza las pertenencias activas de un socio y/o un grupo (borrado, anonimización). */
+function pertenencias_finalizar(?int $socio_id,?int $grupo_id,?array $u=null,string $motivo=''):void{
+  $today=date('Y-m-d');
+  foreach(rec_all('pertenencias') as $r){
+    if(($r['data']['estado']??'')!=='Activa') continue;
+    if($socio_id!==null&&(int)($r['data']['socio_id']??0)!==$socio_id) continue;
+    if($grupo_id!==null&&(int)($r['data']['grupo_id']??0)!==$grupo_id) continue;
+    $d=$r['data']; $d['estado']='Finalizada'; if(empty($d['fecha_baja'])) $d['fecha_baja']=$today; if($motivo!=='') $d['motivo_baja']=$motivo;
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'pertenencias',(int)$r['id']]);
+  }
+}
+/* Sincronización grupo↔actividades en UNA transacción: si una actividad no puede
+   asumir el grupo (ya tiene 2, o comparte coordinador), no se cambia ninguna. */
+function a_grupo_sync_actividades(array $in,array $u){
+  need($u,['Admin']);
+  $gid=(int)($in['grupo_id']??0); $g=rec_get('grupos',$gid); if(!$g) fail('Grupo no encontrado',404);
+  $wanted=array_values(array_unique(array_map('intval',(array)($in['actividad_ids']??[]))));
+  foreach($wanted as $aid) if(!rec_get('actividades',$aid)) fail('Actividad no encontrada',404);
+  $coord=strtolower(trim((string)($g['data']['coordinador_email']??'')));
+  return tx(function() use($gid,$g,$wanted,$coord,$u){
+    $n=0;
+    foreach(rec_all('actividades') as $a){
+      $gs=array_values(array_map('intval',(array)($a['data']['grupos']??[])));
+      $has=in_array($gid,$gs,true); $want=in_array((int)$a['id'],$wanted,true);
+      if($has===$want) continue;
+      if($want){
+        if(count($gs)>=2) fail('«'.($a['data']['titulo']??'Actividad').'» ya tiene 2 grupos',422);
+        foreach($gs as $og){ $ogrec=rec_get('grupos',$og); if($ogrec){ $oc=strtolower(trim((string)($ogrec['data']['coordinador_email']??''))); if($coord!==''&&$oc===$coord) fail('«'.($a['data']['titulo']??'Actividad').'» y «'.($ogrec['data']['nombre']??'').'» tienen el mismo coordinador',422); } }
+        $gs[]=$gid;
+      } else {
+        $gs=array_values(array_filter($gs,fn($x)=>$x!==$gid));
+      }
+      $d=$a['data']; $d['grupos']=$gs;
+      q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'actividades',(int)$a['id']]);
+      $n++;
+    }
+    audit('grupo_sync_actividades','grupos',$gid,['actividades'=>$wanted,'cambios'=>$n],$u);
+    return ['sincronizadas'=>$n];
+  });
+}
+/* Promoción controlada desde la lista de espera: comprueba plazas, inscribe y marca Admitido. */
+function a_lista_espera_promover(array $in,array $u){
+  need($u,['Admin']);
+  $id=(int)($in['id']??0);
+  return tx(function() use($id,$u){
+    $e=rec_get('lista_espera',$id); if(!$e) fail('Entrada no encontrada',404);
+    $est=(string)($e['data']['estado']??''); if(!in_array($est,['Pendiente','Contactado'],true)) fail('Esta entrada ya está '.$est,409);
+    $g=rec_get('grupos',(int)($e['data']['grupo_id']??0)); if(!$g) fail('Grupo no encontrado',404);
+    $sid=(int)($e['data']['socio_id']??0);
+    if($sid<=0&&!empty($e['data']['email'])){ foreach(rec_all('socios') as $s){ if(strcasecmp((string)($s['data']['email']??''),(string)$e['data']['email'])===0){ $sid=(int)$s['id']; break; } } }
+    if($sid<=0) fail('Esta entrada no está vinculada a un socio: vincúlala antes de promover',422);
+    $s=rec_get('socios',$sid); if(!$s) fail('Socio no encontrado',404);
+    if(($s['data']['estado']??'')==='Baja') fail('Este socio está de baja',422);
+    $gs=array_values(array_map('intval',(array)($s['data']['grupos']??[])));
+    $d=$e['data'];
+    if(in_array((int)$g['id'],$gs,true)){ $d['estado']='Admitido'; if($sid!==(int)($e['data']['socio_id']??0)) $d['socio_id']=$sid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'lista_espera',$id]); audit('lista_espera_promover','lista_espera',$id,['grupo_id'=>(int)$g['id'],'socio_id'=>$sid,'ya_miembro'=>true],$u); return ['admitido'=>true,'ya_miembro'=>true]; }
+    $plazas=(int)($g['data']['plazas']??0); $occ=grupo_ocupacion((int)$g['id']);
+    if($plazas>0&&$occ>=$plazas) fail('Grupo completo: '.$occ.' de '.$plazas.' plazas ocupadas',409);
+    $gs[]=(int)$g['id'];
+    $sd=$s['data']; $sd['grupos']=$gs;
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]);
+    sync_pertenencias($sid,$gs,$u);
+    $d['estado']='Admitido'; if($sid!==(int)($e['data']['socio_id']??0)) $d['socio_id']=$sid;
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'lista_espera',$id]);
+    audit('lista_espera_promover','lista_espera',$id,['grupo_id'=>(int)$g['id'],'socio_id'=>$sid],$u);
+    return ['admitido'=>true,'ocupacion'=>grupo_ocupacion((int)$g['id']),'plazas'=>$plazas];
+  });
+}
+/* Backfill único: genera la pertenencia activa de cada socio en alta con grupo
+   (fecha de alta = fecha de alta del socio). No duplica las que ya existen.
+   Solo Admin, desde Actividad → Pertenencias → Generar historial actual. */
+function a_pertenencias_backfill(array $in,array $u){
+  need($u,['Admin']);
+  return tx(function() use($u){
+    $activas=[]; foreach(rec_all('pertenencias') as $r) if(($r['data']['estado']??'')==='Activa') $activas[(int)$r['data']['socio_id'].'|'.(int)$r['data']['grupo_id']]=true;
+    $creadas=0; $ya=0; $omitidas=0;
+    foreach(rec_all('socios') as $s){
+      $gr=array_values(array_unique(array_map('intval',(array)($s['data']['grupos']??[]))));
+      if(($s['data']['estado']??'')==='Baja'){ $omitidas+=count($gr); continue; }
+      foreach($gr as $gid){
+        if(!rec_get('grupos',$gid)){ $omitidas++; continue; }
+        $k=(int)$s['id'].'|'.$gid; if(isset($activas[$k])){ $ya++; continue; }
+        $alta=((string)($s['data']['fecha_alta']??'')!=='')?(string)$s['data']['fecha_alta']:date('Y-m-d');
+        insert_rec('pertenencias',['socio_id'=>(int)$s['id'],'grupo_id'=>$gid,'fecha_alta'=>$alta,'estado'=>'Activa'],(int)$u['id']);
+        $activas[$k]=true; $creadas++;
+      }
+    }
+    audit('pertenencias_backfill','pertenencias',null,['creadas'=>$creadas,'ya_existian'=>$ya,'omitidas'=>$omitidas],$u);
+    return ['creadas'=>$creadas,'ya_existian'=>$ya,'omitidas'=>$omitidas];
+  });
+}
+/* ===== Fase 1: horas del grupo, inscripción y lista de espera ===== */
+/* Horas de un grupo: por actividad, sesiones programadas (días del grupo
+   entre la fecha de inicio y la de fin de la actividad) y horas programadas
+   (duración × sesiones); sesiones realizadas (con al menos un presente) y
+   horas realizadas. Horas por persona: duración × sesiones a las que asistió
+   (Presente). Solo agregados: nunca nombres de terceros con sus marcas. */
+function a_grupo_horas(array $in,array $u){
+  $g=rec_get('grupos',(int)($in['grupo_id']??0)); if(!$g) fail('Grupo no encontrado',404);
+  if(!can_see('grupos',$g,$u,read_scope('grupos',$u))) fail('Grupo no encontrado',404);
+  $gid=(int)$g['id'];
+  $acts=[]; foreach(rec_all('actividades') as $a) if(in_array($gid,array_map('intval',(array)($a['data']['grupos']??[])),true)) $acts[]=$a;
+  $asis=[]; foreach(rec_all('asistencias') as $r){ $asis[(int)($r['data']['actividad_id']??0)][]=$r['data']; }
+  $personas=[]; $actOut=[]; $totProg=0; $totReal=0; $totSes=0; $totSesReal=0;
+  foreach($acts as $a){
+    $aid=(int)$a['id']; $fechas=asis_fechas($a,$g); $dur=actividad_duracion_min($a);
+    $porFecha=[]; foreach($fechas as $f) $porFecha[$f]=['presentes'=>0,'ausentes'=>0,'justificadas'=>0];
+    $realizadas=[];
+    foreach($asis[$aid]??[] as $d){
+      $f=(string)($d['fecha']??$a['data']['fecha']);
+      if(!isset($porFecha[$f])) $porFecha[$f]=['presentes'=>0,'ausentes'=>0,'justificadas'=>0];
+      $st=asis_estado($d);
+      if($st==='Presente'){ $porFecha[$f]['presentes']++; $realizadas[$f]=true; }
+      elseif($st==='Justificada') $porFecha[$f]['justificadas']++; else $porFecha[$f]['ausentes']++;
+      if($st==='Presente'){
+        $esVol=!empty($d['voluntario_id']); $pid=(int)($esVol?$d['voluntario_id']:($d['socio_id']??0)); $k=($esVol?'v:':'s:').$pid;
+        if(!isset($personas[$k])) $personas[$k]=['tipo'=>$esVol?'Voluntario':'Socio','id'=>$pid,'horas_min'=>0,'por_actividad'=>[]];
+        $personas[$k]['horas_min']+=$dur;
+        $personas[$k]['por_actividad'][$aid]=($personas[$k]['por_actividad'][$aid]??0)+$dur;
+      }
+    }
+    $hp=$dur*count($fechas); $hr=$dur*count($realizadas);
+    $totProg+=$hp; $totReal+=$hr; $totSes+=count($fechas); $totSesReal+=count($realizadas);
+    $actOut[]=['id'=>$aid,'titulo'=>(string)($a['data']['titulo']??''),'duracion_min'=>$dur,'sesiones'=>count($fechas),'sesiones_realizadas'=>count($realizadas),
+      'horas_programadas_min'=>$hp,'horas_realizadas_min'=>$hr,'fechas'=>$fechas,'asistencia_por_fecha'=>$porFecha,
+      'voluntarios'=>array_values(act_voluntarios($a,$gid))];
+  }
+  /* Personas del grupo aunque tengan 0 horas: socios del grupo y voluntarios de sus actividades, más el coordinador. */
+  foreach(act_socios($g,$gid) as $sid=>$nombre){ $k='s:'.$sid; if(!isset($personas[$k])) $personas[$k]=['tipo'=>'Socio','id'=>(int)$sid,'horas_min'=>0,'por_actividad'=>[]]; $personas[$k]['nombre']=$nombre; }
+  foreach($acts as $a) foreach(act_voluntarios($a,$gid) as $vid=>$nombre){ $k='v:'.$vid; if(!isset($personas[$k])) $personas[$k]=['tipo'=>'Voluntario','id'=>(int)$vid,'horas_min'=>0,'por_actividad'=>[]]; $personas[$k]['nombre']=$nombre; }
+  $coord=strtolower(trim((string)($g['data']['coordinador_email']??''))); if($coord!=='') foreach(rec_all('voluntarios') as $vr) if(strcasecmp((string)($vr['data']['email']??''),$coord)===0){ $k='v:'.(int)$vr['id']; if(!isset($personas[$k])) $personas[$k]=['tipo'=>'Voluntario','id'=>(int)$vr['id'],'horas_min'=>0,'por_actividad'=>[]]; $personas[$k]['nombre']=trim((string)($vr['data']['nombre']??'')); break; }
+  foreach($personas as $k=>&$pr){ if(!empty($pr['nombre'])) continue; if($pr['tipo']==='Socio'){ $rr=rec_get('socios',$pr['id']); $pr['nombre']=$rr?trim((string)($rr['data']['nombre']??'').' '.(string)($rr['data']['apellidos']??'')):'Socio #'.$pr['id']; } else { $rr=rec_get('voluntarios',$pr['id']); $pr['nombre']=$rr?trim((string)($rr['data']['nombre']??'')):'Voluntario/a #'.$pr['id']; } } unset($pr);
+  usort($personas,fn($a,$b)=>($b['horas_min']<=>$a['horas_min'])?:strcasecmp((string)($a['nombre']??''),(string)($b['nombre']??'')));
+  $pl=grupo_plazas($g); $oc=grupo_ocupadas($gid);
+  $espera=0; foreach(rec_all('lista_espera') as $r) if((int)($r['data']['grupo_id']??0)===$gid&&in_array($r['data']['estado']??'',['Pendiente','Contactado'],true)) $espera++;
+  return ['grupo'=>['id'=>$gid,'nombre'=>(string)($g['data']['nombre']??''),'plazas'=>$pl,'ocupadas'=>$oc,'libres'=>$pl>0?max(0,$pl-$oc):null,'en_espera'=>$espera],
+    'actividades'=>$actOut,'totales'=>['horas_programadas_min'=>$totProg,'horas_realizadas_min'=>$totReal,'sesiones'=>$totSes,'sesiones_realizadas'=>$totSesReal],
+    'personas'=>array_values($personas)];
+}
+/* Inscribir un socio en un grupo. Si el grupo está completo, el socio queda
+   en la lista de espera (el hook asigna la posición y evita duplicados). */
+function a_grupo_inscribir(array $in,array $u){
+  need($u,['Admin']);
+  $g=rec_get('grupos',(int)($in['grupo_id']??0)); if(!$g) fail('Grupo no encontrado',404);
+  $s=rec_get('socios',(int)($in['socio_id']??0)); if(!$s) fail('Socio no encontrado',404);
+  $gid=(int)$g['id']; $gr=array_map('intval',(array)($s['data']['grupos']??[]));
+  if(in_array($gid,$gr,true)) fail('El socio ya está en este grupo',409);
+  if(($s['data']['estado']??'')==='Baja') fail('El socio está de baja',422);
+  $pl=grupo_plazas($g);
+  if($pl>0&&grupo_ocupadas($gid)>=$pl){
+    $d=['grupo_id'=>$gid,'nombre'=>trim((string)($s['data']['nombre']??'').' '.(string)($s['data']['apellidos']??'')),'email'=>(string)($s['data']['email']??''),'telefono'=>(string)($s['data']['telefono']??''),'estado'=>'Pendiente','notas'=>'Inscripción desde la ficha del grupo: grupo completo.'];
+    $res=rec_write('lista_espera','create',null,$d,$u);
+    audit('grupo_inscribir_espera','grupos',$gid,['socio_id'=>(int)$s['id'],'lista_espera_id'=>$res['id']??null],$u);
+    return ['en_espera'=>true,'posicion'=>$res['d']['posicion']??null,'lista_espera_id'=>$res['id']??null];
+  }
+  $gr[]=$gid;
+  rec_write('socios','update',(int)$s['id'],['grupos'=>$gr,'version'=>(int)$s['version']],$u);
+  audit('grupo_inscribir','grupos',$gid,['socio_id'=>(int)$s['id']],$u);
+  return ['en_espera'=>false];
+}
+/* Admitir a una persona de la lista de espera: necesita ser socio (con ese
+   correo) y que el grupo tenga plaza libre. */
+function a_grupo_admitir_espera(array $in,array $u){
+  need($u,['Admin']);
+  $e=rec_get('lista_espera',(int)($in['id']??0)); if(!$e) fail('Registro de la lista de espera no encontrado',404);
+  if(!in_array($e['data']['estado']??'',['Pendiente','Contactado'],true)) fail('Esta persona ya no está en espera',409);
+  $g=rec_get('grupos',(int)($e['data']['grupo_id']??0)); if(!$g) fail('Grupo no encontrado',404);
+  $gid=(int)$g['id']; $pl=grupo_plazas($g);
+  if($pl>0&&grupo_ocupadas($gid)>=$pl) fail('Grupo completo: no hay plazas libres',409,['code'=>'grupo_completo','grupo_id'=>$gid]);
+  $s=null; $em=trim((string)($e['data']['email']??''));
+  if($em!=='') foreach(rec_all('socios') as $r) if(strcasecmp((string)($r['data']['email']??''),$em)===0){ $s=$r; break; }
+  if(!$s) fail('Primero crea la ficha del socio con este correo para poder admitirlo',422,['code'=>'sin_socio']);
+  $gr=array_map('intval',(array)($s['data']['grupos']??[]));
+  if(!in_array($gid,$gr,true)){ $gr[]=$gid; rec_write('socios','update',(int)$s['id'],['grupos'=>$gr,'version'=>(int)$s['version']],$u); }
+  rec_write('lista_espera','update',(int)$e['id'],['estado'=>'Admitido','version'=>(int)$e['version']],$u);
+  audit('grupo_admitir_espera','grupos',$gid,['socio_id'=>(int)$s['id'],'lista_espera_id'=>(int)$e['id']],$u);
+  return ['socio_id'=>(int)$s['id']];
 }
 /* ===== 16. Horas, entradas, cuotas e importación ===== */
 
@@ -1678,6 +1934,7 @@ function a_socio_anonimizar(array $in,array $u){
     if((int)($u['socio_id']??0)===$id) fail('No puedes anonimizar tu propia ficha de socio: pídelo a otro administrador',422);
     $d=['nombre'=>'Anonimizado','apellidos'=>'#'.$id,'estado'=>'Baja','fecha_baja'=>$old['fecha_baja']??date('Y-m-d'),'periodicidad'=>'Exento','consentimiento'=>false,'anonimizado'=>true];
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'socios',$id]);
+    pertenencias_finalizar($id,null,$u);
     if($em!==''){
       foreach(['reservas','lista_espera'] as $col) foreach(rec_all($col) as $x){ if(strtolower((string)($x['data']['email']??''))!==$em) continue; $dd=$x['data']; $dd['nombre']='Anonimizado'; unset($dd['email'],$dd['telefono'],$dd['notas']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),$col,$x['id']]); }
       foreach(rec_all('donativos') as $x){ if(strtolower((string)($x['data']['donante_email']??''))!==$em) continue; $dd=$x['data']; $dd['donante_nombre']='Anonimizado'; unset($dd['donante_email'],$dd['donante_dni']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'donativos',$x['id']]); }
@@ -2607,7 +2864,7 @@ function routes():array{
   '2fa_setup'=>['a_2fa_setup','POST',true],'2fa_verify'=>['a_2fa_verify','POST',true],'2fa_disable'=>['a_2fa_disable','POST',true],
   'sessions'=>['a_sessions','GET',true],'session_revoke'=>['a_session_revoke','POST',true],
   'list'=>['a_list','GET',true],'get'=>['a_get','GET',true],'create'=>['a_create','POST',true],'update'=>['a_update','POST',true],'delete'=>['a_delete','POST',true],'restore'=>['a_restore','POST',true],
-  'asistencia_get'=>['a_asistencia_get','GET',true],'asistencia_save'=>['a_asistencia_save','POST',true],'hora_validar'=>['a_hora_validar','POST',true],
+  'asistencia_get'=>['a_asistencia_get','GET',true],'asistencia_save'=>['a_asistencia_save','POST',true],'grupo_sync_actividades'=>['a_grupo_sync_actividades','POST',true],'lista_espera_promover'=>['a_lista_espera_promover','POST',true],'pertenencias_backfill'=>['a_pertenencias_backfill','POST',true],'grupo_horas'=>['a_grupo_horas','GET',true],'grupo_inscribir'=>['a_grupo_inscribir','POST',true],'grupo_admitir_espera'=>['a_grupo_admitir_espera','POST',true],'hora_validar'=>['a_hora_validar','POST',true],
   'entrada_emitir'=>['a_entrada_emitir','POST',true],'entrada_validar'=>['a_entrada_validar','POST',true],'cuotas_generar'=>['a_cuotas_generar','POST',true],
   'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
   'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],
@@ -2624,7 +2881,7 @@ const SW_JS=<<<'GGSW'
    descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
    Sin conexión, las navegaciones sirven la cáscara guardada y la app
    muestra el aviso de sin conexión; ninguna operación se simula guardada. */
-const CACHE='gestgam-2.1.7';
+const CACHE='gestgam-2.1.8';
 const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('gestgam-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

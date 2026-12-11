@@ -583,7 +583,7 @@ const CA={
   'General':'General',
   'Generar':'Generar',
   'Generar cuotas anuales':'Generar quotes anuals',
-  'GestGam v2.1.8 · Tu rol: ':'GestGam v2.1.8 · El teu rol: ',
+  'GestGam v2.1.9 · Tu rol: ':'GestGam v2.1.9 · El teu rol: ',
   'Gestiona datos de la entidad, sin administración':'Gestiona dades de l’entitat, sense administració',
   'Grupo':'Grup',
   'Grupos activos':'Grups actius',
@@ -1211,7 +1211,7 @@ function buildShell(){
     setOpen(g==='Inicio'); /* Al entrar: todo plegado salvo Inicio (Panel, la entrada al CRM) */
     nav.append(grp);}
   try{localStorage.setItem('gg_nav',JSON.stringify(navState));}catch(e){}
-  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.1.8'))),nav);
+  const side=h('aside',{class:'side'},h('div',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v2.1.9'))),nav);
   const res=h('div',{class:'sres hide'});const si=h('input',{type:'search',placeholder:t('Buscar personas, grupos, actividades…'),'aria-label':'Búsqueda global',autocomplete:'off'});
   const doSearch=debounce(async()=>{const q=si.value.trim();if(q.length<2){res.classList.add('hide');return;}
     try{const r=await api('search',{params:{q}});res.replaceChildren(...(r.results.length?r.results.map(x=>h('a',{href:'#/c/'+x.col+'/'+x.id,onclick:()=>{res.classList.add('hide');si.value='';}},x.label,' ',h('small',{},S.schema[x.col]?S.schema[x.col].l:x.col))):[h('div',{class:'pad muted'},t('Sin resultados'))]));res.classList.remove('hide');}catch(e){}},300);
@@ -2028,7 +2028,7 @@ async function editRecInner(col,rec,after){
   }
    const parts=[form];
   async function pushPart(p){try{parts.push(await p);}catch(e){parts.push(h('div',{class:'panel err'},t('Sección no disponible: ')+e.message));}}
-  parts.push(h('p',{class:'hint'},t('GestGam v2.1.8 · Tu rol: ')+((S.user&&S.user.roles)||[]).join(', ')));
+  parts.push(h('p',{class:'hint'},t('GestGam v2.1.9 · Tu rol: ')+((S.user&&S.user.roles)||[]).join(', ')));
   if(col==='tareas'&&rec&&S.schema.comentarios)parts.push(await comentariosBox(rec.id));if(col==='grupos'&&rec){await pushPart(documentosBoxGrupo(rec.id));await pushPart(economiaBox('grupo_id',rec.id,'Ingresos y gastos del grupo'));await pushPart(actividadesBox(rec.id));await pushPart(horasGrupoBox(rec.id));await pushPart(horasPersonaBox(rec.id));await pushPart(participacionGrupoBox(rec.id));await pushPart(capacidadGrupoBox(rec.id));await pushPart(sociosBox(rec.id));await pushPart(voluntariosGrupoBox(rec.id));await pushPart(asistenciaGrupoBox(rec.id));await pushPart(subvencionesBox('grupo_id',rec.id,'Subvenciones del grupo'));await pushPart(tareasBox('grupo_id',rec.id,'Tareas del grupo'));}
   if(col==='actividades'&&rec){await pushPart(documentosBox('Actividad',rec.id,'Documentos de la actividad'));await pushPart(economiaBox('actividad_id',rec.id,'Ingresos y gastos de la actividad'));await pushPart(asistenciaActividadBox(rec.id,rec.d.grupos||[]));await pushPart(tareasBox('actividad_id',rec.id,'Tareas de la actividad'));}
   if(col==='espacios'&&rec)parts.push(await espaciosBox(rec.id));
@@ -2274,8 +2274,8 @@ SCREENS.certificados=async()=>{
       const secs=keys.map(k=>{
         const rs=grupos[k]; const nom=rs[0].d.donante_nombre||'—'; const dni=rs[0].d.donante_dni||'';
         const tot=rs.reduce((a,r)=>a+Number(r.d.importe||0),0);
-        const trs=rs.map(r=>h('tr',{},h('td',{},fmtD(r.d.fecha)),h('td',{},r.d.concepto||''),h('td',{},money(r.d.importe)),h('td',{},r.d.certificado?'Sí':'No'),h('td',{},r.d.num_certificado||''),h('td',{class:'act'},h('button',{class:'btn sm',type:'button',onclick:()=>certificado(r.d)},'Certificado'))));
-        const head=h('tr',{},h('th',{},'Fecha'),h('th',{},'Concepto'),h('th',{},'Importe'),h('th',{},'Certificado'),h('th',{},'Nº certificado'),h('th',{},''));
+        const trs=rs.map(r=>h('tr',{},h('td',{},fmtD(r.d.fecha)),h('td',{},r.d.metodo||''),h('td',{},money(r.d.importe)),h('td',{},r.d.certificado?'Sí':'No'),h('td',{},r.d.num_certificado||''),h('td',{class:'act'},h('button',{class:'btn sm',type:'button',onclick:()=>certificado(r.d)},'Certificado'))));
+        const head=h('tr',{},h('th',{},'Fecha'),h('th',{},'Método'),h('th',{},'Importe'),h('th',{},'Certificado'),h('th',{},'Nº certificado'),h('th',{},''));
         return h('section',{class:'panel'},h('h2',{},nom+(dni?' (NIF/NIE '+dni+')':'')+' — '+money(tot)+' ('+rs.length+' donativos)'),
           h('div',{class:'twrap'},h('table',{},h('thead',{},head),h('tbody',{},trs))),
           h('p',{},h('button',{class:'btn',type:'button',onclick:()=>certificadoAnualPrint(rs,anio)},'Certificado anual')));

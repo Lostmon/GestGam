@@ -490,16 +490,16 @@ function schema():array{
    'facturas'=>['l'=>'Facturas','title'=>['serie','numero'],'f'=>[
       'tipo'=>$en('Tipo',['Emitida','Recibida'],'Emitida',1),'serie'=>$s('Serie',4,1),'numero'=>$i('Número',1,999999),
       'fecha'=>$d('Fecha de emisión',1),'vencimiento'=>$d('Vencimiento'),
-      'proveedor_id'=>$ref('Proveedor','proveedores'),'socio_id'=>$ref('Socio','socios'),
+      'proveedor_id'=>$ref('Proveedor','proveedores'),'socio_id'=>$ref('Socio','cuenta_id'=>$r('Cuentas','Cuenta'),'socios'),
       'cliente_nombre'=>$s('Cliente / razón social',150),'cliente_dni'=>$s('DNI/NIF del cliente',20),
       'concepto'=>$s('Concepto',200,1),'base'=>$n('Base imponible (€)',0,10000000,1),
       'iva_pct'=>$n('IVA (%)',0,100,1),'iva'=>$n('Cuota IVA (€)',0,10000000),'total'=>$n('Total (€)',0,10000000),
       'estado'=>$en('Estado',['Pendiente','Pagada','Vencida','Anulada'],'Pendiente',1),
       'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500)],
-      'ro'=>['numero','iva','total'],
+      'ro'=>['numero','iva','total','economia_id'],
       'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
-      'cf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','economia_id','archivo','notas'],
-      'uf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','economia_id','archivo','notas']],
+      'cf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','archivo','notas','cuenta_id'],
+      'uf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','archivo','notas','cuenta_id']],
    'factura_lineas'=>['l'=>'Líneas de factura','title'=>['descripcion'],'f'=>[
       'factura_id'=>$ref('Factura','facturas',1),'descripcion'=>$s('Descripción',200,1),
       'cantidad'=>$n('Cantidad',0,100000,1),'precio'=>$n('Precio unitario (€)',0,1000000,1),
@@ -740,6 +740,23 @@ function clinical_check(string $col,string $campo,string $texto,bool $confirmado
   audit('clinical_override',$col,$id,['campo'=>$campo],$u);
 }
 /* ERP Fase 1: recalcula base/IVA/total de una factura a partir de sus líneas. */
+function factura_sincronizar_movimiento(int $fid,array &$d,?array $old,array $u):void{
+  $estNew=(string)($d['estado']??'');
+  $estOld=$old!==null?(string)($old['estado']??''):'';
+  if($old!==null&&$estOld==='Anulada'&&$estNew!=='Anulada') fail('Una factura anulada no se puede reabrir',422);
+  $mid=!empty($d['economia_id'])?(int)$d['economia_id']:0;
+  if($mid>0){ $mov=rec_get('economia',$mid); if(!$mov||(int)($mov['data']['factura_id']??0)!==$fid){ $d['economia_id']=null; $mid=0; $mov=null; } }
+  if($estNew==='Pagada'){
+    $prov=''; if(!empty($d['proveedor_id'])){ $pr=rec_get('proveedores',(int)$d['proveedor_id']); $prov=$pr?trim((string)($pr['data']['nombre']??'')):''; }
+    $datos=['tipo'=>($d['tipo']??'')==='Emitida'?'Ingreso':'Gasto','fecha'=>(string)($d['fecha']??date('Y-m-d')),'concepto'=>'Factura '.(string)($d['numero']??'').' — '.(string)($d['concepto']??''),'importe'=>(float)($d['total']??0),'proveedor'=>$prov,'estado'=>'Confirmado','factura_id'=>$fid,'cuenta_id'=>!empty($d['cuenta_id'])?(int)$d['cuenta_id']:null,'notas'=>'Generado al marcar la factura como Pagada.'];
+    if($mid>0){ $md=$mov['data']; foreach($datos as $k=>$v) $md[$k]=$v; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($md),time(),'economia',$mid]); }
+    else { $eid=insert_rec('economia',$datos,(int)$u['id']); $d['economia_id']=$eid; audit('factura_contabilizada','facturas',$fid,['economia_id'=>$eid,'total'=>(float)($d['total']??0)],$u); }
+  } elseif($mid>0&&$estOld==='Pagada'){
+    q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),'economia',$mid]);
+    $d['economia_id']=null;
+    audit('factura_movimiento_revertido','facturas',$fid,['economia_id'=>$mid],$u);
+  }
+}
 function factura_recalcular_valores(int $fid,float $base):void{
   $f=rec_get('facturas',$fid); if(!$f) return;
   $d=$f['data']; $pct=(float)($d['iva_pct']??21);
@@ -803,36 +820,21 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
      }
      $base=(float)($d['base']??0); $pct=(float)($d['iva_pct']??21);
      $d['iva']=round($base*$pct/100,2); $d['total']=round($base+$d['iva'],2);
-     if($op==='update'){
-       $estOld=(string)($old['estado']??''); $estNew=(string)($d['estado']??'');
-       if($estNew==='Pagada'&&$estOld!=='Pagada'&&empty($d['economia_id'])){
-         $prov=''; if(!empty($d['proveedor_id'])){ $pr=rec_get('proveedores',(int)$d['proveedor_id']); $prov=$pr?trim((string)($pr['data']['nombre']??'')):''; }
-         $eid=insert_rec('economia',['tipo'=>($d['tipo']??'')==='Emitida'?'Ingreso':'Gasto','fecha'=>$today,'concepto'=>'Factura '.(string)($d['numero']??'').' — '.(string)($d['concepto']??''),'importe'=>(float)($d['total']??0),'proveedor'=>$prov,'estado'=>'Confirmado','factura_id'=>(int)$id,'notas'=>'Generado al marcar la factura como Pagada.'],(int)$u['id']);
-         $d['economia_id']=$eid;
-         audit('factura_contabilizada','facturas',(int)$id,['economia_id'=>$eid,'total'=>(float)($d['total']??0)],$u);
-       }
-       if($estNew==='Pagada'&&$estOld==='Pagada'&&!empty($old['economia_id'])){
-         /* Sigue Pagada pero cambió algo (concepto/total): el movimiento se actualiza,
-            no se duplica ni se queda desactualizado. */
-         $mov=rec_get('economia',(int)$old['economia_id']);
-         if($mov){ $md=$mov['data']; $md['concepto']='Factura '.(string)($d['numero']??'').' — '.(string)($d['concepto']??''); $md['importe']=(float)($d['total']??0); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($md),time(),'economia',(int)$mov['id']]); }
-       }
-       if($estNew==='Anulada'&&$estOld==='Pagada'&&!empty($old['economia_id'])){
-         $mid=(int)$old['economia_id'];
-         q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),'economia',$mid]);
-         $d['economia_id']=null;
-         audit('factura_movimiento_revertido','facturas',(int)$id,['economia_id'=>$mid],$u);
-       }
-     }
+     if($op==='update') factura_sincronizar_movimiento((int)$id,$d,$old,$u);
      break;
   case 'factura_lineas':
      /* ERP Fase 1: importe de la línea y recálculo de la factura padre. */
-     if(!empty($d['factura_id'])){ $fac=rec_get('facturas',(int)$d['factura_id']); if($fac&&in_array($fac['data']['estado']??'', ['Pagada','Anulada'], true)) fail('No se pueden modificar líneas de una factura Pagada o Anulada',422); }
      $d['importe']=round((float)($d['cantidad']??0)*(float)($d['precio']??0),2);
      $fid=(int)($d['factura_id']??0);
+     $fidOld=$op==='update'?(int)($old['factura_id']??0):0;
+     foreach(array_unique([$fid,$fidOld]) as $fx){ if($fx<=0) continue; $fc=rec_get('facturas',$fx); if($fc&&in_array($fc['data']['estado']??'', ['Pagada','Anulada'], true)) fail('No se pueden modificar líneas de una factura Pagada o Anulada',422); }
      if($fid){
        $sum=0.0; foreach(rec_all('factura_lineas') as $r){ $x=$r['data']; if((int)($x['factura_id']??0)!==$fid) continue; if($op==='update'&&(int)$r['id']===(int)$id) continue; $sum+=(float)($x['importe']??0); }
        factura_recalcular_valores($fid,$sum+$d['importe']);
+     }
+     if($fidOld>0&&$fidOld!==$fid){
+       $sum2=0.0; foreach(rec_all('factura_lineas') as $r){ $x=$r['data']; if((int)($x['factura_id']??0)!==$fidOld) continue; if($op==='update'&&(int)$r['id']===(int)$id) continue; $sum2+=(float)($x['importe']??0); }
+       factura_recalcular_valores($fidOld,$sum2);
      }
      break;
   case 'tareas':
@@ -1142,15 +1144,7 @@ function rec_write(string $col,string $op,?int $id,array $in,array $u):array{
       $rid=next_id($col);
       q('INSERT INTO records(col,id,data,owner_id,version,created_at,updated_at) VALUES(?,?,?,?,1,?,?)',[$col,$rid,je($d),(int)$u['id'],$now,$now]);
       audit('create',$col,$rid,null,$u);
-      if($col==='facturas'&&($d['estado']??'')==='Pagada'&&empty($d['economia_id'])){
-        /* Crear ya Pagada: el hook no puede contabilizar (aún no hay id).
-           Se contabiliza aquí, con el id recién insertado. */
-        $prov=''; if(!empty($d['proveedor_id'])){ $pr=rec_get('proveedores',(int)$d['proveedor_id']); $prov=$pr?trim((string)($pr['data']['nombre']??'')):''; }
-        $eid=insert_rec('economia',['tipo'=>($d['tipo']??'')==='Emitida'?'Ingreso':'Gasto','fecha'=>date('Y-m-d'),'concepto'=>'Factura '.(string)($d['numero']??'').' — '.(string)($d['concepto']??''),'importe'=>(float)($d['total']??0),'proveedor'=>$prov,'estado'=>'Confirmado','factura_id'=>(int)$rid,'notas'=>'Generado al crear la factura como Pagada.'],(int)$u['id']);
-        $d['economia_id']=$eid;
-        q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',(int)$rid]);
-        audit('factura_contabilizada','facturas',(int)$rid,['economia_id'=>$eid,'total'=>(float)($d['total']??0)],$u);
-      }
+      if($col==='facturas'&&($d['estado']??'')==='Pagada'){ factura_sincronizar_movimiento((int)$rid,$d,null,$u); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',(int)$rid]); }
     }
     $new=rec_get($col,$rid); if($col==='acompanamiento_sesiones') sync_sesion_horas($rid,$d,$u); if($col==='socios') sync_pertenencias($rid,(array)($d['grupos']??[]),$u); return out_rec($new,project($col,$new,$u));
   });
@@ -1233,6 +1227,7 @@ function rec_delete(string $col,int $id,array $u):void{
     $changes=[]; $seen=[];
     q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),$col,$id]);
     refs_scrub($col,$id,$seen,$changes);
+    if($col==='economia'&&!empty($row['data']['factura_id'])){ $ff=rec_get('facturas',(int)$row['data']['factura_id']); if($ff&&(int)($ff['data']['economia_id']??0)===$id){ $fd=$ff['data']; $fd['economia_id']=null; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd),time(),'facturas',(int)$ff['id']]); } }
     if($col==='factura_lineas'&&!empty($row['data']['factura_id'])){ $fac2=rec_get('facturas',(int)$row['data']['factura_id']); if($fac2&&in_array($fac2['data']['estado']??'', ['Pagada','Anulada'], true)) fail('No se puede borrar una línea de una factura Pagada o Anulada',422); }
     if($col==='factura_lineas'&&!empty($row['data']['factura_id'])){ $fid2=(int)$row['data']['factura_id']; $sum2=0.0; foreach(rec_all('factura_lineas') as $lr){ if((int)($lr['data']['factura_id']??0)===$fid2) $sum2+=(float)($lr['data']['importe']??0); } factura_recalcular_valores($fid2,round($sum2,2)); }
     if($col==='socios') pertenencias_finalizar($id,null,$u);
@@ -1744,7 +1739,8 @@ function grupo_ocupacion(int $gid):int{
 function grupo_refrescar_estado(int $gid,?array $u=null):void{
   $g=rec_get('grupos',$gid); if(!$g) return;
   $plazas=(int)($g['data']['plazas']??0); $occ=grupo_ocupacion($gid); $est=(string)($g['data']['estado']??'Activo');
-  if($plazas<=0) $nuevo=$est==='Completo'?'Activo':$est;
+  if($est==='Inactivo') $nuevo='Inactivo';
+  elseif($plazas<=0) $nuevo=$est==='Completo'?'Activo':$est;
   else $nuevo=$occ>=$plazas?'Completo':($est==='Completo'?'Activo':$est);
   if($nuevo===$est) return;
   $d=$g['data']; $d['estado']=$nuevo;
@@ -2039,7 +2035,7 @@ function a_tesoreria(array $in,array $u){
     else { if($tipo==='Ingreso') $sin['prev_ingresos']+=$imp; else $sin['prev_gastos']+=$imp; }
   }
   $cuotasPend=0.0; foreach(rec_all('pagos') as $r){ if(($r['data']['estado']??'')==='Pendiente') $cuotasPend+=(float)($r['data']['importe']??0); }
-  $facCobrar=0.0; $facPagar=0.0; foreach(rec_all('facturas') as $r){ $x=$r['data']; if(($x['estado']??'')==='Pendiente'){ if(($x['tipo']??'Emitida')==='Emitida') $facCobrar+=(float)($x['total']??0); else $facPagar+=(float)($x['total']??0); } }
+  $facCobrar=0.0; $facPagar=0.0; foreach(rec_all('facturas') as $r){ $x=$r['data']; if(in_array($x['estado']??'', ['Pendiente','Vencida'], true)){ if(($x['tipo']??'Emitida')==='Emitida') $facCobrar+=(float)($x['total']??0); else $facPagar+=(float)($x['total']??0); } }
   $donPend=0.0; foreach(rec_all('donativos') as $r){ if(($r['data']['estado']??'')==='Pendiente') $donPend+=(float)($r['data']['importe']??0); }
   $saldoTotal=0.0; foreach($cuentas as $c) $saldoTotal+=$c['saldo'];
   return ['cuentas'=>$cuentas,'sin_cuenta'=>$sin,'saldo_total'=>$saldoTotal,'cuotas_pendientes'=>$cuotasPend,'facturas_cobrar'=>$facCobrar,'facturas_pagar'=>$facPagar,'donativos_pendientes'=>$donPend];
@@ -2047,22 +2043,27 @@ function a_tesoreria(array $in,array $u){
 function a_remesa_crear(array $in,array $u){
   need($u,PRIV);
   $cuenta=(int)($in['cuenta_id']??0); if(!$cuenta) fail('Elige la cuenta destino',422);
-  $fecha=$in['fecha']??date('Y-m-d');
-  $socios=[]; foreach(rec_all('socios') as $s) $socios[(int)$s['id']]=$s['data'];
-  $ids=[]; $total=0.0;
-  foreach(rec_all('pagos') as $r){
-    $x=$r['data'];
-    if(($x['estado']??'')!=='Pendiente') continue;
-    if(($x['metodo']??'')!=='Domiciliación') continue;
-    if(!empty($x['remesa_id'])) continue;
-    $s=$socios[(int)($x['socio_id']??0)]??null;
-    if(!$s||empty($s['iban'])||empty($s['domiciliacion'])) continue;
-    $ids[]=(int)$r['id']; $total+=(float)($x['importe']??0);
-  }
-  if(!$ids) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
-  return tx(function() use($ids,$total,$cuenta,$fecha,$u){
+  $c=rec_get('cuentas',$cuenta); if(!$c) fail('La cuenta destino no existe',404);
+  if(empty($c['data']['activa'])) fail('La cuenta destino no está activa',422);
+  $fecha=(string)($in['fecha']??date('Y-m-d'));
+  if(!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/',$fecha)||!checkdate((int)substr($fecha,5,2),(int)substr($fecha,8,2),(int)substr($fecha,0,4))) fail('La fecha de la remesa no es válida',422);
+  return tx(function() use($cuenta,$fecha,$u){
+    /* Rechequeo DENTRO de la transacción: dos remesas concurrentes no pueden
+       coger los mismos recibos. Se vuelve a leer todo en el momento de escribir. */
+    $socios=[]; foreach(rec_all('socios') as $s) $socios[(int)$s['id']]=$s['data'];
+    $ids=[]; $total=0.0;
+    foreach(rec_all('pagos') as $r){
+      $x=$r['data'];
+      if(($x['estado']??'')!=='Pendiente') continue;
+      if(($x['metodo']??'')!=='Domiciliación') continue;
+      if(!empty($x['remesa_id'])) continue;
+      $s=$socios[(int)($x['socio_id']??0)]??null;
+      if(!$s||empty($s['iban'])||empty($s['domiciliacion'])) continue;
+      $ids[]=(int)$r['id']; $total+=(float)($x['importe']??0);
+    }
+    if(!$ids) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
     $rid=insert_rec('remesas',['fecha'=>$fecha,'cuenta_id'=>$cuenta,'estado'=>'Pendiente','total'=>round($total,2)],(int)$u['id']);
-    foreach($ids as $pid){ $row=rec_get('pagos',$pid); if(!$row) continue; $d=$row['data']; $d['remesa_id']=$rid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'pagos',$pid]); }
+    foreach($ids as $pid){ $row=rec_get('pagos',$pid); if(!$row) continue; if(($row['data']['estado']??'')!=='Pendiente'||!empty($row['data']['remesa_id'])) continue; $d=$row['data']; $d['remesa_id']=$rid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'pagos',$pid]); }
     audit('remesa_crear','remesas',$rid,['recibos'=>count($ids),'total'=>$total],$u);
     return ['remesa_id'=>$rid,'recibos'=>count($ids),'total'=>round($total,2)];
   });
@@ -3000,7 +3001,7 @@ function a_restore_backup(array $in,array $u){
     foreach($T['seq'] as $s) if(preg_match('/^[a-z_0-9]{1,40}$/',(string)$s['col'])) q('INSERT INTO seq(col,n) VALUES(?,?)',[$s['col'],(int)$s['n']]);
     q('DELETE FROM files'); $dir=data_dir().'/uploads'; if(!is_dir($dir)) @mkdir($dir,0700,true);
     foreach(($p['files']??[]) as $f){ $name=bin2hex(random_bytes(16)).'.bin';
-      if(!empty($f['b64'])){ $bin=base64_decode($f['b64'],true); if($bin===false||hash('sha256',$bin)!==$f['sha']) continue; if(isset($f['size'])&&strlen($bin)!==(int)$f['size']) continue; $w=file_put_contents($dir.'/'.$name,$bin); if($w===false||$w!==strlen($bin)) fail('No se pudo restaurar un archivo de la copia; restauración cancelada',500); $written[]=$dir.'/'.$name; @chmod($dir.'/'.$name,0600); } else continue;
+      if(!empty($f['b64'])){ $bin=base64_decode($f['b64'],true); if($bin===false||hash('sha256',$bin)!==$f['sha']){ $om[]=(string)($f['name']??'adjunto'); continue; } if(isset($f['size'])&&strlen($bin)!==(int)$f['size']){ $om[]=(string)($f['name']??'adjunto'); continue; } $w=file_put_contents($dir.'/'.$name,$bin); if($w===false||$w!==strlen($bin)) fail('No se pudo restaurar un archivo de la copia; restauración cancelada',500); $written[]=$dir.'/'.$name; @chmod($dir.'/'.$name,0600); } else continue;
       q('INSERT INTO files(id,name,mime,size,sha,path,col,owner_id,ts) VALUES(?,?,?,?,?,?,?,?,?)',[(int)$f['id'],$f['name'],$f['mime'],(int)$f['size'],$f['sha'],$name,$f['col'],$f['owner_id'],(int)$f['ts']]); }
     foreach($T['users'] as $bu){
       $em=strtolower((string)($bu['email']??'')); if(!filter_var($em,FILTER_VALIDATE_EMAIL)) continue; $ro=jd($bu['roles'])?:['Lector']; $ro=array_values(array_intersect($ro,ROLES)); if(!$ro) $ro=['Lector'];
@@ -3081,12 +3082,12 @@ function auto_backup():void{
      escribe una alerta en STDERR (log del cron). Salud la muestra en rojo. */
   if(!empty($omitidos)){
     $f=$dir.'/'.$base.'-INCOMPLETO.ggbak';
-    $tmp=$f.'.tmp'; file_put_contents($tmp,$b['enc']); @chmod($tmp,0600); @rename($tmp,$f);
+    $tmp=$f.'.tmp'; $ok=file_put_contents($tmp,$b['enc']); if($ok===false||$ok!==strlen($b['enc'])||!@rename($tmp,$f)){ @unlink($tmp); fwrite(STDERR,"GestGam: NO se pudo escribir la copia automática en $f\n"); return; } @chmod($f,0600);
     file_put_contents($dir.'/'.$base.'-INCOMPLETO.txt',"Copia automatica incompleta (".date('c').")\nAdjuntos NO incluidos:\n".implode("\n",$omitidos)."\n");
     fwrite(STDERR,"GestGam: copia automatica INCOMPLETA (omitidos ".count($omitidos)." adjuntos): ".implode(', ',$omitidos)."\n");
   } else {
     $f=$dir.'/'.$base.'.ggbak';
-    $tmp=$f.'.tmp'; file_put_contents($tmp,$b['enc']); @chmod($tmp,0600); @rename($tmp,$f);
+    $tmp=$f.'.tmp'; $ok=file_put_contents($tmp,$b['enc']); if($ok===false||$ok!==strlen($b['enc'])||!@rename($tmp,$f)){ @unlink($tmp); fwrite(STDERR,"GestGam: NO se pudo escribir la copia automática en $f\n"); return; } @chmod($f,0600);
   }
   $all=glob($dir.'/*.ggbak')?:[]; sort($all); foreach(array_slice($all,0,max(0,count($all)-14)) as $old){ @unlink($old); $txt=str_replace('.ggbak','.txt',$old); if(is_file($txt)) @unlink($txt); }
 }
@@ -3139,10 +3140,10 @@ const SW_JS=<<<'GGSW'
    descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
    Sin conexión, las navegaciones sirven la cáscara guardada y la app
    muestra el aviso de sin conexión; ninguna operación se simula guardada. */
-const CACHE='gestgam-2.1.9';
+const PREFIX='gestgam-2.1.9-'+(function(s){var h=0;for(var i=0;i<s.length;i++){h=((h<<5)-h)+s.charCodeAt(i);h|=0;}return (h>>>0).toString(36);})(self.location.origin+self.location.pathname); const CACHE=PREFIX;
 const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting()));});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('gestgam-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{
  if(e.request.method!=='GET') return;
  const u=new URL(e.request.url);

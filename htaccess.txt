@@ -1,0 +1,45 @@
+# GestGam 2.3.0 — seguridad.
+# 2.1.7: el primer .htaccess de la 2.1.7 usaba una RewriteRule con [F] para bloquear
+# archivos sensibles, pero en este hosting daba Error 500. Se vuelve al <FilesMatch>
+# de la 2.1.6, corregido (ver abajo), que sí funciona aquí. No se sube versión.
+# Qué cambió respecto al .htaccess original de la 2.1.6:
+# - El <FilesMatch> + «Require all denied» solo funcionaba en Apache 2.4. En Apache 2.2
+#   «Require» no existe: según el servidor, el bloque quedaba vacío (sin proteger nada)
+#   o daba Error 500. Ahora lleva los dos métodos, cada uno con su <IfModule>:
+#   Apache 2.4 -> «Require all denied» ; Apache 2.2 -> «Order allow,deny» + «Deny from all».
+# - Las cabeceras no cambian (las 7 de la 2.1.6).
+# El CSP ya no usa hashes de script/style ('unsafe-inline') (desde la 2.1.2). Los hashes
+# obligaban a regenerar este archivo en cada cambio de index.html y, si no se
+# hacía, el navegador bloqueaba el script y la app se quedaba en "Cargando…"
+# sin error visible. # Se mantiene 'unsafe-inline' porque index.html es estático y lo sirve Apache:
+# no hay dónde inyectar un nonce por petición. La protección XSS está en
+# construir el DOM con nodos de texto (sin innerHTML), no en el CSP.
+<IfModule mod_headers.c>
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "no-referrer"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+</IfModule>
+<FilesMatch "(^install\.token|^installed\.lock|\.sqlite.*|\.key|\.ggbak|\.ggsnap)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# 2.3.0: index.html y api.php NUNCA se cachean (ni navegador ni proxy). El
+# service worker guardaba una copia vieja de index.html y la app se quedaba
+# en "Cargando…" para siempre. Los iconos y el logo sí pueden cachearse.
+<FilesMatch "(^index\.html$|^api\.php$)">
+  <IfModule mod_headers.c>
+    Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header set Pragma "no-cache"
+    Header set Expires "0"
+  </IfModule>
+</FilesMatch>

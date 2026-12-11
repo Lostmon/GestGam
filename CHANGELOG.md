@@ -1,3 +1,41 @@
+## 2.3.0 — en desarrollo (sin cerrar)
+
+Versión de trabajo abierta tras la 2.1.9. No se cierra ni se sube versión hasta decirlo.
+
+### Corrección «se queda en Cargando…» (la que dejaba la app bloqueada)
+
+**Causa real: error de sintaxis, no el CSP.** El `<script>` del Index tenía un error de sintaxis en las dos tablas SEPA (remesas y facturas emitidas): faltaba un paréntesis de cierre al final de cada tabla. Cuando un bloque `<script>` tiene un error de sintaxis, el navegador no ejecuta nada de él: ni el arranque, ni el vigilante de 12 segundos. Por eso la app se quedaba en «Cargando…» para siempre, y el botón de recarga limpia sí funcionaba (es un `onclick` aparte, fuera de ese bloque).
+
+**Reparación.** Las dos tablas se construyen ahora con una función auxiliar (`tablaSEPA`), sin la expresión gigante anidada. Todo el script verificado con `node --check`: 0 errores.
+
+**El CSP no cambió.** Es exactamente el mismo que el de la 2.1.7 (`script-src 'self' 'unsafe-inline'`, etc.). Lo que sí cambió en el `.htaccess`: `index.html` y `api.php` con `no-store, no-cache`, para que ni el navegador ni el proxy guarden copias viejas.
+
+**Service worker.** La caché se llamaba `gestgam-2.1.8` desde la 2.1.8: al instalarse el worker nuevo, descargaba el Index pasando por el worker viejo, que lo servía desde su caché, y la app quedaba en bucle en la copia vieja. Ahora la caché es `gestgam-2.3.0` (la activación borra las cachés viejas) y la instalación usa cache-busting (`?ggv=2.3.0` + `no-store`).
+
+**Pantalla de carga.** El mensaje muestra la versión (2.3.0) para saber de un vistazo si el navegador sirve la copia nueva o la vieja, y lleva un botón «Forzar recarga limpia» que anula el service worker, borra sus cachés y recarga.
+
+### SEPA integrado con la facturación
+
+**Pantalla SEPA (Economía → SEPA).** Datos del acreedor (se configuran en Ajustes: identificador, nombre, IBAN, BIC), remesas pendientes de fichero y facturas emitidas pendientes de adeudo individual.
+
+**Fichero SEPA.** Botón «Descargar XML SEPA» por remesa y por factura: genera el adeudo directo SEPA (pain.008.001.02) para subir al banco. Al cobrar la remesa, GestGam marca las cuotas como pagadas y crea el movimiento en Economía.
+
+**Requisitos por socio.** Solo entran en remesa los socios con IBAN válido, autorización de domiciliación y referencia de mandato (se crea sola si falta).
+
+### VERI*FACTU
+
+**Registro de facturación.** Alta y anulación de registros con cadena de hash encadenada, firma y verificación de la cadena. Acciones `verifactu_alta`, `verifactu_anulacion`, `verifactu_registros`, `verifactu_verificar`, `verifactu_generar` y `verifactu_evento`.
+
+**Activable desde Ajustes.** VERI*FACTU se puede activar y desactivar desde Ajustes (`verifactu_enabled`), con entorno (`verifactu_entorno`) y modo (`verifactu_modo`). Datos del emisor: NIF y nombre (`verifactu_nif`, `verifactu_nombre`).
+
+**Pendiente.** Fase 4: auditoría de integridad/referencias, corrección de errores y optimización del código. Fases 5–7 (XML/envío AEAT, QR en la factura, pantalla de administración) solo si se confirman.
+
+### Manual y notas
+
+Manual actualizado (corrección del «se queda en Cargando…» documentada) y LEEME_2.3.0.txt con las notas de la versión. Los iconos (`icon-192.png`, `icon-512.png`, `logo.png`) siguen en el host, en la misma carpeta que el Index: no van en el paquete.
+
+---
+
 ## 2.1.8 — en desarrollo (sin cerrar)
 
 Versión de trabajo abierta tras publicar la 2.1.7. No se cierra hasta decirlo.

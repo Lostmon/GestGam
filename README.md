@@ -1,4 +1,4 @@
-# BojosXtu · GestGam 2.1.x
+# BojosXtu · GestGam 2.0
 
 Gestión interna para una asociación: socios, grupos, actividades, voluntariado,
 economía, donativos, subvenciones, entradas, asistencia y calendario.

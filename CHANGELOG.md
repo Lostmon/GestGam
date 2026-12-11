@@ -2,6 +2,32 @@
 
 Versión de trabajo abierta tras la 2.1.9. No se cierra ni se sube versión hasta decirlo.
 
+### 2.3.0 — monolito restaurado (app.js reintegrado en index.html)
+
+Decisión del usuario: GestGam es un monolito. El JavaScript vuelve a ir INLINE en `index.html`; no existe `app.js` como archivo separado. El intento de separarlo (para resistir un CSP sin `'unsafe-inline'`) se revierte: la contrapartida es que el `.htaccess` del servidor DEBE ser el de la 2.3.0, con `script-src 'self' 'unsafe-inline'`, porque sin `'unsafe-inline'` el navegador bloquea el script inline y la app se queda en «Cargando…» sin error visible. La corrección del paréntesis de SEPA se mantiene (iba en el JS, ahora inline).
+
+### 2.3.0 — corrección «se queda en Cargando» (causa real encontrada)
+
+**Causa real: error de sintaxis en el JavaScript.** En la pantalla SEPA, las dos tablas (remesas y facturas pendientes) tenían un `)` de menos al cerrar el `div` de la tabla dentro del ternario. Al faltar ese paréntesis, el navegador no podía ni siquiera parsear el script: no corría `boot()`, ni el vigilante de arranque, ni el botón de recarga. La página se quedaba en «Cargando…» para siempre, sin tarjeta de error, porque el código que debía mostrar el error tampoco llegaba a ejecutarse. Corregido en `app.js` (un `)` en cada tabla) y verificado con `node --check` sobre todo el archivo.
+
+**Monolito.** El JavaScript va INLINE en `index.html` (no hay `app.js` separado). El service worker sube a caché `gestgam-2.3.0` (borra la vieja al activarse). El `.htaccess` del servidor DEBE ser el de la 2.3.0, con `'unsafe-inline'`. Para aplicar la corrección hay que subir `index.html`, `api.php` y `.htaccess` de la 2.3.0 y borrar los datos del sitio en el navegador.
+
+### Auditoría 2.3.0 — correcciones aplicadas
+
+**P0 Copias: las tablas fiscales ya entran en la copia.** `dump_payload()` volaba `records`, `seq`, `settings` y `users`, pero no `verifactu_*`: una restauración recuperaba facturas y ajustes y perdía el historial fiscal. Ahora la copia (formato v3) incluye las 8 tablas fiscales; la restauración las repone, recrea los triggers de solo-añadir y **verifica la cadena** de cada obligado (huellas + puntero de cadena): si la copia trae una cadena rota, la restauración se cancela con rollback. Las copias v2 antiguas se restauran como antes (sus tablas fiscales se tratan como vacías). Además, la restauración ya no pierde el interruptor `verifactu_enabled`.
+
+**P0 Mandatos SEPA: GestGam ya no inventa mandatos.** `sepa_preparar_deudor()` generaba una referencia `M-id-mes` y la fecha de hoy cuando faltaban. Una referencia creada automáticamente no acredita que exista un mandato firmado. Ahora, si falta la referencia o la fecha de firma, la generación del fichero falla con un mensaje claro: hay que registrar en la ficha del socio la referencia y la fecha de firma del mandato firmado (campos que ya son editables en la ficha).
+
+**P0 Secuencia SEPA: FRST/RCUR por mandato.** El XML fijaba `SeqTp` en `RCUR` para todos los recibos. Ahora cada fichero lleva un `PmtInf` por secuencia: el primer adeudo de cada mandato va como `FRST` y los siguientes como `RCUR`. El socio marca su primer cobro real al cobrar la remesa o al pagarse una factura con fichero SEPA; generar el fichero no cambia la secuencia.
+
+**P0 Validación del XML SEPA.** Cada `pain.008` generado pasa una validación estructural (XML bien formado, GrpHdr, NbOfTxs, CtrlSum, mandato y fecha de firma en cada adeudo, SeqTp válido). No hay validación contra el XSD (no hay fichero XSD disponible sin conexión) ni prueba de aceptación con el banco: **pendiente de probar con el banco antes de usar recibos reales**. El BIC sigue siendo opcional (norma SEPA: basta el IBAN).
+
+**P1 `case 'socios'` duplicado en `hook()`.** Había dos bloques `case 'socios'` en el mismo `switch`: el primero terminaba con `break`, así que el segundo (validación de IBAN y BIC al guardar la ficha) nunca se ejecutaba. Ahora la validación está en el primer bloque y el segundo se eliminó. El generador SEPA ya volvía a comprobar el IBAN al preparar el adeudo, así que no aceptaba IBAN inválidos; lo que no funcionaba era la validación al guardar la ficha.
+
+**P1 Registro fiscal automático.** Emitir una factura emitida (crear la factura con VERI*FACTU activado) genera su registro fiscal automáticamente. Si VERI*FACTU está desactivado o no hay obligado configurado, la factura se crea igual y el fallo queda en auditoría; el registro se puede generar a mano. Las facturas anteriores a esta corrección siguen generándose a mano.
+
+**Pendiente (no incluido).** Envío efectivo a la AEAT y tratamiento de respuestas; facturas rectificativas (R1–R5); XML fiscal completo y QR en factura; conciliación bancaria y adeudos devueltos; validación XSD y prueba bancaria; pruebas de migración desde 2.1.9. No se activa VERI*FACTU en producción hasta resolver los P0, y los P0 de esta lista ya están resueltos salvo la prueba bancaria.
+
 ### Corrección «se queda en Cargando…» (la que dejaba la app bloqueada)
 
 **Causa real: error de sintaxis, no el CSP.** El `<script>` del Index tenía un error de sintaxis en las dos tablas SEPA (remesas y facturas emitidas): faltaba un paréntesis de cierre al final de cada tabla. Cuando un bloque `<script>` tiene un error de sintaxis, el navegador no ejecuta nada de él: ni el arranque, ni el vigilante de 12 segundos. Por eso la app se quedaba en «Cargando…» para siempre, y el botón de recarga limpia sí funcionaba (es un `onclick` aparte, fuera de ese bloque).

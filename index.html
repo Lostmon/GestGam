@@ -187,7 +187,7 @@ main{padding-bottom:calc(64px + env(safe-area-inset-bottom));padding-left:calc(3
 </head>
 <body>
 <a class="skip" href="#main">Saltar al contenido</a>
-<div id="app"><p class="boot-hint">Cargando GestGam… (2.3.0) Si este mensaje no desaparece, el navegador está sirviendo una copia antigua o el .htaccess del servidor no es el de la 2.3.0.</p><p><button type="button" onclick="(async()=>{try{if('serviceWorker' in navigator){(await navigator.serviceWorker.getRegistrations()).forEach(r=>r.unregister());}if('caches' in window){(await caches.keys()).forEach(k=>caches.delete(k));}}catch(e){}location.href=location.pathname+'?ggv=2.3.0';})()" style="padding:10px 16px;border:0;border-radius:8px;background:#2b5d7a;color:#fff;font:inherit;cursor:pointer">Forzar recarga limpia</button></p></div>
+<div id="app"><p class="boot-hint">Cargando GestGam… (2.3.0) Si este mensaje no desaparece, sube index.html, app.js, api.php y .htaccess de la 2.3.0, borra los datos del sitio en el navegador y recarga.</p><p><button type="button" onclick="(async()=>{try{if('serviceWorker' in navigator){(await navigator.serviceWorker.getRegistrations()).forEach(r=>r.unregister());}if('caches' in window){(await caches.keys()).forEach(k=>caches.delete(k));}}catch(e){}location.href=location.pathname+'?ggv=2.3.0';})()" style="padding:10px 16px;border:0;border-radius:8px;background:#2b5d7a;color:#fff;font:inherit;cursor:pointer">Forzar recarga limpia</button></p></div>
 <div id="offline-banner" class="offline-banner hide" role="status"></div><div id="toasts" aria-live="polite" role="status"></div>
 <noscript>GestGam necesita JavaScript.</noscript>
 <script>
@@ -2665,30 +2665,15 @@ SCREENS.sepa=async()=>{
       const okCfg=!!(s.sepa_acreedor_id&&s.sepa_nombre&&s.sepa_iban);
       const remRows=rem.filter(r=>['Pendiente','Enviada'].includes(r.d.estado));
       const facRows=fac.filter(r=>r.d.tipo==='Emitida'&&r.d.estado==='Pendiente');
-      function tablaSEPA(rows,cabeceras,celdas,accion){
-        const tb=h('tbody');
-        rows.forEach(r=>{
-          const tr=h('tr');
-          celdas.forEach(c=>tr.append(h('td',{},c(r))));
-          const b=h('button',{class:'btn sm',type:'button'},'Descargar XML SEPA');
-          b.onclick=async()=>{try{const z=await api(accion,{body:{id:r.id}});download(z.fichero,'application/xml',z.xml);toast('Fichero SEPA generado','ok');render();}catch(e){toast(e.message,'err');}};
-          tr.append(h('td',{},b));
-          tb.append(tr);
-        });
-        const th=h('tr');
-        cabeceras.forEach(c=>th.append(h('th',{},c)));
-        th.append(h('th',{},''));
-        return h('div',{class:'twrap'},h('table',{},h('thead',{},th),tb));
-      }
       box.replaceChildren(
         h('div',{class:'panel'},h('h2',{},'Acreedor SEPA'),
           okCfg?h('p',{},(s.sepa_nombre||'')+' · '+(s.sepa_acreedor_id||'')+' · '+(s.sepa_iban||'')):h('p',{class:'err'},'Faltan los datos del acreedor SEPA. Configúralos en Ajustes.'),
           h('p',{},h('a',{href:'#/ajustes'},'Ir a Ajustes'))),
         h('div',{class:'panel'},h('h2',{},'Remesas pendientes de fichero SEPA'),
-          remRows.length?tablaSEPA(remRows,['Fecha','Estado','Total','Fichero SEPA'],[r=>r.d.fecha||'',r=>r.d.estado||'',r=>money(r.d.total||0),r=>r.d.sepa_fichero||'—'],'remesa_sepa'):h('p',{class:'muted'},'Sin remesas pendientes.')),
+          remRows.length?h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Fecha'),h('th',{},'Estado'),h('th',{},'Total'),h('th',{},'Fichero SEPA'),h('th',{},''))),h('tbody',{},...remRows.map(r=>h('tr',{},h('td',{},r.d.fecha||''),h('td',{},r.d.estado||''),h('td',{},money(r.d.total||0)),h('td',{},r.d.sepa_fichero||'—'),h('td',{},h('button',{class:'btn sm',type:'button',onclick:async()=>{try{const z=await api('remesa_sepa',{body:{id:r.id}});download(z.fichero,'application/xml',z.xml);toast('Fichero SEPA generado','ok');render();}catch(e){toast(e.message,'err');}}},'Descargar XML SEPA'))))))):h('p',{class:'muted'},'Sin remesas pendientes.')),
         h('div',{class:'panel'},h('h2',{},'Facturas emitidas pendientes (adeudo SEPA individual)'),
-          facRows.length?tablaSEPA(facRows,['Número','Concepto','Total','Fichero SEPA'],[r=>r.d.numero||'',r=>r.d.concepto||'',r=>money(r.d.total||0),r=>r.d.sepa_fichero||'—'],'factura_sepa'):h('p',{class:'muted'},'Sin facturas emitidas pendientes.')),
-        h('div',{class:'panel'},h('h2',{},'Cómo funciona'),h('p',{class:'hint'},'El fichero es un adeudo directo SEPA (pain.008.001.02): súbelo al banco para cobrar los recibos. Cada socio necesita IBAN válido, autorización de domiciliación y referencia de mandato (se crea sola si falta). Al cobrar la remesa, GestGam marca las cuotas como pagadas y crea el movimiento en Economía.'))
+          facRows.length?h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Número'),h('th',{},'Concepto'),h('th',{},'Total'),h('th',{},'Fichero SEPA'),h('th',{},''))),h('tbody',{},...facRows.map(r=>h('tr',{},h('td',{},r.d.numero||''),h('td',{},r.d.concepto||''),h('td',{},money(r.d.total||0)),h('td',{},r.d.sepa_fichero||'—'),h('td',{},h('button',{class:'btn sm',type:'button',onclick:async()=>{try{const z=await api('factura_sepa',{body:{id:r.id}});download(z.fichero,'application/xml',z.xml);toast('Fichero SEPA generado','ok');render();}catch(e){toast(e.message,'err');}}},'Descargar XML SEPA'))))))):h('p',{class:'muted'},'Sin facturas emitidas pendientes.')),
+        h('div',{class:'panel'},h('h2',{},'Cómo funciona'),h('p',{class:'hint'},'El fichero es un adeudo directo SEPA (pain.008.001.02): súbelo al banco para cobrar los recibos. Cada socio necesita IBAN válido, autorización de domiciliación y referencia de mandato (registrados en su ficha: referencia y fecha de firma del mandato firmado; GestGam no los inventa). El primer adeudo de cada mandato va como FRST y los siguientes como RCUR. Al cobrar la remesa, GestGam marca las cuotas como pagadas y crea el movimiento en Economía.'))
       );
     }catch(e){ box.replaceChildren(h('div',{class:'panel err'},e.message)); }
   }

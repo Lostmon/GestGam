@@ -43,3 +43,8 @@
     Header set Expires "0"
   </IfModule>
 </FilesMatch>
+
+# 2.3.0: GestGam es un monolito. El JS va INLINE en index.html (no hay
+# app.js separado). El .htaccess del servidor DEBE ser el de la 2.3.0, con
+# script-src 'self' 'unsafe-inline': sin 'unsafe-inline' el navegador bloquea
+# el script inline y la app se queda en «Cargando…» sin error visible.

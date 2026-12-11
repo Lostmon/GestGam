@@ -484,4 +484,11 @@ inp.addEventListener('keydown',e=>{if(e.key==='Enter')send();});
   applyLang();
   botMsg([el('p',null,TXT[chatLang()].hi),chipsRow()]);
 })();
-</script></body></html>
+</script><h2>Correcciones de auditoría (2.3.0)</h2>
+<p><b>Copias y VERI*FACTU.</b> Las copias incluyen las tablas fiscales (formato v3). Al restaurar se verifica la cadena de cada obligado; si la copia trae una cadena rota, la restauración se cancela. Las copias v2 antiguas se restauran como antes.</p>
+<p><b>Mandatos SEPA.</b> La referencia y la fecha deben ser las del mandato firmado, registradas en la ficha del socio. GestGam ya no inventa mandatos. Sin mandato registrado, la generación del fichero SEPA falla con un mensaje claro.</p>
+<p><b>Secuencia SEPA.</b> El primer adeudo de cada mandato va como FRST y los siguientes como RCUR. El primer cobro se marca al cobrar de verdad (remesa cobrada o factura con SEPA pagada), no al generar el fichero.</p>
+<p><b>Validación del fichero SEPA.</b> Cada pain.008 se valida (estructura, importes, mandato, secuencia). Falta la validación contra el XSD y la prueba con el banco: prueba el fichero con tu banco antes de usar recibos reales.</p>
+<p><b>Registro fiscal automático.</b> Con VERI*FACTU activado, crear una factura emitida genera su registro fiscal automáticamente. Las facturas anteriores se generan a mano.</p>
+<p><b>Pendiente.</b> Envío a la AEAT y respuestas, rectificativas, XML fiscal completo y QR, conciliación bancaria, validación XSD y prueba bancaria, pruebas de migración desde 2.1.9. No actives VERI*FACTU en producción hasta probar la copia/restauración con datos fiscales reales.</p>
+</body></html>

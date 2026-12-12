@@ -13,6 +13,14 @@
 - `a_remesa_cobrar()`: exige remesa Enviada con fichero SEPA, salvo cobro manual explícito (`manual=1`, auditado).
 - Docs: `install.php` 2.1.8 → 2.3.1; manual: el enlace de restablecimiento caduca en 1 hora (no 72); «Versión definitiva» → «Versión 2.3.1»; la 2.3.0 queda cerrada.
 
+### Auditoría del commit 3d9a7ce (fecha de cobro SEPA, CORE/B2B, migración VERI*FACTU, LEEME)
+
+- `a_factura_sepa()`: la fecha de cobro es la que elige el usuario junto al botón (`fecha_cobro`, hoy por defecto), validada (no pasada, no anterior a la emisión) y guardada en `sepa_fecha_cobro`. Antes usaba la fecha de emisión de la factura y una factura emitida hace días no podía generar su XML.
+- Mandatos B2B: `sepa_preparar_deudor()` devuelve el `mandato_tipo` (CORE/B2B, validado); `sepa_pain008()` agrupa por esquema y secuencia (un PmtInf por combinación) con `LclInstrm` CORE o B2B. Antes todos los adeudos salían como CORE. Los `MsgId` pasan a `GG-R…` / `GG-F…` para que los identificadores quepan en 35 caracteres con el sufijo de esquema.
+- `db()`: la migración fiscal ya no se traga el error en silencio; lo registra (`error_log` + `VF_MIGRATION_ERROR`) y `vf_esquema_ok()` bloquea las operaciones VERI*FACTU hasta que la migración se complete.
+- LEEME: eliminado el bloque rancio que decía que el JS estaba en `app.js`; la instrucción de despliegue queda única y con la versión 2.3.1.
+- Docs: manual §32 y chatbot actualizados (fecha de cobro de facturas SEPA).
+
 ### Validación del XML SEPA (pain.008.001.02)
 
 - `a_remesa_sepa()` / `a_factura_sepa()` ya pasan `primer` a los adeudos: el primer cobro de un mandato se emite como FRST (antes todos salían como RCUR).

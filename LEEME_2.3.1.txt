@@ -75,15 +75,11 @@ CORRECCIONES DE AUDITORÍA 2.3.0 (ver CHANGELOG)
 - VERI*FACTU: crear una factura emitida genera su registro automáticamente (si está activado).
 - PENDIENTE: envío AEAT, rectificativas, XML+QR, conciliación bancaria, validación XSD y prueba con el banco, migración desde 2.1.9.
 
-CORRECCIÓN «SE QUEDA EN CARGANDO» (2.3.0)
-- El JS ya no va inline: está en app.js. Sube index.html, app.js, api.php y .htaccess de la 2.3.0 y borra los datos del sitio en el navegador.
-- El service worker pasa a caché gestgam-2.3.0 y sirve app.js network-first.
-
 CORRECCIÓN «SE QUEDA EN CARGANDO» (2.3.0) — CAUSA REAL
 - Error de sintaxis en la pantalla SEPA: faltaba un ) en cada tabla (remesas y facturas). Sin ese paréntesis el navegador no parseaba el JS y nada arrancaba. Corregido.
-- MONOLITO: el JS va INLINE en index.html, no hay app.js separado. Sube index.html, api.php y .htaccess de la 2.3.0 y borra los datos del sitio en el navegador.
-- El .htaccess del servidor DEBE ser el de la 2.3.0 (con 'unsafe-inline'), si no el navegador bloquea el script inline y vuelve el «Cargando…».
-- El service worker pasa a caché gestgam-2.3.0.
+- MONOLITO: el JS va INLINE en index.html, no hay app.js separado. Sube index.html, api.php y .htaccess de la 2.3.1 y borra los datos del sitio en el navegador.
+- El .htaccess del servidor DEBE ser el de la 2.3.1 (con 'unsafe-inline'), si no el navegador bloquea el script inline y vuelve el «Cargando…».
+- El service worker pasa a caché gestgam-2.3.1.
 
 VERI*FACTU: XML (2.3.0)
 - Cada registro fiscal genera su XML RegFactu (alta/anulacion) y lo guarda en xml_payload.

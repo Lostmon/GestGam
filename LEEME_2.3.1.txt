@@ -1,3 +1,15 @@
+2.3.1 — CORRECCIÓN 12-12-2026 (sin subir versión)
+- El index.html llevaba un `async` huérfano (línea 1793) que dejó mi inserción
+  del formulario de rectificativa al partir `async function facturaLineasBox`.
+  Al cargar, el script moría ahí: salía "No se pudo arrancar la app:
+  async is not defined" y, si se entraba por "Ir al login", el menú se veía
+  pero todas las rutas daban "Pantalla no encontrada" (SCREENS se registra
+  después de ese punto). Corregido: async huérfano eliminado y async
+  devuelto a facturaLineasBox. Verificado con node --check y ejecución.
+- Al desplegar este zip: subir index.html, api.php y .htaccess (o htaccess.txt
+  renombrado a .htaccess) y pulsar "Forzar recarga limpia" para que el
+  service worker no siga sirviendo la copia rota en caché.
+
 2.3.1 — CACHÉ DEL SERVICE WORKER (2026-12-12)
 - GG_VERSION 2.3.0 → 2.3.1: el service worker usa la caché gestgam-2.3.1 y borra las gestgam-* viejas al activarse. Ningún navegador sigue sirviendo el index.html viejo.
 - Verificado: 75 rutas de api.php → funciones existentes (7 remesas/SEPA); 65 llamadas api('…') del frontend resuelven; chat_test.php responde 404 sin GESTGAM_TESTS=1.

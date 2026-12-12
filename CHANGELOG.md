@@ -13,6 +13,15 @@
 - `a_remesa_cobrar()`: exige remesa Enviada con fichero SEPA, salvo cobro manual explícito (`manual=1`, auditado).
 - Docs: `install.php` 2.1.8 → 2.3.1; manual: el enlace de restablecimiento caduca en 1 hora (no 72); «Versión definitiva» → «Versión 2.3.1»; la 2.3.0 queda cerrada.
 
+### Auditoría del commit 67309ac (máquina de estados SEPA, regeneración tras envío, MsgId 64 bits)
+
+- Máquina de estados de remesa: Preparada → Generada → Enviada → Cobrada → Devuelta, y Anulada desde Preparada/Generada/Enviada. Crear deja la remesa Preparada (antes Pendiente). Generar deja la remesa Generada, no Enviada. Marcar como enviada es la transición a Enviada. Los estados antiguos se normalizan al leer (Pendiente sin fichero → Preparada; con fichero → Generada; con historial, manda la última generación).
+- Regeneración tras el envío bloqueada: si la última generación ya está marcada como enviada, regenerar está bloqueado. Solo como operación excepcional con el motivo (cancelación bancaria, incidencia, etc.), que queda registrado en la remesa (`sepa_incidencias`) y en la auditoría. Lo mismo para facturas.
+- Cobrar exige Enviada + última generación marcada como enviada, salvo cobro manual explícito.
+- El estado de una remesa ya no se puede cambiar directamente (el botón Enviada por `patch` del detalle desaparece; `rec_write` rechaza cambios directos de estado en remesas). Las acciones del detalle usan la máquina de estados.
+- `MsgId` con 8 bytes aleatorios (64 bits) en lugar de 4. Se mantiene la validación de longitud (≤ 35). El comentario ya no afirma unicidad matemática.
+- Docs: manual §32 y chatbot (estados, regeneración) actualizados.
+
 ### Auditoría del commit 2bbe9ab (MsgId único, fichero versionado, historial SEPA)
 
 - `MsgId` único por generación: lleva la generación y 4 bytes aleatorios (`GG-R1-G2-a1b2c3d4`). Dos generaciones nunca comparten `MsgId`, ni en el mismo segundo ni tras restaurar una copia de seguridad. Se mantiene la validación de longitud (≤ 35).

@@ -1,14 +1,9 @@
-2.3.1 — CORRECCIÓN 12-12-2026 (sin subir versión)
-- El index.html llevaba un `async` huérfano (línea 1793) que dejó mi inserción
-  del formulario de rectificativa al partir `async function facturaLineasBox`.
-  Al cargar, el script moría ahí: salía "No se pudo arrancar la app:
-  async is not defined" y, si se entraba por "Ir al login", el menú se veía
-  pero todas las rutas daban "Pantalla no encontrada" (SCREENS se registra
-  después de ese punto). Corregido: async huérfano eliminado y async
-  devuelto a facturaLineasBox. Verificado con node --check y ejecución.
-- Al desplegar este zip: subir index.html, api.php y .htaccess (o htaccess.txt
-  renombrado a .htaccess) y pulsar "Forzar recarga limpia" para que el
-  service worker no siga sirviendo la copia rota en caché.
+2.3.1 — AUDITORÍA DEL COMMIT 27ecc04 (12-12-2026, sin subir versión)
+- Rectificativas por rec_write(): número correlativo, movimiento económico y registro fiscal en la misma transacción (antes insert_rec directo: factura sin número, sin movimiento y sin registro fiscal).
+- Ajustes VERI*FACTU devueltos por settings_all(): ya no se sobrescribe la configuración al guardar otros ajustes.
+- Respuesta AEAT interpretada: aceptado / aceptado con errores / rechazado / respuesta recibida. Un HTTP 2xx ya no se presenta como "enviado".
+- Migración fiscal: error registrado y operaciones VERI*FACTU bloqueadas si faltan tablas (vf_esquema_ok).
+- Devolución parcial todo-o-nada y R2 única por original (R1/R3/R4/R5 son por diferencias).
 
 2.3.1 — CACHÉ DEL SERVICE WORKER (2026-12-12)
 - GG_VERSION 2.3.0 → 2.3.1: el service worker usa la caché gestgam-2.3.1 y borra las gestgam-* viejas al activarse. Ningún navegador sigue sirviendo el index.html viejo.

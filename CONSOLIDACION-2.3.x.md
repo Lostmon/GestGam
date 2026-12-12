@@ -9,13 +9,14 @@ esto esté cerrado.
 
 - En 2.3.x solo entran correcciones de estabilidad, seguridad,
   integridad y documentación. Nada de módulos nuevos.
-- La 2.3.1 sigue siendo la candidata a estable (aún sin commit).
+- La 2.3.1 es la candidata a estable (commit 27ecc04).
   Si la consolidación exige cambios con impacto, se decide entonces
   si se mantienen en 2.3.1 o se sube versión. No se sube versión
   sin decirlo explícitamente.
-- Todo lo que no esté en este plan queda fuera: ni envío AEAT en
-  producción, ni rectificativas R1-R5, ni QR, ni pantalla de admin
-  VeriFactu, salvo que una prueba de este plan lo exija.
+- Rectificativas R1-R5, QR, historial de envíos y envío AEAT ya
+  están en la 2.3.1 (commit 27ecc04), así que quedan DENTRO de
+  la consolidación: la batería de regresión y la auditoría los
+  cubren. Lo que sigue fuera: módulos nuevos.
 
 ## 2. VeriFactu: de «en desarrollo» a «estable y verificado»
 
@@ -37,6 +38,16 @@ las pruebas de esta sección pasen.
       la copia en vez de silenciarse).
 - [ ] Ajustar el manual a lo que realmente hace la versión
       (ni más ni menos).
+- [x] Auditoría del commit 27ecc04 (cuatro puntos): rectificativas
+      creadas por rec_write (número, movimiento, registro fiscal);
+      ajustes VERI*FACTU devueltos por settings_all; respuesta AEAT
+      interpretada (aceptado / aceptado con errores / rechazado /
+      respuesta recibida, nunca "enviado" por un HTTP 2xx);
+      migración fiscal con error registrado y operaciones
+      bloqueadas si faltan tablas (vf_esquema_ok).
+- [x] Devolución parcial todo-o-nada (falla si algún ID no
+      existe, no es de la remesa o no está pagado) y R2 única
+      por original (R1/R3/R4/R5 son por diferencias).
 
 ## 3. SEPA: de «genera XML» a «el banco lo acepta»
 

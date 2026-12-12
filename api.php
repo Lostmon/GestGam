@@ -127,7 +127,9 @@ function db():PDO{
       foreach($GLOBALS['vf_sql'] as $s) $p->exec($s);
       $p->exec('PRAGMA user_version=4');
     }
-  }catch(Throwable $e){}
+  }catch(Throwable $e){ error_log('GestGam migración fiscal fallida: '.$e->getMessage()); $GLOBALS['vf_esquema_ok']=false; }
+  /* Verificación: las tablas fiscales deben existir. Si faltan, las operaciones VERI*FACTU quedan bloqueadas (verifactu_activo / vf_esquema_ok) en vez de fallar a medias. Durante la instalación (GG_INSTALLING) las tablas aún no existen y es normal: las crea migrate(). */
+  if(!defined('GG_INSTALLING')&&($GLOBALS['vf_esquema_ok']??true)&&(int)$p->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('verifactu_records','verifactu_chain','verifactu_events','verifactu_queue')")->fetchColumn()<4){ error_log('GestGam migración fiscal: faltan tablas VERI*FACTU'); $GLOBALS['vf_esquema_ok']=false; }
   return $p;
 }
 function q(string $sql,array $p=[]):PDOStatement{ $s=db()->prepare($sql); $s->execute($p); if(preg_match('/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i',$sql)) $GLOBALS['gg_rec_cache']=[]; return $s; }
@@ -829,7 +831,9 @@ function sepa_txt(string $s,int $max):string{
 }
 function sepa_normalizar_iban(string $iban):string{ return strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',$iban)); }
 function sepa_validar_iban(string $iban):bool{ $iban=sepa_normalizar_iban($iban); if(!preg_match('/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/',$iban)) return false; /* ISO 13616: los 4 primeros caracteres van al final antes del mod 97. */ $iban=substr($iban,4).substr($iban,0,4); $num=''; foreach(str_split($iban) as $ch){ $num.=ctype_alpha($ch)?(string)(ord($ch)-55):$ch; } $r=0; $n=strlen($num); for($i=0;$i<$n;$i++) $r=($r*10+(int)$num[$i])%97; return $r===1; }
-function verifactu_activo():bool{ return setting('verifactu_enabled','0')==='1'; }
+/* Estado del esquema fiscal: false si la migración de db() falló o faltan tablas VERI*FACTU. Si db() aún no ha corrido, se comprueba directo (sin silenciar errores). */
+function vf_esquema_ok():bool{ if(isset($GLOBALS['vf_esquema_ok'])) return (bool)$GLOBALS['vf_esquema_ok']; try{ return (int)qv("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('verifactu_records','verifactu_chain','verifactu_events','verifactu_queue')")==4; }catch(Throwable $e){ return false; } }
+function verifactu_activo():bool{ return setting('verifactu_enabled','0')==='1'&&vf_esquema_ok(); }
 /* ---------- VERI*FACTU Fase 3: motor fiscal y encadenamiento ----------
    Huellas segun la especificacion tecnica de AEAT (Orden HAC/1177/2024):
    alta = 8 campos, anulacion = 5 campos, evento = 9 campos, siempre
@@ -1293,6 +1297,18 @@ function a_verifactu_xml(array $in,array $u){ need($u,['Admin']);
    exige envío real activado en Ajustes, endpoint https y certificado
    digital configurado; sin eso falla con el motivo, nunca finge un envío.
    Cada intento queda registrado en verifactu_envios. */
+/* Interpreta la respuesta de la AEAT (RegFactu). Un HTTP 2xx NO es aceptación fiscal: la respuesta puede traer un rechazo o errores de validación. Sin marcadores reconocibles no se afirma aceptación: se devuelve 'respuesta_recibida'. */
+function verifactu_interpretar_respuesta(string $resp):array{
+  if(stripos($resp,'<Fault')!==false||stripos($resp,'faultstring')!==false) return ['estado'=>'rechazado','interpretacion'=>'AEAT: error de comunicación (SOAP Fault)','nivel'=>'err'];
+  $errores=[]; if(preg_match_all('/CodigoErrorRegistro[^0-9]*([0-9]+)/i',$resp,$m)) $errores=$m[1];
+  if(preg_match_all('/<DescripcionErrorRegistro[^>]*>(.*?)<\/DescripcionErrorRegistro>/is',$resp,$m2)) foreach($m2[1] as $t) if(trim(strip_tags($t))!=='') $errores[]=trim(strip_tags($t));
+  $plano=html_entity_decode(strip_tags($resp),ENT_QUOTES,'UTF-8');
+  $tiene=fn($p)=>stripos($plano,$p)!==false;
+  if($tiene('Incorrecto')||$tiene('Rechazado')||$tiene('Rechazada')||!empty($errores)) return ['estado'=>'rechazado','interpretacion'=>'AEAT: registro rechazado'.(!empty($errores)?' ('.implode(', ',array_slice($errores,0,3)).')':''),'nivel'=>'err'];
+  if($tiene('AceptadoConErrores')||$tiene('AceptadaConErrores')) return ['estado'=>'aceptado_con_errores','interpretacion'=>'AEAT: aceptado con errores (revisa el historial)','nivel'=>'warn'];
+  if($tiene('Correcto')||$tiene('Aceptado')||$tiene('Aceptada')) return ['estado'=>'aceptado','interpretacion'=>'AEAT: registro aceptado','nivel'=>'ok'];
+  return ['estado'=>'respuesta_recibida','interpretacion'=>'AEAT: respuesta recibida, sin confirmación de aceptación legible','nivel'=>'warn'];
+}
 function a_verifactu_enviar(array $in,array $u){
   need($u,['Admin']);
   $rid=(int)($in['id']??0); if(!$rid) fail('Registro no indicado',422);
@@ -1307,6 +1323,7 @@ function a_verifactu_enviar(array $in,array $u){
     q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,'','validado',null,'Validación local del XML: correcto. No se ha enviado nada a la AEAT.',time()]);
     return ['ok'=>true,'estado'=>'validado','aviso'=>'Validación local: el XML es correcto. NO se ha enviado nada a la AEAT.'];
   }
+  if(!vf_esquema_ok()) fail('El esquema fiscal está incompleto (faltan tablas VERI*FACTU). Revisa Copias y estado antes de enviar.',500);
   if(setting('verifactu_envio_real','0')!=='1') fail('El envío real está desactivado. Actívalo en Ajustes y vuelve a intentarlo.',422);
   $endpoint=setting('verifactu_endpoint','');
   if($endpoint===''||stripos($endpoint,'https://')!==0) fail('Configura el endpoint oficial de la AEAT en Ajustes (https).',422);
@@ -1328,12 +1345,14 @@ function a_verifactu_enviar(array $in,array $u){
   $http=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
   $err=$resp===false?(string)curl_error($ch):'';
   curl_close($ch);
-  $estado=($resp!==false&&$http>=200&&$http<300)?'enviado':'error';
-  q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,$estado,$http,substr((string)($resp!==false?$resp:$err),0,2000),time()]);
-  if($resp===false) fail('Envío a AEAT fallido: '.$err,502);
-  if($http<200||$http>=300) fail('La AEAT respondió con HTTP '.$http,502);
-  audit('verifactu_enviar','verifactu_records',$rid,['http'=>$http],$u);
-  return ['ok'=>true,'estado'=>'enviado','http'=>$http];
+  if($resp===false){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',0,substr($err,0,2000),time()]); fail('Envío a AEAT fallido: '.$err,502); }
+  if($http<200||$http>=300){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',$http,substr((string)$resp,0,2000),time()]); fail('La AEAT respondió con HTTP '.$http,502); }
+  /* HTTP 2xx no es aceptación fiscal: se interpreta el contenido y se guarda el estado fiscal real (aceptado / aceptado con errores / rechazado / respuesta recibida). El estado 'enviado' ya no se usa: presentaba como aceptado lo que solo se había transmitido. */
+  $interp=verifactu_interpretar_respuesta((string)$resp);
+  $estado=$interp['estado'];
+  q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,$estado,$http,substr((string)$resp,0,2000),time()]);
+  audit('verifactu_enviar','verifactu_records',$rid,['http'=>$http,'estado_fiscal'=>$estado],$u);
+  return ['ok'=>true,'estado'=>$estado,'interpretacion'=>$interp['interpretacion'],'nivel'=>$interp['nivel'],'http'=>$http,'aviso'=>$interp['interpretacion']];
 }
 function a_verifactu_envios(array $in,array $u){
   need($u,['Admin']);
@@ -1494,11 +1513,17 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
      }
      $base=(float)($d['base']??0); $pct=(float)($d['iva_pct']??21);
       /* Factura rectificativa (R1-R5): exige original y motivo; una
-         base negativa solo es válida como rectificativa. */
+         base negativa solo es válida como rectificativa.
+         Reglas por tipo (Orden HAC/1177/2024): R2 es POR SUSTITUCIÓN
+         (la rectificativa sustituye la factura original completa, así
+         que solo puede existir una R2 por original); R1, R3, R4 y R5
+         son POR DIFERENCIAS (la rectificativa recoge solo la diferencia
+         respecto a la original, y pueden acumularse varias). */
       if(!empty($d['tipo_rectificativa'])){
         if(!in_array($d['tipo_rectificativa'],['R1','R2','R3','R4','R5'],true)) fail('Tipo de rectificativa no válido (R1-R5)',422);
         if(empty($d['rectifica_id'])) fail('La factura rectificativa necesita la factura original',422);
         if(empty(trim((string)($d['motivo_rectificativa']??'')))) fail('La factura rectificativa necesita el motivo',422);
+        if($d['tipo_rectificativa']==='R2'&&$op==='create'){ foreach(rec_all('facturas') as $ex){ if((int)($ex['data']['rectifica_id']??0)===(int)($d['rectifica_id']??0)&&($ex['data']['tipo_rectificativa']??'')==='R2') fail('Ya existe una rectificativa por sustitución (R2) para esta factura',422); } }
       }
       if($base<0&&empty($d['tipo_rectificativa'])) fail('Una base negativa exige una factura rectificativa (R1-R5)',422);
      $d['iva']=round($base*$pct/100,2); $d['total']=round($base+$d['iva'],2);
@@ -2719,7 +2744,9 @@ function a_factura_rectificar(array $in,array $u){
     if(($d['estado']??'')==='Anulada') fail('La factura original está anulada',422);
     if(!empty($d['tipo_rectificativa'])) fail('No se puede rectificar una factura rectificativa',422);
     $nuevo=['tipo'=>'Emitida','serie'=>$d['serie']??'A','fecha'=>date('Y-m-d'),'proveedor_id'=>null,'socio_id'=>(int)($d['socio_id']??0),'cuenta_id'=>(int)($d['cuenta_id']??0),'cliente_nombre'=>(string)($d['cliente_nombre']??''),'cliente_dni'=>(string)($d['cliente_dni']??''),'concepto'=>'Rectificativa de '.($d['serie']??'A').'/'.($d['numero']??'').': '.$motivo,'base'=>$base,'iva_pct'=>(float)($d['iva_pct']??21),'estado'=>'Pendiente','notas'=>'','rectifica_id'=>$fid,'tipo_rectificativa'=>$tipo,'motivo_rectificativa'=>$motivo];
-    $nid=insert_rec('facturas',$nuevo,(int)$u['id']);
+    /* P0 auditoría: la rectificativa se crea por rec_write(), el mismo flujo que cualquier factura: hook() asigna número correlativo y totales, factura_sincronizar_movimiento() crea el movimiento económico y, si VERI*FACTU está activo, se genera el registro fiscal en la misma transacción. insert_rec() directo saltaba todo eso (factura sin número, sin movimiento y sin registro fiscal). */
+    $creado=rec_write('facturas','create',null,$nuevo,$u);
+    $nid=(int)$creado['id'];
     audit('factura_rectificar','facturas',$nid,['original'=>$fid,'tipo'=>$tipo,'base'=>$base],$u);
     return ['ok'=>true,'factura_id'=>$nid];
   });
@@ -2870,6 +2897,8 @@ function a_remesa_devolver_parcial(array $in,array $u){
   return tx(function() use($rid,$ids,$u){
     $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
     $d=$rem['data']; if(($d['estado']??'')!=='Cobrada') fail('Solo se puede devolver una remesa cobrada',422);
+    /* Todo-o-nada: todos los IDs solicitados deben existir, pertenecer a esta remesa y estar pagados. Si alguno no cumple, la operación se rechaza entera: sin devoluciones parciales silenciosas. */
+    foreach(array_keys($ids) as $pid){ $pr=rec_get('pagos',$pid); if(!$pr) fail('El recibo '.$pid.' no existe',422); if((int)($pr['data']['remesa_id']??0)!==$rid) fail('El recibo '.$pid.' no pertenece a esta remesa',422); if(($pr['data']['estado']??'')!=='Pagado') fail('El recibo '.$pid.' no está pagado',422); }
     $n=0; $total=0.0; $sids=[]; $devueltos=[];
     foreach(rec_all('pagos') as $r){
       $x=$r['data'];
@@ -3672,7 +3701,16 @@ function a_user_set_password(array $in,array $u){
 function a_user_logout_all(array $in,array $u){ need($u,['Admin']); $id=(int)($in['id']??0); q('DELETE FROM sessions WHERE user_id=?',[$id]); audit('user_logout_all','users',$id,null,$u); return []; }
 function settings_all():array{
   $d=['org_nombre'=>'Asociación','mail_from'=>'','max_horas_dia'=>'12','retencion_anios'=>'5','require_2fa_privileged'=>'1','app_url'=>'','data_dir'=>''];
-  foreach($d as $k=>$v) $d[$k]=(string)setting($k,$v); $d['data_dir_actual']=data_dir(); $d['data_dir_error']=(string)($GLOBALS['GG_DATA_DIR_ERROR']??'');
+  foreach($d as $k=>$v) $d[$k]=(string)setting($k,$v);
+  /* VERI*FACTU: Ajustes los lee para rellenar los controles. Si no se devuelven, los campos aparecen vacíos y al guardar otros ajustes se sobrescribe la configuración fiscal con valores por defecto. */
+  $d['verifactu_enabled']=(string)setting('verifactu_enabled','0');
+  $d['verifactu_nif']=(string)setting('verifactu_nif','');
+  $d['verifactu_nombre']=(string)setting('verifactu_nombre','');
+  $d['verifactu_entorno']=(string)setting('verifactu_entorno','test');
+  $d['verifactu_modo']=(string)setting('verifactu_modo','verifactu');
+  $d['verifactu_endpoint']=(string)setting('verifactu_endpoint','');
+  $d['verifactu_envio_real']=(string)setting('verifactu_envio_real','0');
+  $d['data_dir_actual']=data_dir(); $d['data_dir_error']=(string)($GLOBALS['GG_DATA_DIR_ERROR']??'');
   $d['data_en_webroot']=!empty($GLOBALS['GG_DATA_IN_WEBROOT']);
   $doc=!empty($_SERVER['DOCUMENT_ROOT'])?realpath($_SERVER['DOCUMENT_ROOT']):false;
   $d['migracion_sugerida']=$doc?dirname($doc).'/gestgam_data':'';

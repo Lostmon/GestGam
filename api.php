@@ -429,10 +429,10 @@ function schema():array{
   $ST=['Admin','Editor']; $ALL=['Admin','Editor','Voluntario','Socio','Lector']; $W=['Admin','Editor','Voluntario','Socio'];
   $S=[
   'socios'=>['l'=>'Socios','sens'=>1,'title'=>['nombre','apellidos'],'f'=>[
-     'nombre'=>$s('Nombre',80,1),'apellidos'=>$s('Apellidos',120,1),'dni'=>$dni('DNI/NIE'),'email'=>$em('Email'),'telefono'=>$ph('Teléfono'),
+     'nombre'=>$s('Nombre',80,1),'apellidos'=>$s('Apellidos',120,1),'dni'=>$nif('DNI/NIE/CIF'),'email'=>$em('Email'),'telefono'=>$ph('Teléfono'),
      'direccion'=>$s('Dirección',160),'cp'=>$s('C.P.',10),'poblacion'=>$s('Población',80),'fecha_alta'=>$d('Fecha de alta'),
      'estado'=>$en('Estado',['Alta','Pendiente','Baja'],'Alta',1),'fecha_baja'=>$d('Fecha de baja'),
-     'periodicidad'=>$en('Cuota',['Anual','Exento'],'Anual'),'cuota'=>$n('Importe cuota (€)',0,5000),'iban'=>$s('IBAN',34),'domiciliacion'=>$b('Autoriza domiciliación'),'bic'=>$s('BIC',11),'mandato_ref'=>$s('Referencia del mandato SEPA',35),'mandato_fecha'=>$d('Fecha de firma del mandato'),'mandato_tipo'=>$en('Tipo de mandato',['CORE','B2B'],'CORE'),
+     'periodicidad'=>$en('Cuota',['Anual','Exento'],'Anual'),'cuota'=>$n('Importe cuota (€)',0,5000),'iban'=>$s('IBAN',34),'domiciliacion'=>$b('Autoriza domiciliación'),'bic'=>$s('BIC',11),'mandato_ref'=>$s('Referencia del mandato SEPA',35),'mandato_fecha'=>$d('Fecha de firma del mandato'),'tipo_deudor'=>$en('Tipo de deudor',['Persona','Empresa'],'Persona'),'mandato_tipo'=>$en('Tipo de mandato',['CORE','B2B'],'CORE'),
      'grupos'=>$refs('Grupos','grupos'),'roles'=>$ms('Roles',['Socio','Voluntario','Junta']),
      'consentimiento'=>$b('Consentimiento RGPD'),'consentimiento_fecha'=>$d('Fecha del consentimiento'),
      'notas'=>$x('Notas administrativas (nunca datos de salud)',500),'anonimizado'=>$b('Anonimizado')],
@@ -1132,12 +1132,13 @@ function sepa_validar_pain008(string $xml):void{
   if((int)$nb!==$totTx) fail('Fichero SEPA no válido: NbOfTxs no coincide con los adeudos',422);
   if($ctrl!==number_format($totCent/100,2,'.','')) fail('Fichero SEPA no válido: CtrlSum no coincide',422);
 }
-function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro):string{
+function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro,string $baseId):string{
   $e=function($s){ return htmlspecialchars(sepa_txt((string)$s,140),ENT_XML1,'UTF-8'); };
   /* El generador es la última puerta antes del banco: no emite XML que
      sepa inválido. La validación de salida (sepa_validar_pain008)
      vuelve a comprobarlo todo sobre el documento generado. */
   if($msgId===''||mb_strlen($msgId,'UTF-8')>35) fail('Fichero SEPA no válido: MsgId vacío o mayor de 35 caracteres',422);
+  if(!preg_match('/^[RF][0-9]+$/',$baseId)) fail('Fichero SEPA no válido: identificador base no válido',422);
   $dtc=DateTime::createFromFormat('Y-m-d',$fechaCobro); if(!$dtc||$dtc->format('Y-m-d')!==$fechaCobro) fail('Fichero SEPA no válido: fecha de cobro no válida',422);
   if($fechaCobro<date('Y-m-d')) fail('Fichero SEPA no válido: la fecha de cobro ('.$fechaCobro.') es anterior a hoy; el banco la rechazará',422);
   if(sepa_txt((string)($ac['nombre']??''),70)==='') fail('Fichero SEPA no válido: nombre del acreedor vacío',422);
@@ -1165,13 +1166,18 @@ function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro):str
      no al generar el fichero. */
   $grupos=[];
   foreach($txs as $t){ $esq=strtoupper((string)($t['esquema']??'CORE')); $grupos[$esq.'-'.(empty($t['primer'])?'RCUR':'FRST')][]=$t; }
+  /* Identificadores independientes por nivel (Max35Text): PmtInfId,
+     InstrId y EndToEndId se construyen desde la base (R1 / F7), no
+     desde el MsgId, para que nunca desborden por la longitud del
+     MsgId. Se validan ANTES de construir el XML. */
+  foreach($grupos as $clave=>$g){ [$esq,$seq]=explode('-',$clave,2); $pid='GG-P'.$baseId.'-'.$esq.'-'.$seq; if(mb_strlen($pid,'UTF-8')>35) fail('Fichero SEPA no válido: PmtInfId mayor de 35 caracteres',422); $iid='GG-I'.$baseId.'-'.$esq.'-'.$seq.'-'.count($g); if(mb_strlen($iid,'UTF-8')>35) fail('Fichero SEPA no válido: InstrId mayor de 35 caracteres',422); }
   foreach(['CORE','B2B'] as $esq){ foreach(['FRST','RCUR'] as $seq){ $g=$grupos[$esq.'-'.$seq]??[]; if(!$g) continue;
     $gs=0.0; foreach($g as $t) $gs+=(float)($t['importe']??0); $gsF=number_format($gs,2,'.',''); $gn=count($g);
-    $x.='    <PmtInf><PmtInfId>'.$e($msgId.'-'.$esq.'-'.$seq).'</PmtInfId><PmtMtd>DD</PmtMtd><BtchBookg>false</BtchBookg><NbOfTxs>'.$gn.'</NbOfTxs><CtrlSum>'.$gsF.'</CtrlSum><PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl><LclInstrm><Cd>'.$esq.'</Cd></LclInstrm><SeqTp>'.$seq.'</SeqTp></PmtTpInf><ReqdColltnDt>'.$e($fechaCobro).'</ReqdColltnDt><Cdtr><Nm>'.$e(sepa_txt($ac['nombre'],70)).'</Nm></Cdtr><CdtrAcct><Id><IBAN>'.$e($ac['iban']).'</IBAN></Id></CdtrAcct>';
+    $x.='    <PmtInf><PmtInfId>'.$e('GG-P'.$baseId.'-'.$esq.'-'.$seq).'</PmtInfId><PmtMtd>DD</PmtMtd><BtchBookg>false</BtchBookg><NbOfTxs>'.$gn.'</NbOfTxs><CtrlSum>'.$gsF.'</CtrlSum><PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl><LclInstrm><Cd>'.$esq.'</Cd></LclInstrm><SeqTp>'.$seq.'</SeqTp></PmtTpInf><ReqdColltnDt>'.$e($fechaCobro).'</ReqdColltnDt><Cdtr><Nm>'.$e(sepa_txt($ac['nombre'],70)).'</Nm></Cdtr><CdtrAcct><Id><IBAN>'.$e($ac['iban']).'</IBAN></Id></CdtrAcct>';
     if($ac['bic']!=='') $x.='<CdtrAgt><FinInstnId><BIC>'.$e($ac['bic']).'</BIC></FinInstnId></CdtrAgt>';
     $x.='<ChrgBr>SLEV</ChrgBr><CdtrSchmeId><Id><PrvtId><Othr><Id>'.$e(sepa_txt($ac['id'],35)).'</Id><SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id></CdtrSchmeId>'."\n";
     foreach($g as $k=>$t){ $imp=number_format((float)($t['importe']??0),2,'.','');
-      $x.='    <DrctDbtTxInf><PmtId><InstrId>'.$e($msgId.'-'.$esq.'-'.$seq.'-'.($k+1)).'</InstrId><EndToEndId>'.$e($msgId.'-'.$esq.'-'.$seq.'-'.($k+1)).'</EndToEndId></PmtId><InstdAmt Ccy="EUR">'.$imp.'</InstdAmt><DrctDbtTx><MndtRltdInf><MndtId>'.$e(sepa_txt($t['mandato'],35)).'</MndtId><DtOfSgntr>'.(string)($t['fecha']??date('Y-m-d')).'</DtOfSgntr><AmdmntInd>false</AmdmntInd></MndtRltdInf></DrctDbtTx>';
+      $x.='    <DrctDbtTxInf><PmtId><InstrId>'.$e('GG-I'.$baseId.'-'.$esq.'-'.$seq.'-'.($k+1)).'</InstrId><EndToEndId>'.$e('GG-I'.$baseId.'-'.$esq.'-'.$seq.'-'.($k+1)).'</EndToEndId></PmtId><InstdAmt Ccy="EUR">'.$imp.'</InstdAmt><DrctDbtTx><MndtRltdInf><MndtId>'.$e(sepa_txt($t['mandato'],35)).'</MndtId><DtOfSgntr>'.(string)($t['fecha']??date('Y-m-d')).'</DtOfSgntr><AmdmntInd>false</AmdmntInd></MndtRltdInf></DrctDbtTx>';
       if(!empty($t['bic'])) $x.='<DbtrAgt><FinInstnId><BIC>'.$e($t['bic']).'</BIC></FinInstnId></DbtrAgt>';
       $x.='<Dbtr><Nm>'.$e(sepa_txt($t['nombre'],70)).'</Nm></Dbtr><DbtrAcct><Id><IBAN>'.$e($t['iban']).'</IBAN></Id></DbtrAcct><RmtInf><Ustrd>'.$e(sepa_txt((string)($t['concepto']??''),140)===''?'CUOTA':(string)($t['concepto']??'')).'</Ustrd></RmtInf></DrctDbtTxInf>'."\n"; }
     $x.='    </PmtInf>'."\n";
@@ -1191,6 +1197,7 @@ function sepa_preparar_deudor(array $sd,int $sid):array{
   if($mref===''||$mfecha==='') fail('El socio no tiene mandato SEPA registrado: indica la referencia del mandato firmado y su fecha de firma en su ficha',422);
   $tipo=strtoupper((string)($sd['mandato_tipo']??'CORE'));
   if(!in_array($tipo,['CORE','B2B'],true)) fail('El socio tiene un tipo de mandato no válido ('.$tipo.'): debe ser CORE o B2B',422);
+  if($tipo==='B2B'&&($sd['tipo_deudor']??'Persona')!=='Empresa') fail('El socio tiene un mandato B2B pero está registrado como Persona: B2B es solo para empresas. Cambia el tipo de deudor a Empresa o el mandato a CORE.',422);
   return ['mandato'=>sepa_txt($mref,35),'fecha'=>$mfecha,'iban'=>$iban,'bic'=>strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',(string)($sd['bic']??''))),'primer'=>empty($sd['sepa_primer_cobro']),'esquema'=>$tipo];
 }
 function factura_sincronizar_movimiento(array $d,int $fid,int $uid):void{
@@ -1219,9 +1226,13 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
   switch($col){
   case 'socios':
     foreach(rec_all('socios') as $r){ if($r['id']===$id) continue; $x=$r['data'];
-      if(!empty($d['dni'])&&($x['dni']??null)===$d['dni']) fail('Ya existe un socio con ese DNI/NIE',409);
+      if(!empty($d['dni'])&&($x['dni']??null)===$d['dni']) fail('Ya existe un socio con ese DNI/NIE/CIF',409);
       if(!empty($d['email'])&&($x['email']??null)===$d['email']) fail('Ya existe un socio con ese email',409); }
     if(($d['estado']??'')==='Baja'){ if(empty($d['fecha_baja'])) $d['fecha_baja']=$old['fecha_baja']??$today; } else unset($d['fecha_baja']);
+    /* B2B es solo para empresas: un socio Persona no puede tener mandato
+       B2B. El tipo por defecto es Persona, así que un socio existente con
+       B2B debe pasar a Empresa para seguir generándolo. */
+    if(strtoupper((string)($d['mandato_tipo']??'CORE'))==='B2B'&&($d['tipo_deudor']??'Persona')!=='Empresa') fail('El socio tiene un mandato B2B pero está registrado como Persona: B2B es solo para empresas. Cambia el tipo de deudor a Empresa o el mandato a CORE.',422);
     if(!empty($old['anonimizado'])) $d['anonimizado']=true;
     /* Fase 1: capacidad. Al añadir un grupo al socio, el grupo debe tener plaza libre. */
     $nuevos=array_diff(array_map('intval',(array)($d['grupos']??[])),array_map('intval',(array)($old['grupos']??[])));
@@ -2556,7 +2567,7 @@ function a_remesa_crear(array $in,array $u){   need($u,PRIV);   $cuenta=(int)($i
       $txs[]=['mandato'=>$m['mandato'],'fecha'=>$m['fecha'],'primer'=>$m['primer'],'esquema'=>$m['esquema'],'nombre'=>trim((string)($s['data']['nombre']??'').' '.(string)($s['data']['apellidos']??'')),'iban'=>$m['iban'],'bic'=>$m['bic'],'importe'=>(float)($x['importe']??0),'concepto'=>(string)($x['concepto']??'Cuota')]; }
     if($errores) fail('No se puede generar el fichero SEPA: '.implode('; ',$errores),422);
     if(!$txs) fail('La remesa no tiene recibos pendientes',422);
-    $msgId='GG-R'.$rid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$txs,$msgId,(string)($d['fecha']??date('Y-m-d')));
+    $msgId='GG-R'.$rid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$txs,$msgId,(string)($d['fecha']??date('Y-m-d')),'R'.$rid);
     $fn='sepa-remesa-'.$rid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); if(($d['estado']??'')==='Pendiente') $d['estado']='Enviada';
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
     audit('remesa_sepa','remesas',$rid,['fichero'=>$fn,'recibos'=>count($txs),'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId],$u);
@@ -2585,7 +2596,7 @@ function a_factura_sepa(array $in,array $u){
     $dtfc=DateTime::createFromFormat('Y-m-d',$fc); if(!$dtfc||$dtfc->format('Y-m-d')!==$fc) fail('Fecha de cobro no válida (AAAA-MM-DD)',422);
     if($fc<date('Y-m-d')) fail('La fecha de cobro ('.$fc.') es anterior a hoy; elige hoy o una fecha futura',422);
     $em=(string)($d['fecha']??''); if($em!==''&&$fc<$em) fail('La fecha de cobro ('.$fc.') es anterior a la fecha de emisión de la factura ('.$em.')',422);
-    $msgId='GG-F'.$fid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$tx,$msgId,$fc);
+    $msgId='GG-F'.$fid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$tx,$msgId,$fc,'F'.$fid);
     $fn='sepa-factura-'.$fid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_fecha_cobro']=$fc;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
     audit('factura_sepa','facturas',$fid,['fichero'=>$fn,'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'fecha_cobro'=>$fc],$u);
@@ -2697,7 +2708,7 @@ function a_importar_socios(array $in,array $u){
       foreach(['nombre','apellidos','dni','email','telefono','direccion','cp','poblacion','fecha_alta','cuota'] as $k) if(isset($row[$k])) $raw[$k]=$row[$k];
       $raw['consentimiento']=in_array(strtolower(trim((string)($row['consentimiento']??''))),['1','si','sí','true','x'],true);
       $d=build_data($S,$raw);
-      if(!empty($d['dni'])){ if(isset($seenD[$d['dni']])) fail('DNI/NIE duplicado',409); $seenD[$d['dni']]=1; }
+      if(!empty($d['dni'])){ if(isset($seenD[$d['dni']])) fail('DNI/NIE/CIF duplicado',409); $seenD[$d['dni']]=1; }
       if(!empty($d['email'])){ if(isset($seenE[$d['email']])) fail('Email duplicado',409); $seenE[$d['email']]=1; }
       if(!empty($d['consentimiento'])) $d['consentimiento_fecha']=$today;
       $ok[]=$d;

@@ -13,6 +13,12 @@
 - `a_remesa_cobrar()`: exige remesa Enviada con fichero SEPA, salvo cobro manual explícito (`manual=1`, auditado).
 - Docs: `install.php` 2.1.8 → 2.3.1; manual: el enlace de restablecimiento caduca en 1 hora (no 72); «Versión definitiva» → «Versión 2.3.1»; la 2.3.0 queda cerrada.
 
+### Auditoría del commit f8f31a6 (identificadores SEPA, B2B solo para empresas)
+
+- Identificadores SEPA independientes por nivel: `PmtInfId`, `InstrId` y `EndToEndId` se construyen desde la base (`R1` / `F7`), no desde el `MsgId`, para que nunca desborden el límite de 35 caracteres por la longitud del `MsgId`. Se validan antes de construir el XML (además del validador de salida).
+- B2B solo para empresas: los socios tienen `Tipo de deudor` (Persona/Empresa, por defecto Persona) y el campo DNI admite CIF (`DNI/NIE/CIF`). Un mandato B2B en un socio Persona se bloquea al guardar y al generar el fichero SEPA.
+- Docs: manual §32 y chatbot actualizados (B2B y tipos de deudor).
+
 ### Auditoría del commit 3d9a7ce (fecha de cobro SEPA, CORE/B2B, migración VERI*FACTU, LEEME)
 
 - `a_factura_sepa()`: la fecha de cobro es la que elige el usuario junto al botón (`fecha_cobro`, hoy por defecto), validada (no pasada, no anterior a la emisión) y guardada en `sepa_fecha_cobro`. Antes usaba la fecha de emisión de la factura y una factura emitida hace días no podía generar su XML.

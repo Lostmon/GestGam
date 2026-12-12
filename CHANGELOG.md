@@ -13,6 +13,13 @@
 - `a_remesa_cobrar()`: exige remesa Enviada con fichero SEPA, salvo cobro manual explícito (`manual=1`, auditado).
 - Docs: `install.php` 2.1.8 → 2.3.1; manual: el enlace de restablecimiento caduca en 1 hora (no 72); «Versión definitiva» → «Versión 2.3.1»; la 2.3.0 queda cerrada.
 
+### Auditoría del commit 2bbe9ab (MsgId único, fichero versionado, historial SEPA)
+
+- `MsgId` único por generación: lleva la generación y 4 bytes aleatorios (`GG-R1-G2-a1b2c3d4`). Dos generaciones nunca comparten `MsgId`, ni en el mismo segundo ni tras restaurar una copia de seguridad. Se mantiene la validación de longitud (≤ 35).
+- Nombre de fichero versionado: `sepa-remesa-1-G2-2026-12-12.xml` (la generación 1 no lleva sufijo, como en los identificadores). Dos generaciones del mismo día ya no se llaman igual.
+- Historial de generaciones: cada remesa/factura guarda su historial (número, fecha, usuario, `MsgId`, fichero, SHA-256 y estado: generado, enviado o sustituido). La anterior queda sustituida al generar una nueva; la enviada se conserva como enviada. Panel Historial en Economía → SEPA y botón Marcar como enviado.
+- Docs: manual §32 y chatbot (historial) actualizados.
+
 ### Auditoría del commit 90f7a97 (regeneración SEPA, importación tipo_deudor)
 
 - Política de regeneración SEPA: cada regeneración explícita es una presentación NUEVA con identificadores distintos (generación 1, 2, 3…: `R1`, `R1-G2`…). El frontend pide confirmación antes de regenerar y avisa de que solo se debe subir al banco el último fichero. Un fichero generado antes de este cambio cuenta como generación 1, así que su regeneración es la 2.

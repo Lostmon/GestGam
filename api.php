@@ -2579,10 +2579,17 @@ function a_remesa_crear(array $in,array $u){   need($u,PRIV);   $cuenta=(int)($i
        dos veces). */
     $prev=(int)($d['sepa_generacion']??0); if(!$prev&&!empty($d['sepa_fichero'])) $prev=1; $gen=$prev+1;
     $base='R'.$rid.($gen>1?'-G'.$gen:'');
-    $msgId='GG-R'.$rid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$txs,$msgId,(string)($d['fecha']??date('Y-m-d')),$base);
-    $fn='sepa-remesa-'.$rid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_generacion']=$gen; if(($d['estado']??'')==='Pendiente') $d['estado']='Enviada';
+    /* MsgId único por generación: la generación + 4 bytes aleatorios
+       garantizan que dos generaciones no compartan MsgId ni siquiera
+       en el mismo segundo o tras restaurar una copia de seguridad. */
+    $msgId='GG-R'.$rid.($gen>1?'-G'.$gen:'').'-'.bin2hex(random_bytes(4)); $xml=sepa_pain008($ac,$txs,$msgId,(string)($d['fecha']??date('Y-m-d')),$base);
+    $fn='sepa-remesa-'.$rid.($gen>1?'-G'.$gen:'').'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_generacion']=$gen; if(($d['estado']??'')==='Pendiente') $d['estado']='Enviada';
+    /* Historial de generaciones: la anterior (si no se envió) queda
+       sustituida. La enviada se conserva como enviada. */
+    $hist=is_array($d['sepa_historial']??null)?$d['sepa_historial']:[]; foreach($hist as &$h){ if(($h['estado']??'')==='generado') $h['estado']='sustituido'; } unset($h);
+    $hist[]=['gen'=>$gen,'fecha'=>date('Y-m-d H:i:s'),'usuario'=>(string)($u['email']??('Usuario '.(int)($u['id']??0))),'msgid'=>$msgId,'fichero'=>$fn,'sha256'=>hash('sha256',$xml),'estado'=>'generado']; $d['sepa_historial']=$hist;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
-    audit('remesa_sepa','remesas',$rid,['fichero'=>$fn,'recibos'=>count($txs),'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'generacion'=>$gen],$u);
+    audit('remesa_sepa','remesas',$rid,['fichero'=>$fn,'recibos'=>count($txs),'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'generacion'=>$gen,'sha256'=>hash('sha256',$xml)],$u);
     return ['fichero'=>$fn,'xml'=>$xml,'recibos'=>count($txs)];
   });
 }
@@ -2613,11 +2620,38 @@ function a_factura_sepa(array $in,array $u){
        distintos (F7, F7-G2, F7-G3…). Sube al banco solo el último. */
     $prev=(int)($d['sepa_generacion']??0); if(!$prev&&!empty($d['sepa_fichero'])) $prev=1; $gen=$prev+1;
     $base='F'.$fid.($gen>1?'-G'.$gen:'');
-    $msgId='GG-F'.$fid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$tx,$msgId,$fc,$base);
-    $fn='sepa-factura-'.$fid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_generacion']=$gen; $d['sepa_fecha_cobro']=$fc;
+    /* MsgId único por generación (igual que en remesas). */
+    $msgId='GG-F'.$fid.($gen>1?'-G'.$gen:'').'-'.bin2hex(random_bytes(4)); $xml=sepa_pain008($ac,$tx,$msgId,$fc,$base);
+    $fn='sepa-factura-'.$fid.($gen>1?'-G'.$gen:'').'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_generacion']=$gen; $d['sepa_fecha_cobro']=$fc;
+    $hist=is_array($d['sepa_historial']??null)?$d['sepa_historial']:[]; foreach($hist as &$h){ if(($h['estado']??'')==='generado') $h['estado']='sustituido'; } unset($h);
+    $hist[]=['gen'=>$gen,'fecha'=>date('Y-m-d H:i:s'),'usuario'=>(string)($u['email']??('Usuario '.(int)($u['id']??0))),'msgid'=>$msgId,'fichero'=>$fn,'sha256'=>hash('sha256',$xml),'estado'=>'generado']; $d['sepa_historial']=$hist;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
-    audit('factura_sepa','facturas',$fid,['fichero'=>$fn,'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'fecha_cobro'=>$fc,'generacion'=>$gen],$u);
+    audit('factura_sepa','facturas',$fid,['fichero'=>$fn,'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'fecha_cobro'=>$fc,'generacion'=>$gen,'sha256'=>hash('sha256',$xml)],$u);
     return ['fichero'=>$fn,'xml'=>$xml,'recibos'=>1];
+  });
+}
+function a_remesa_sepa_enviado(array $in,array $u){
+  need($u,PRIV); $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
+  return tx(function() use($rid,$u){
+    $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404); $d=$rem['data'];
+    $hist=is_array($d['sepa_historial']??null)?$d['sepa_historial']:[]; if(!$hist) fail('La remesa no tiene generaciones SEPA',422);
+    $last=&$hist[count($hist)-1]; if(($last['estado']??'')!=='generado') fail('La última generación ya está marcada como '.($last['estado']??''),422);
+    $last['estado']='enviado'; $d['sepa_historial']=$hist;
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
+    audit('remesa_sepa_enviado','remesas',$rid,['generacion'=>$last['gen']??null,'msgid'=>$last['msgid']??''],$u);
+    return ['ok'=>true];
+  });
+}
+function a_factura_sepa_enviado(array $in,array $u){
+  need($u,PRIV); $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422);
+  return tx(function() use($fid,$u){
+    $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404); $d=$f['data'];
+    $hist=is_array($d['sepa_historial']??null)?$d['sepa_historial']:[]; if(!$hist) fail('La factura no tiene generaciones SEPA',422);
+    $last=&$hist[count($hist)-1]; if(($last['estado']??'')!=='generado') fail('La última generación ya está marcada como '.($last['estado']??''),422);
+    $last['estado']='enviado'; $d['sepa_historial']=$hist;
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
+    audit('factura_sepa_enviado','facturas',$fid,['generacion'=>$last['gen']??null,'msgid'=>$last['msgid']??''],$u);
+    return ['ok'=>true];
   });
 }
 function a_remesa_cobrar(array $in,array $u){
@@ -3786,7 +3820,7 @@ function routes():array{
   'tesoreria'=>['a_tesoreria','GET',true],'iban_ver'=>['a_iban_ver','GET',true],
   'remesa_crear'=>['a_remesa_crear','POST',true],
   'certificados_generar'=>['a_certificados_generar','POST',true],'remesa_cobrar'=>['a_remesa_cobrar','POST',true],'remesa_devolver'=>['a_remesa_devolver','POST',true],'remesa_anular'=>['a_remesa_anular','POST',true],
-  'factura_recalcular'=>['a_factura_recalcular','POST',true],'remesa_sepa'=>['a_remesa_sepa','POST',true],'factura_sepa'=>['a_factura_sepa','POST',true],
+  'factura_recalcular'=>['a_factura_recalcular','POST',true],'remesa_sepa'=>['a_remesa_sepa','POST',true],'factura_sepa'=>['a_factura_sepa','POST',true],'remesa_sepa_enviado'=>['a_remesa_sepa_enviado','POST',true],'factura_sepa_enviado'=>['a_factura_sepa_enviado','POST',true],
   'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
   'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],
   'informe_categoria'=>['a_informe_categoria','GET',true],'estadisticas'=>['a_estadisticas','GET',true],'calendario'=>['a_calendario','GET',true],

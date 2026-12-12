@@ -13,6 +13,13 @@
 - `a_remesa_cobrar()`: exige remesa Enviada con fichero SEPA, salvo cobro manual explícito (`manual=1`, auditado).
 - Docs: `install.php` 2.1.8 → 2.3.1; manual: el enlace de restablecimiento caduca en 1 hora (no 72); «Versión definitiva» → «Versión 2.3.1»; la 2.3.0 queda cerrada.
 
+### Auditoría del commit 90f7a97 (regeneración SEPA, importación tipo_deudor)
+
+- Política de regeneración SEPA: cada regeneración explícita es una presentación NUEVA con identificadores distintos (generación 1, 2, 3…: `R1`, `R1-G2`…). El frontend pide confirmación antes de regenerar y avisa de que solo se debe subir al banco el último fichero. Un fichero generado antes de este cambio cuenta como generación 1, así que su regeneración es la 2.
+- Importación CSV de socios: admite `tipo_deudor` (Persona/Empresa, Persona por defecto, normaliza mayúsculas). Un valor distinto lo rechaza la validación del esquema.
+- Migración: los socios que ya tenían mandato B2B quedan bloqueados hasta que se clasifiquen como Empresa (Tipo de deudor). Documentado en el LEEME y en el manual §32.
+- Docs: manual §32, chatbot (regeneración) y LEEME actualizados.
+
 ### Auditoría del commit f8f31a6 (identificadores SEPA, B2B solo para empresas)
 
 - Identificadores SEPA independientes por nivel: `PmtInfId`, `InstrId` y `EndToEndId` se construyen desde la base (`R1` / `F7`), no desde el `MsgId`, para que nunca desborden el límite de 35 caracteres por la longitud del `MsgId`. Se validan antes de construir el XML (además del validador de salida).

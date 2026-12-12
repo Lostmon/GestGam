@@ -1138,7 +1138,7 @@ function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro,stri
      sepa inválido. La validación de salida (sepa_validar_pain008)
      vuelve a comprobarlo todo sobre el documento generado. */
   if($msgId===''||mb_strlen($msgId,'UTF-8')>35) fail('Fichero SEPA no válido: MsgId vacío o mayor de 35 caracteres',422);
-  if(!preg_match('/^[RF][0-9]+$/',$baseId)) fail('Fichero SEPA no válido: identificador base no válido',422);
+  if(!preg_match('/^[RF][0-9]+(-G[0-9]+)?$/',$baseId)) fail('Fichero SEPA no válido: identificador base no válido',422);
   $dtc=DateTime::createFromFormat('Y-m-d',$fechaCobro); if(!$dtc||$dtc->format('Y-m-d')!==$fechaCobro) fail('Fichero SEPA no válido: fecha de cobro no válida',422);
   if($fechaCobro<date('Y-m-d')) fail('Fichero SEPA no válido: la fecha de cobro ('.$fechaCobro.') es anterior a hoy; el banco la rechazará',422);
   if(sepa_txt((string)($ac['nombre']??''),70)==='') fail('Fichero SEPA no válido: nombre del acreedor vacío',422);
@@ -2567,10 +2567,22 @@ function a_remesa_crear(array $in,array $u){   need($u,PRIV);   $cuenta=(int)($i
       $txs[]=['mandato'=>$m['mandato'],'fecha'=>$m['fecha'],'primer'=>$m['primer'],'esquema'=>$m['esquema'],'nombre'=>trim((string)($s['data']['nombre']??'').' '.(string)($s['data']['apellidos']??'')),'iban'=>$m['iban'],'bic'=>$m['bic'],'importe'=>(float)($x['importe']??0),'concepto'=>(string)($x['concepto']??'Cuota')]; }
     if($errores) fail('No se puede generar el fichero SEPA: '.implode('; ',$errores),422);
     if(!$txs) fail('La remesa no tiene recibos pendientes',422);
-    $msgId='GG-R'.$rid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$txs,$msgId,(string)($d['fecha']??date('Y-m-d')),'R'.$rid);
-    $fn='sepa-remesa-'.$rid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); if(($d['estado']??'')==='Pendiente') $d['estado']='Enviada';
+    /* Política de regeneración: cada regeneración explícita es una
+       PRESENTACIÓN NUEVA, no una recuperación del mismo envío. Por eso
+       lleva un contador de generación: la primera generación usa la
+       base R1 (identificadores GG-PR1-…), las siguientes usan
+       R1-G2, R1-G3… (identificadores GG-PR1-G2-…). Un fichero
+       generado antes de este cambio (sin contador) cuenta como
+       generación 1, así que su regeneración es la 2.
+       Sube al banco SOLO el último fichero generado; descarta los
+       anteriores (tienen identificadores distintos y se cobrarían
+       dos veces). */
+    $prev=(int)($d['sepa_generacion']??0); if(!$prev&&!empty($d['sepa_fichero'])) $prev=1; $gen=$prev+1;
+    $base='R'.$rid.($gen>1?'-G'.$gen:'');
+    $msgId='GG-R'.$rid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$txs,$msgId,(string)($d['fecha']??date('Y-m-d')),$base);
+    $fn='sepa-remesa-'.$rid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_generacion']=$gen; if(($d['estado']??'')==='Pendiente') $d['estado']='Enviada';
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
-    audit('remesa_sepa','remesas',$rid,['fichero'=>$fn,'recibos'=>count($txs),'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId],$u);
+    audit('remesa_sepa','remesas',$rid,['fichero'=>$fn,'recibos'=>count($txs),'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'generacion'=>$gen],$u);
     return ['fichero'=>$fn,'xml'=>$xml,'recibos'=>count($txs)];
   });
 }
@@ -2596,10 +2608,15 @@ function a_factura_sepa(array $in,array $u){
     $dtfc=DateTime::createFromFormat('Y-m-d',$fc); if(!$dtfc||$dtfc->format('Y-m-d')!==$fc) fail('Fecha de cobro no válida (AAAA-MM-DD)',422);
     if($fc<date('Y-m-d')) fail('La fecha de cobro ('.$fc.') es anterior a hoy; elige hoy o una fecha futura',422);
     $em=(string)($d['fecha']??''); if($em!==''&&$fc<$em) fail('La fecha de cobro ('.$fc.') es anterior a la fecha de emisión de la factura ('.$em.')',422);
-    $msgId='GG-F'.$fid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$tx,$msgId,$fc,'F'.$fid);
-    $fn='sepa-factura-'.$fid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_fecha_cobro']=$fc;
+    /* Política de regeneración: igual que en remesas (ver a_remesa_sepa):
+       cada regeneración es una presentación nueva con identificadores
+       distintos (F7, F7-G2, F7-G3…). Sube al banco solo el último. */
+    $prev=(int)($d['sepa_generacion']??0); if(!$prev&&!empty($d['sepa_fichero'])) $prev=1; $gen=$prev+1;
+    $base='F'.$fid.($gen>1?'-G'.$gen:'');
+    $msgId='GG-F'.$fid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$tx,$msgId,$fc,$base);
+    $fn='sepa-factura-'.$fid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_generacion']=$gen; $d['sepa_fecha_cobro']=$fc;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
-    audit('factura_sepa','facturas',$fid,['fichero'=>$fn,'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'fecha_cobro'=>$fc],$u);
+    audit('factura_sepa','facturas',$fid,['fichero'=>$fn,'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'fecha_cobro'=>$fc,'generacion'=>$gen],$u);
     return ['fichero'=>$fn,'xml'=>$xml,'recibos'=>1];
   });
 }
@@ -2704,8 +2721,11 @@ function a_importar_socios(array $in,array $u){
   foreach($rows as $i=>$row){
     if(!is_array($row)){ $errs[]=['fila'=>$i+1,'error'=>'Fila no válida']; continue; }
     try{
-      $raw=['estado'=>'Alta','periodicidad'=>'Anual'];
-      foreach(['nombre','apellidos','dni','email','telefono','direccion','cp','poblacion','fecha_alta','cuota'] as $k) if(isset($row[$k])) $raw[$k]=$row[$k];
+      $raw=['estado'=>'Alta','periodicidad'=>'Anual','tipo_deudor'=>'Persona'];
+      foreach(['nombre','apellidos','dni','email','telefono','direccion','cp','poblacion','fecha_alta','cuota','tipo_deudor'] as $k) if(isset($row[$k])) $raw[$k]=$row[$k];
+      /* El CSV es texto libre: 'empresa', 'EMPRESA' o 'Empresa' valen.
+         Un valor que no sea Persona/Empresa lo rechaza build_data. */
+      $raw['tipo_deudor']=ucfirst(strtolower(trim((string)($raw['tipo_deudor']??'Persona'))));
       $raw['consentimiento']=in_array(strtolower(trim((string)($row['consentimiento']??''))),['1','si','sí','true','x'],true);
       $d=build_data($S,$raw);
       if(!empty($d['dni'])){ if(isset($seenD[$d['dni']])) fail('DNI/NIE/CIF duplicado',409); $seenD[$d['dni']]=1; }

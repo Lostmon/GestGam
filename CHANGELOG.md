@@ -1,6 +1,65 @@
+## 2.3.1 — Caché del service worker (2026-12-12)
+
+`GG_VERSION` 2.3.0 → 2.3.1 (`api.php`): el service worker usa la caché `gestgam-2.3.1` y al activarse borra las `gestgam-*` viejas, así que ningún navegador sigue sirviendo el `index.html` viejo. `?ggv=`, aviso de arranque y textos de versión en `index.html` suben a 2.3.1. Verificado: las 75 rutas de `api.php` apuntan a funciones que existen (las 7 de remesas/SEPA incluidas); las 65 llamadas `api('…')` del frontend resuelven; `chat_test.php` responde 404 sin `GESTGAM_TESTS=1`. Pendiente al desplegar: entrar y salir de sesión en Chrome, Firefox y Safari (rechazo de POST sin Origin ni Referer).
+
 ## 2.3.0 — en desarrollo (sin cerrar)
 
 Versión de trabajo abierta tras la 2.1.9. No se cierra ni se sube versión hasta decirlo.
+
+### 2.3.0 — Seguridad: SEPA, IBAN cifrado, restablecer contraseña, certificados, estadísticas Junta, botón sin inline, caché desde GG_VERSION
+
+**SEPA y acentos (`api.php`, `sepa_txt()`).** Nueva `sepa_txt(string $s,int $max)`: mayúsculas, ñ→N, ç→C, vocales con tilde/diéresis a su letra base (catalán incluido: à è é í ï ò ó ú ü, l·l→L-L), solo el juego SEPA (A–Z, 0–9, / - ? : ( ) . , ' + espacio), espacios colapsados y recorte a `$max`. Se aplica en todos los textos del XML (`sepa_pain008`: nombres 70, mandato/id acreedor 35, concepto 140) y en el escape XML (`ENT_XML1`).
+
+**`chat_test.php`.** Sin `GESTGAM_TESTS=1` responde 404 y termina. No se sube a producción (aviso en `LEEME_2.3.0.txt`).
+
+**Restablecer contraseña (`a_request_password_reset`).** Límite por email: máx. 3 solicitudes/hora (`pwdreset`/`em:`), además del de IP. No se emite token nuevo si el de restablecimiento tiene menos de 15 min de vida. El enlace caduca en 1 h (`new_token($uid,1)`; las invitaciones siguen en 72 h). Retardo mínimo constante de 600 ms para igualar tiempos. Si faltan `mail_from` o `app_url`, se audita `reset_no_enviado` con el motivo. La respuesta pública sigue siendo siempre la misma.
+
+**IBAN.** Validación mod 97 al guardar (socios, proveedores, cuentas). Cifrado en reposo con `enc()` y prefijo `ENC:`; se descifra solo al usarlo (remesa, XML, ficha vía `iban_ver`). En listados y exportaciones, enmascarado (••••1234). Ver el completo exige Admin/Editor y audita `iban_visto` (solo el id). Migración idempotente `iban_migrar()` al guardar y en el cron: cifra los IBAN en texto plano sin perder datos (los inválidos se dejan tal cual).
+
+**Certificados de donativo.** `certificado` y `certificado_fecha` en el esquema y en `ro` (solo lectura: `build_data` ya no los borra). Número correlativo por año sin huecos con `next_id('cert'.$anio)` dentro de `tx()` (ya no el id del registro).
+
+**`a_estadisticas`.** Junta ve solo cifras agregadas: los tops salen sin nombres de socios ni de voluntarios. Admin y Editor siguen viendo el detalle.
+
+**`index.html`.** El botón «Forzar recarga limpia» ya no lleva `onclick` ni `style` inline: `id="gg-force-reload"`, estilo en el `<style>` y `addEventListener` desde el script.
+
+**Caché del service worker.** El nombre se construye a partir de `GG_VERSION` (`SW_JS_HEAD.GG_VERSION.SW_JS_TAIL`): ya no hay versión duplicada en el SW.
+
+### 2.3.0 — Chatbot: precisión (cobertura, ranking y «Ninguna de estas»)
+
+**Problema.** El bot respondía por coincidencia parcial: una pregunta de un tema acababa en la respuesta de otro («Cómo veo las estadísticas» → «Cómo crear un espacio»), y los sinónimos genéricos (`factura → economía/proveedor`, `ver → estadística`) contaminaban el ranking.
+
+**Guarda de cobertura (`chatCover`).** Solo se responde directo si cada palabra con contenido de la pregunta aparece en el documento candidato. Palabras genéricas que ya no cuentan para cubrir: `quiero`, `puedo`, `veo`, `ver`, `hago`, `hacer`, `gestiono`, `doy`, `meto`, `dónde`, `quién`, `cuándo`, etc. Si la pregunta no tiene ninguna palabra con contenido, no hay cobertura.
+
+**Ranking en dos niveles.** Los candidatos se ordenan por `kWords` (palabras de la pregunta que coinciden con las `k` de la entrada), luego por `kWordsNZ` (lo mismo sin genéricas) y luego por puntuación. Solo se ofrece elección cuando los dos primeros empatan en los dos niveles y en puntuación.
+
+**Sinónimos envenenados eliminados** de `CHAT_SYN` (en los dos idiomas): `factura → economía/proveedor`, `ver → estadística`, `listado → informe`.
+
+**Conocimiento nuevo y `k` ampliadas** (en castellano y catalán): crear un proveedor, generar un certificado, justificar una subvención; `añadir/afegir` en socio y voluntario; `configurar` en ajustes; `deben/deuda` y `deuen/deute` en vencimientos. **Rutas nuevas:** `certificados`, `c/proveedores`, `c/remesas`, `c/pertenencias`, `c/ideas`.
+
+**Botón «Ninguna de estas» / «Cap d’aquestes»** en toda elección: desactiva las opciones y muestra el mensaje de no encontrado.
+
+**Pruebas.** `chat_test.php` ejecuta un corpus de 90 preguntas (castellano y catalán, con erratas, sinónimos, ambigüedades y preguntas por rol) y comprueba que `CHAT_COMO`, `CHAT_ROLES`, `CHAT_ROUTES` y `CHAT_SYN` son idénticos en `index.html` y `manual.html`. Resultado: 90/90, sin deriva.
+
+
+### 2.3.0 — Correcciones auditoría (P0/P1/P2)
+
+**P0 — Factura emitida y registro fiscal, una sola transacción.** En `rec_write()` ya no hay `try/catch` alrededor de la generación fiscal: `rec_write` corre dentro de `tx()` y la generación usa el mismo `tx()` reentrante, así que si el registro fiscal no se puede generar, la excepción sube, el `tx` exterior hace ROLLBACK y la factura NO queda guardada. Antes, el error se tragaba y la factura quedaba emitida sin registro.
+
+**P1 — Devolución de remesa SEPA.** Nueva acción `remesa_devolver` (botón «Marcar devuelta» en remesas cobradas): los recibos vuelven a Pendiente sin remesa (si conservaran la `remesa_id`, `a_remesa_crear` los ignoraría para siempre), se borra el movimiento de ingreso del cobro (con constancia en auditoría) y el flag `sepa_primer_cobro` se revierte si el mandato ya no tiene ningún cobro confirmado. La remesa queda en estado nuevo `Devuelta` (cerrado). `a_remesa_cobrar` ahora guarda `economia_id` y `fecha_cobro` en la remesa para que la devolución revierta exactamente ese movimiento.
+
+**P1 — Tesorería.** La previsión ya suma facturas en estado `Vencida` además de `Pendiente`, tanto a cobrar (emitidas) como a pagar (recibidas). Antes las vencidas desaparecían de la previsión.
+
+**P0b — Pantalla SEPA: faltaba un `)` en cada tabla.** En `SCREENS.sepa`, cada tabla ternaria cerraba el `div.twrap` con un `)` de menos: el `script` entero no parseaba y la app se quedaba en «Cargando…». Corregido añadiendo el cierre que faltaba en las dos tablas (remesas y facturas). Este era el «Cargando…» real de la 2.3.0.
+
+**P2 — Despliegue.** El LEEME tenía dos bloques contradictorios sobre `app.js` (uno decía que el JS estaba en `app.js`); se eliminó el rancio. El CHANGELOG aclaraba ya que el JS va inline, pero una línea histórica decía «Corregido en `app.js`» sin contexto: ahora dice que era entonces y que hoy va inline en `index.html`. Despliegue: subir `index.html`, `api.php` y `.htaccess` de la 2.3.0 (no existe `app.js`).
+
+### 2.3.0 — VERI*FACTU: XML RegFactu
+
+Ya se genera el XML de cada registro fiscal. `SistemaFacturacion` con `Cabecera` (obligado, `TipoComunicacion` A0) y un `RegistroFactura`: `RegistroAlta` (emisor, serie, fecha, tipo F1/F2, clave régimen 01, descripción, destinatario si es F1, desglose IVA, cuota, total, encadenamiento, sistema informático, fecha-hora, `TipoHuella` 01 y huella) o `RegistroAnulacion` (datos de la factura anulada + encadenamiento). El encadenamiento es `PrimerRegistro` S en el primero y `RegistroAnterior` (emisor, serie, fecha, huella) en los siguientes. El XML se guarda en `verifactu_records.xml_payload` al crear el registro; los registros antiguos (sin XML) se regeneran al vuelo al pedirlos, sin reescribir nada (los registros fiscales son solo de añadir).
+
+Nueva acción `verifactu_xml` (Admin, GET): `?action=verifactu_xml&id=123` o `?action=verifactu_xml&factura_id=45&tipo=alta|anulacion`. Devuelve el XML y el nombre de fichero `verifactu-alta-45.xml`. `verifactu_registros` ahora indica `xml: true/false` por registro.
+
+Pendiente: envío a AEAT (la cola sigue en `pending`), QR fiscal, rectificativas y pantalla de administración. Antes de usar en producción, validar el XML contra el XSD de AEAT en el entorno de pruebas.
 
 ### 2.3.0 — monolito restaurado (app.js reintegrado en index.html)
 
@@ -8,7 +67,7 @@ Decisión del usuario: GestGam es un monolito. El JavaScript vuelve a ir INLINE 
 
 ### 2.3.0 — corrección «se queda en Cargando» (causa real encontrada)
 
-**Causa real: error de sintaxis en el JavaScript.** En la pantalla SEPA, las dos tablas (remesas y facturas pendientes) tenían un `)` de menos al cerrar el `div` de la tabla dentro del ternario. Al faltar ese paréntesis, el navegador no podía ni siquiera parsear el script: no corría `boot()`, ni el vigilante de arranque, ni el botón de recarga. La página se quedaba en «Cargando…» para siempre, sin tarjeta de error, porque el código que debía mostrar el error tampoco llegaba a ejecutarse. Corregido en `app.js` (un `)` en cada tabla) y verificado con `node --check` sobre todo el archivo.
+**Causa real: error de sintaxis en el JavaScript.** En la pantalla SEPA, las dos tablas (remesas y facturas pendientes) tenían un `)` de menos al cerrar el `div` de la tabla dentro del ternario. Al faltar ese paréntesis, el navegador no podía ni siquiera parsear el script: no corría `boot()`, ni el vigilante de arranque, ni el botón de recarga. La página se quedaba en «Cargando…» para siempre, sin tarjeta de error, porque el código que debía mostrar el error tampoco llegaba a ejecutarse. Corregido en el JavaScript (entonces en `app.js`, hoy inline en `index.html`; un `)` en cada tabla) y verificado con `node --check` sobre todo el archivo.
 
 **Monolito.** El JavaScript va INLINE en `index.html` (no hay `app.js` separado). El service worker sube a caché `gestgam-2.3.0` (borra la vieja al activarse). El `.htaccess` del servidor DEBE ser el de la 2.3.0, con `'unsafe-inline'`. Para aplicar la corrección hay que subir `index.html`, `api.php` y `.htaccess` de la 2.3.0 y borrar los datos del sitio en el navegador.
 

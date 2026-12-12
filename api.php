@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.3.0 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.3.1 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.3.0';
+const GG_VERSION='2.3.1';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -214,7 +214,7 @@ function sec_headers():void{
   if(is_https()) header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }
 function origin_ok():bool{
-  $o=$_SERVER['HTTP_ORIGIN']??''; if($o==='') return true;
+  $o=$_SERVER['HTTP_ORIGIN']??''; if($o===''){ $o=$_SERVER['HTTP_REFERER']??''; if($o==='') return false; /* Un POST sin Origin ni Referer no es del navegador: se rechaza (evita CSRF de login). */ }
   $h=parse_url($o,PHP_URL_HOST); $p=parse_url($o,PHP_URL_PORT);
   $host=$_SERVER['HTTP_HOST']??''; $oh=$h.($p?':'.$p:'');
   return $h&&strcasecmp($oh,$host)===0;
@@ -245,6 +245,42 @@ function dec(string $b,string $label='enc'){
   $r=base64_decode($b,true); if($r===false||strlen($r)<28) return null;
   $p=openssl_decrypt(substr($r,28),'aes-256-gcm',app_key($label),OPENSSL_RAW_DATA,substr($r,0,12),substr($r,12,16),'gg');
   return $p===false?null:$p;
+}
+/* IBAN en reposo: se guarda cifrado con enc() (AES-256-GCM) y el prefijo
+   'ENC:'. En listados y exportaciones se muestra enmascarado (••••1234);
+   el valor completo solo se descifra al usarlo (remesa, XML) o con la
+   acción iban_ver (Admin/Editor, auditada). */
+function iban_cifrar(string $iban):string{ return 'ENC:'.enc($iban,'iban'); }
+function iban_descifrar($v):?string{
+  if(!is_string($v)||$v==='') return null;
+  if(str_starts_with($v,'ENC:')) return dec(substr($v,4),'iban');
+  return $v; /* legado sin cifrar: se devuelve tal cual hasta que la migración lo cifre */
+}
+function iban_mascara($v):string{
+  $d=iban_descifrar($v); if($d===null||$d==='') return '';
+  $n=sepa_normalizar_iban($d); if($n==='') return '';
+  return '••••'.substr($n,-4);
+}
+function iban_es_mascara($v):bool{ return is_string($v)&&str_starts_with($v,'••••'); }
+/* Migración idempotente: cifra los IBAN en texto plano que sigan en
+   socios/proveedores/cuentas sin perder datos (los inválidos se dejan
+   tal cual). Se llama al guardar (desde hook()) y desde el cron. */
+function iban_migrar(?string $solo=null,?int $excluir=null,?array $u=null):int{
+  $n=0;
+  foreach($solo!==null?[$solo]:['socios','proveedores','cuentas'] as $col){
+    foreach(rec_all($col) as $r){
+      if($excluir!==null&&(int)$r['id']===$excluir) continue;
+      $v=$r['data']['iban']??null;
+      if(!is_string($v)||$v===''||str_starts_with($v,'ENC:')) continue;
+      $norm=sepa_normalizar_iban($v);
+      if(!sepa_validar_iban($norm)) continue;
+      $d=$r['data']; $d['iban']=iban_cifrar($norm);
+      q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),$col,(int)$r['id']]);
+      $n++;
+    }
+  }
+  if($n>0&&$u!==null) audit('iban_migrar',$solo,null,['migrados'=>$n],$u);
+  return $n;
 }
 /* ===== 6. Contraseñas y 2FA ===== */
 
@@ -504,8 +540,8 @@ function schema():array{
      'donante_nombre'=>$s('Nombre',120,1),'donante_dni'=>$nif('DNI/NIF (para el certificado)'),'donante_email'=>$em('Email'),'importe'=>$n('Importe (€)',0.01,1000000,1),
      'fecha'=>$d('Fecha',1),'estado'=>$en('Estado',['Pendiente','Recibido'],'Pendiente',1),'metodo'=>$en('Método',['Efectivo','Transferencia','Bizum','Otro']),
      'proyecto_id'=>$ref('Proyecto','proyectos'),'campana_id'=>$ref('Campaña','campanas'),
-     'num_certificado'=>$s('Nº de certificado',20),'anonimo'=>$b('Anónimo')],
-     'ro'=>['num_certificado'],'r'=>P('all','all','','own',''),'c'=>['Admin','Editor','Socio'],'cf'=>['donante_nombre','importe','fecha','metodo','anonimo','proyecto_id','campana_id'],
+     'num_certificado'=>$s('Nº de certificado',20),'certificado'=>$b('Certificado'),'certificado_fecha'=>$d('Fecha del certificado'),'anonimo'=>$b('Anónimo')],
+     'ro'=>['num_certificado','certificado','certificado_fecha'],'r'=>P('all','all','','own',''),'c'=>['Admin','Editor','Socio'],'cf'=>['donante_nombre','importe','fecha','metodo','anonimo','proyecto_id','campana_id'],
      'force'=>['estado'=>'Pendiente'],'u'=>$ST,'d'=>['Admin']],
   'proveedores'=>['l'=>'Proveedores','title'=>['nombre'],'f'=>[
       'nombre'=>$s('Nombre',150,1),'cif'=>$nif('CIF/NIF'),'contacto'=>$s('Persona de contacto',120),
@@ -544,7 +580,7 @@ function schema():array{
       'uf'=>['nombre','tipo','banco','iban','saldo_inicial','activa','notas']],
 'remesas'=>['l'=>'Remesas','title'=>['fecha'],'f'=>[
       'fecha'=>$d('Fecha',1),'cuenta_id'=>$ref('Cuenta','cuentas',1),
-      'estado'=>$en('Estado',['Pendiente','Enviada','Cobrada','Anulada'],'Pendiente',1),
+      'estado'=>$en('Estado',['Pendiente','Enviada','Cobrada','Devuelta','Anulada'],'Pendiente',1),
       'total'=>$n('Total (€)',0,10000000),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA')],
       'ro'=>['total','sepa_fichero','sepa_fecha'],
       'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
@@ -622,7 +658,7 @@ function nif_ok(string $d):bool{
   if(in_array($tipo,['A','B','E','H'],true)) return $ctrl===(string)$c;
   return $ctrl===(string)$c||$ctrl===$let;
 }
-function vfield(array $sp,$v){
+function vfield(array $sp,$v,bool $aceptaPapelera=false){
   $l=$sp['l']; $t=$sp['t'];
   if($v===null||$v===''||(is_array($v)&&!$v)){ if(!empty($sp['req'])) fail("«$l» es obligatorio",422); return null; }
   switch($t){
@@ -645,14 +681,14 @@ function vfield(array $sp,$v){
     case 'b': if($v===true||$v===1||$v==='1'||$v==='true') return true; if($v===false||$v===0||$v==='0'||$v==='false') return false; fail("«$l» no es válido",422);
     case 'en': if(!is_string($v)||!in_array($v,$sp['v'],true)) fail("«$l» no es un valor permitido",422); return $v;
     case 'ms': if(!is_array($v)) fail("«$l» no es válido",422); $o=[]; foreach($v as $x){ if(!is_string($x)||!in_array($x,$sp['v'],true)) fail("«$l» contiene un valor no permitido",422); $o[$x]=1; } return array_keys($o);
-    case 'ref': if(!is_numeric($v)||(int)$v<1) fail("«$l» no es válido",422); if(!rec_get($sp['c'],(int)$v)) fail("«$l»: el registro seleccionado no existe",422); return (int)$v;
-    case 'refs': if(!is_array($v)||count($v)>($sp['max']??20)) fail("«$l» no es válido o tiene demasiados elementos",422); $o=[]; foreach($v as $x){ if(!is_numeric($x)||(int)$x<1||!rec_get($sp['c'],(int)$x)) fail("«$l»: algún registro no existe",422); $o[(int)$x]=1; } return array_keys($o);
+    case 'ref': if(!is_numeric($v)||(int)$v<1) fail("«$l» no es válido",422); if(!rec_get($sp['c'],(int)$v)&&!($aceptaPapelera&&rec_get($sp['c'],(int)$v,true))) fail("«$l»: el registro seleccionado no existe",422); return (int)$v;
+    case 'refs': if(!is_array($v)||count($v)>($sp['max']??20)) fail("«$l» no es válido o tiene demasiados elementos",422); $o=[]; foreach($v as $x){ if(!is_numeric($x)||(int)$x<1||(!rec_get($sp['c'],(int)$x)&&!($aceptaPapelera&&rec_get($sp['c'],(int)$x,true)))) fail("«$l»: algún registro no existe",422); $o[(int)$x]=1; } return array_keys($o);
     case 'c': if(!is_string($v)||!preg_match('/^#[0-9a-fA-F]{6}$/',$v)) fail("«$l» no es un color válido",422); return strtolower($v); case 'f': if($v==='__quitar__'){ if(!empty($sp['req'])) fail("«$l» es obligatorio",422); return '__GG_CLEAR__'; } if(!is_numeric($v)||!q1('SELECT id FROM files WHERE id=?',[(int)$v])) fail("«$l»: el archivo no existe",422); return (int)$v;
   }
   fail("Tipo de campo desconocido",500);
 }
-function build_data(array $S,array $raw):array{
-  $d=[]; foreach($S['f'] as $k=>$sp){ $v=vfield($sp,$raw[$k]??null); if($v==='__GG_CLEAR__') $d[$k]=null; elseif($v!==null) $d[$k]=$v; }
+function build_data(array $S,array $raw,array $keepRefs=[]):array{
+  $d=[]; foreach($S['f'] as $k=>$sp){ $v=vfield($sp,$raw[$k]??null,in_array($k,$keepRefs,true)); if($v==='__GG_CLEAR__') $d[$k]=null; elseif($v!==null) $d[$k]=$v; }
   if(strlen(je($d))>65000) fail('El registro es demasiado grande',422);
   return $d;
 }
@@ -727,7 +763,11 @@ function can_see(string $col,array $r,array $u,string $scope):bool{
   return $scope==='coord'&&coord_ok($col,$r,$u);
 }
 function project(string $col,array $r,array $u):array{
-  $d=$r['data']; if(is_priv($u)) return $d;
+  $d=$r['data'];
+  /* El IBAN nunca sale en texto plano de una ficha, un listado ni una
+     exportación: se muestra enmascarado (••••1234). */
+  if(!empty($d['iban'])) $d['iban']=iban_mascara($d['iban']);
+  if(is_priv($u)) return $d;
   if($col==='socios'){ if(is_own($col,$r,$u)){ unset($d['notas']); return $d; } return array_intersect_key($d,array_flip(['nombre','apellidos','email','telefono','grupos','estado'])); }
   foreach(schema()[$col]['hide']??[] as $k) if(!is_own($col,$r,$u)) unset($d[$k]);
   return $d;
@@ -777,8 +817,17 @@ function clinical_check(string $col,string $campo,string $texto,bool $confirmado
   audit('clinical_override',$col,$id,['campo'=>$campo],$u);
 }
 /* ERP Fase 1: recalcula base/IVA/total de una factura a partir de sus líneas. */
+/* Juego de caracteres SEPA (pain.008): mayúsculas sin acentos, dígitos y
+   / - ? : ( ) . , ' + espacio. Todo lo demás se elimina. */
+function sepa_txt(string $s,int $max):string{
+  $s=mb_strtoupper($s,'UTF-8');
+  $s=strtr($s,['Ñ'=>'N','Ç'=>'C','Á'=>'A','À'=>'A','È'=>'E','É'=>'E','Í'=>'I','Ï'=>'I','Ò'=>'O','Ó'=>'O','Ú'=>'U','Ü'=>'U','Ä'=>'A','Ö'=>'O','Â'=>'A','Ê'=>'E','Î'=>'I','Ô'=>'O','Û'=>'U','Ã'=>'A','Õ'=>'O','Å'=>'A','Æ'=>'AE','Œ'=>'OE','L·L'=>'L-L']);
+  $s=(string)preg_replace('/[^A-Z0-9\/\-?:().,\' +]/u','',$s);
+  $s=(string)preg_replace('/\s+/u',' ',$s);
+  return mb_substr(trim($s),0,$max,'UTF-8');
+}
 function sepa_normalizar_iban(string $iban):string{ return strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',$iban)); }
-function sepa_validar_iban(string $iban):bool{ $iban=sepa_normalizar_iban($iban); if(!preg_match('/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/',$iban)) return false; $num=''; foreach(str_split($iban) as $ch){ $num.=ctype_alpha($ch)?(string)(ord($ch)-55):$ch; } $r=0; $n=strlen($num); for($i=0;$i<$n;$i++) $r=($r*10+(int)$num[$i])%97; return $r===1; }
+function sepa_validar_iban(string $iban):bool{ $iban=sepa_normalizar_iban($iban); if(!preg_match('/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/',$iban)) return false; /* ISO 13616: los 4 primeros caracteres van al final antes del mod 97. */ $iban=substr($iban,4).substr($iban,0,4); $num=''; foreach(str_split($iban) as $ch){ $num.=ctype_alpha($ch)?(string)(ord($ch)-55):$ch; } $r=0; $n=strlen($num); for($i=0;$i<$n;$i++) $r=($r*10+(int)$num[$i])%97; return $r===1; }
 function verifactu_activo():bool{ return setting('verifactu_enabled','0')==='1'; }
 /* ---------- VERI*FACTU Fase 3: motor fiscal y encadenamiento ----------
    Huellas segun la especificacion tecnica de AEAT (Orden HAC/1177/2024):
@@ -794,6 +843,118 @@ function verifactu_hash_pares(array $pares):string{ $t=[]; foreach($pares as [$k
 function verifactu_hash_alta(array $d):string{ return verifactu_hash_pares([['IDEmisorFactura',$d['nif']],['NumSerieFactura',$d['num_serie']],['FechaExpedicionFactura',$d['fecha']],['TipoFactura',$d['tipo']],['CuotaTotal',$d['cuota']],['ImporteTotal',$d['total']],['Huella',$d['prev']],['FechaHoraHusoGenRegistro',$d['ts']]]); }
 function verifactu_hash_anulacion(array $d):string{ return verifactu_hash_pares([['IDEmisorFacturaAnulada',$d['nif']],['NumSerieFacturaAnulada',$d['num_serie']],['FechaExpedicionFacturaAnulada',$d['fecha']],['Huella',$d['prev']],['FechaHoraHusoGenRegistro',$d['ts']]]); }
 function verifactu_hash_evento(array $d):string{ return verifactu_hash_pares([['NIF',$d['nif_prod']],['ID',$d['id']],['IdSistemaInformatico',$d['sistema']],['Version',$d['version']],['NumeroInstalacion',$d['instalacion']],['NIF',$d['nif_ob']],['TipoEvento',$d['tipo']],['HuellaEvento',$d['prev']],['FechaHoraHusoGenRegistro',$d['ts']]]); }
+
+/* ===== VERI*FACTU: XML RegFactu (AEAT) =====
+   Se genera un SistemaFacturacion con un solo RegistroFactura (alta o
+   anulación) por registro. El XML se guarda en verifactu_records.xml_payload
+   al crear el registro. Los registros antiguos (sin XML) se regeneran al
+   vuelo al pedirlos: los registros fiscales son solo de añadir y el trigger
+   impide UPDATE, así que no se reescribe lo ya guardado.
+   Campos según el esquema RegFactu: Cabecera (ObligadoEmision, TipoComunicacion
+   A0), RegistroAlta / RegistroAnulacion con Encadenamiento (PrimerRegistro o
+   RegistroAnterior con la huella anterior) y SistemaInformatico. */
+function verifactu_xml_doc():DOMDocument{ $d=new DOMDocument('1.0','UTF-8'); $d->formatOutput=true; return $d; }
+function verifactu_xml_el(DOMDocument $d,DOMElement $p,string $tag,string $val=''):DOMElement{ $e=$d->createElement($tag); if($val!=='') $e->appendChild($d->createTextNode($val)); $p->appendChild($e); return $e; }
+function verifactu_xml_sistema(DOMDocument $d,DOMElement $p,array $ob):void{
+  $s=verifactu_xml_el($d,$p,'SistemaInformatico');
+  verifactu_xml_el($d,$s,'NombreRazon',(string)($ob['taxpayer_name']??''));
+  verifactu_xml_el($d,$s,'NIF',(string)($ob['taxpayer_nif']??''));
+  verifactu_xml_el($d,$s,'NombreSistemaInformatico','GestGam');
+  verifactu_xml_el($d,$s,'IdSistemaInformatico','GestGam');
+  verifactu_xml_el($d,$s,'Version',GG_VERSION);
+  verifactu_xml_el($d,$s,'NumeroInstalacion','1');
+  verifactu_xml_el($d,$s,'TipoUsoPosibleSoloVerifactu','S');
+  verifactu_xml_el($d,$s,'TipoUsoPosibleMultiOT','N');
+  verifactu_xml_el($d,$s,'IndicadorMultiplesOT','N');
+}
+function verifactu_xml_encadenamiento(DOMDocument $d,DOMElement $p,string $prevHash,?array $prevPay,string $emisorNif):void{
+  $e=verifactu_xml_el($d,$p,'Encadenamiento');
+  if($prevHash===''||!$prevPay){ verifactu_xml_el($d,$e,'PrimerRegistro','S'); return; }
+  verifactu_xml_el($d,$e,'PrimerRegistro','N');
+  $r=verifactu_xml_el($d,$e,'RegistroAnterior');
+  verifactu_xml_el($d,$r,'IDEmisorFactura',$emisorNif);
+  verifactu_xml_el($d,$r,'NumSerieFactura',(string)($prevPay['num_serie']??''));
+  verifactu_xml_el($d,$r,'FechaExpedicionFactura',(string)($prevPay['fecha_expedicion_fiscal']??''));
+  verifactu_xml_el($d,$r,'Huella',$prevHash);
+}
+function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):string{
+  $d=verifactu_xml_doc();
+  $root=$d->createElement('SistemaFacturacion'); $d->appendChild($root);
+  $cab=verifactu_xml_el($d,$root,'Cabecera');
+  $oe=verifactu_xml_el($d,$cab,'ObligadoEmision');
+  verifactu_xml_el($d,$oe,'NombreRazon',(string)($ob['taxpayer_name']??''));
+  verifactu_xml_el($d,$oe,'NIF',(string)($ob['taxpayer_nif']??''));
+  verifactu_xml_el($d,$cab,'TipoComunicacion','A0');
+  verifactu_xml_el($d,$cab,'RemisionVoluntaria','N');
+  $rf=verifactu_xml_el($d,$root,'RegistroFactura');
+  $a=verifactu_xml_el($d,$rf,'RegistroAlta');
+  verifactu_xml_el($d,$a,'IDVersion','1.0');
+  verifactu_xml_el($d,$a,'IDEmisorFactura',(string)($ob['taxpayer_nif']??''));
+  verifactu_xml_el($d,$a,'NumSerieFactura',(string)($pay['num_serie']??''));
+  verifactu_xml_el($d,$a,'FechaExpedicionFactura',(string)($pay['fecha_expedicion_fiscal']??''));
+  verifactu_xml_el($d,$a,'TipoFactura',(string)($pay['tipo_factura']??'F1'));
+  verifactu_xml_el($d,$a,'ClaveRegimen','01');
+  verifactu_xml_el($d,$a,'CalificacionOperacion','S1');
+  verifactu_xml_el($d,$a,'DescripcionOperacion',(string)($pay['concepto']??'Factura emitida')!==''?(string)$pay['concepto']:'Factura emitida');
+  $destNombre=(string)($pay['destinatario_nombre']??''); $destNif=(string)($pay['destinatario_nif']??'');
+  if(($pay['tipo_factura']??'F1')==='F1'&&$destNombre!==''){
+    $dests=verifactu_xml_el($d,$a,'Destinatarios');
+    $dest=verifactu_xml_el($d,$dests,'IDDestinatario');
+    verifactu_xml_el($d,$dest,'NombreRazon',$destNombre);
+    verifactu_xml_el($d,$dest,'NIF',$destNif);
+  }
+  $desg=verifactu_xml_el($d,$a,'Desglose');
+  $det=verifactu_xml_el($d,$desg,'DetalleDesglose');
+  verifactu_xml_el($d,$det,'Impuesto','01');
+  verifactu_xml_el($d,$det,'ClaveRegimen','01');
+  verifactu_xml_el($d,$det,'CalificacionOperacion','S1');
+  verifactu_xml_el($d,$det,'TipoImpositivo',verifactu_importe($pay['iva_pct']??0));
+  verifactu_xml_el($d,$det,'BaseImponibleOimporteNoSujeto',verifactu_importe($pay['base']??0));
+  verifactu_xml_el($d,$det,'CuotaRepercutida',verifactu_importe($pay['cuota_total']??0));
+  verifactu_xml_el($d,$a,'CuotaTotal',verifactu_importe($pay['cuota_total']??0));
+  verifactu_xml_el($d,$a,'ImporteTotal',verifactu_importe($pay['importe_total']??0));
+  verifactu_xml_encadenamiento($d,$a,(string)($rec['previous_hash']??''),$prevPay,(string)($ob['taxpayer_nif']??''));
+  verifactu_xml_sistema($d,$a,$ob);
+  verifactu_xml_el($d,$a,'FechaHoraHusoGenRegistro',(string)($rec['record_timestamp']??''));
+  verifactu_xml_el($d,$a,'TipoHuella','01');
+  verifactu_xml_el($d,$a,'Huella',(string)($rec['current_hash']??''));
+  return $d->saveXML();
+}
+function verifactu_xml_anulacion(array $rec,array $pay,array $ob,?array $prevPay):string{
+  $d=verifactu_xml_doc();
+  $root=$d->createElement('SistemaFacturacion'); $d->appendChild($root);
+  $cab=verifactu_xml_el($d,$root,'Cabecera');
+  $oe=verifactu_xml_el($d,$cab,'ObligadoEmision');
+  verifactu_xml_el($d,$oe,'NombreRazon',(string)($ob['taxpayer_name']??''));
+  verifactu_xml_el($d,$oe,'NIF',(string)($ob['taxpayer_nif']??''));
+  verifactu_xml_el($d,$cab,'TipoComunicacion','A0');
+  verifactu_xml_el($d,$cab,'RemisionVoluntaria','N');
+  $rf=verifactu_xml_el($d,$root,'RegistroFactura');
+  $a=verifactu_xml_el($d,$rf,'RegistroAnulacion');
+  verifactu_xml_el($d,$a,'IDVersion','1.0');
+  verifactu_xml_el($d,$a,'IDEmisorFacturaAnulada',(string)($ob['taxpayer_nif']??''));
+  verifactu_xml_el($d,$a,'NumSerieFacturaAnulada',(string)($pay['num_serie']??''));
+  verifactu_xml_el($d,$a,'FechaExpedicionFacturaAnulada',(string)($pay['fecha_expedicion_fiscal']??''));
+  verifactu_xml_encadenamiento($d,$a,(string)($rec['previous_hash']??''),$prevPay,(string)($ob['taxpayer_nif']??''));
+  verifactu_xml_sistema($d,$a,$ob);
+  verifactu_xml_el($d,$a,'FechaHoraHusoGenRegistro',(string)($rec['record_timestamp']??''));
+  verifactu_xml_el($d,$a,'TipoHuella','01');
+  verifactu_xml_el($d,$a,'Huella',(string)($rec['current_hash']??''));
+  return $d->saveXML();
+}
+/* Genera (o regenera) el XML de un registro fiscal ya guardado. */
+function verifactu_xml_de_registro(array $rec):string{
+  $pay=jd((string)($rec['payload']??'{}')); if(!is_array($pay)) $pay=[];
+  $ob=q1('SELECT * FROM verifactu_config WHERE id=?',[(int)$rec['taxpayer_id']]); if(!$ob) fail('Obligado tributario no encontrado',404);
+  $prevPay=null;
+  if(!empty($rec['previous_record_id'])){
+    $pr=q1('SELECT * FROM verifactu_records WHERE id=?',[(int)$rec['previous_record_id']]);
+    if($pr){ $prevPay=jd((string)($pr['payload']??'{}')); if(!is_array($prevPay)) $prevPay=null; }
+  }
+  $rec2=['previous_hash'=>(string)($rec['previous_hash']??''),'record_timestamp'=>(string)($rec['record_timestamp']??''),'current_hash'=>(string)($rec['current_hash']??'')];
+  return $rec['record_type']==='anulacion'?verifactu_xml_anulacion($rec2,$pay,$ob,$prevPay):verifactu_xml_alta($rec2,$pay,$ob,$prevPay);
+}
+
 function verifactu_obligado_activo():array{
   if(!verifactu_activo()) fail('VERI*FACTU no esta activado en Ajustes',422);
   $nif=setting('verifactu_nif','');
@@ -818,7 +979,9 @@ function verifactu_crear_registro_alta(int $fid,?array $u=null):array{
     $datos=['nif'=>$ob['taxpayer_nif'],'num_serie'=>$num_serie,'fecha'=>$fecha,'tipo'=>$tipo,'cuota'=>verifactu_importe($d['iva']??0),'total'=>verifactu_importe($d['total']??0),'prev'=>$prev,'ts'=>$ts];
     $hash=verifactu_hash_alta($datos);
     $payload=['emisor_nif'=>$ob['taxpayer_nif'],'num_serie'=>$num_serie,'fecha_expedicion'=>(string)($d['fecha']??''),'fecha_expedicion_fiscal'=>$fecha,'tipo_factura'=>$tipo,'destinatario_nombre'=>(string)($d['cliente_nombre']??''),'destinatario_nif'=>(string)($d['cliente_dni']??''),'socio_id'=>(int)($d['socio_id']??0),'concepto'=>(string)($d['concepto']??''),'base'=>verifactu_importe($d['base']??0),'iva_pct'=>(string)($d['iva_pct']??''),'cuota_total'=>$datos['cuota'],'importe_total'=>$datos['total'],'huella_anterior'=>$prev,'fecha_hora_generacion'=>$ts];
-    q("INSERT INTO verifactu_records(taxpayer_id,invoice_col,invoice_id,record_type,record_timestamp,payload,previous_record_id,previous_hash,current_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'alta',$ts,je($payload),$prev_id,$prev,$hash,time()]);
+    $prevPay=null; if($prev_id){ $pr=q1('SELECT * FROM verifactu_records WHERE id=?',[$prev_id]); if($pr){ $prevPay=jd((string)($pr['payload']??'{}')); if(!is_array($prevPay)) $prevPay=null; } }
+    $xml=verifactu_xml_alta(['previous_hash'=>$prev,'record_timestamp'=>$ts,'current_hash'=>$hash],$payload,$ob,$prevPay);
+    q("INSERT INTO verifactu_records(taxpayer_id,invoice_col,invoice_id,record_type,record_timestamp,payload,previous_record_id,previous_hash,current_hash,xml_payload,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'alta',$ts,je($payload),$prev_id,$prev,$hash,$xml,time()]);
     $rid=(int)db()->lastInsertId();
     q('INSERT INTO verifactu_chain(taxpayer_id,last_record_id,last_hash,updated_at) VALUES(?,?,?,?) ON CONFLICT(taxpayer_id) DO UPDATE SET last_record_id=excluded.last_record_id,last_hash=excluded.last_hash,updated_at=excluded.updated_at',[$tid,$rid,$hash,time()]);
     q("INSERT OR IGNORE INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,idempotency_key,status,created_at) VALUES(?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'alta','alta-facturas-'.$fid,'pending',time()]);
@@ -843,7 +1006,9 @@ function verifactu_crear_registro_anulacion(int $fid,?array $u=null):array{
     $datos=['nif'=>$ob['taxpayer_nif'],'num_serie'=>$num_serie,'fecha'=>$fecha,'prev'=>$prev,'ts'=>$ts];
     $hash=verifactu_hash_anulacion($datos);
     $payload=['emisor_nif'=>$ob['taxpayer_nif'],'num_serie'=>$num_serie,'fecha_expedicion'=>(string)($d['fecha']??''),'fecha_expedicion_fiscal'=>$fecha,'tipo_factura'=>'anulacion','alta_registro_id'=>(int)$alta['id'],'huella_anterior'=>$prev,'fecha_hora_generacion'=>$ts];
-    q("INSERT INTO verifactu_records(taxpayer_id,invoice_col,invoice_id,record_type,record_timestamp,payload,previous_record_id,previous_hash,current_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'anulacion',$ts,je($payload),$prev_id,$prev,$hash,time()]);
+    $prevPay=null; if($prev_id){ $pr=q1('SELECT * FROM verifactu_records WHERE id=?',[$prev_id]); if($pr){ $prevPay=jd((string)($pr['payload']??'{}')); if(!is_array($prevPay)) $prevPay=null; } }
+    $xml=verifactu_xml_anulacion(['previous_hash'=>$prev,'record_timestamp'=>$ts,'current_hash'=>$hash],$payload,$ob,$prevPay);
+    q("INSERT INTO verifactu_records(taxpayer_id,invoice_col,invoice_id,record_type,record_timestamp,payload,previous_record_id,previous_hash,current_hash,xml_payload,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'anulacion',$ts,je($payload),$prev_id,$prev,$hash,$xml,time()]);
     $rid=(int)db()->lastInsertId();
     q('INSERT INTO verifactu_chain(taxpayer_id,last_record_id,last_hash,updated_at) VALUES(?,?,?,?) ON CONFLICT(taxpayer_id) DO UPDATE SET last_record_id=excluded.last_record_id,last_hash=excluded.last_hash,updated_at=excluded.updated_at',[$tid,$rid,$hash,time()]);
     q("INSERT OR IGNORE INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,idempotency_key,status,created_at) VALUES(?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'anulacion','anulacion-facturas-'.$fid,'pending',time()]);
@@ -881,7 +1046,15 @@ function verifactu_verificar_cadena(int $tid):array{
 }
 function a_verifactu_generar(array $in,array $u){ need($u,['Admin']); $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422); return ($in['tipo']??'alta')==='anulacion'?verifactu_crear_registro_anulacion($fid,$u):verifactu_crear_registro_alta($fid,$u); }
 function a_verifactu_verificar(array $in,array $u){ need($u,['Admin']); $ob=verifactu_obligado_activo(); return verifactu_verificar_cadena((int)$ob['id']); }
-function a_verifactu_registros(array $in,array $u){ need($u,['Admin']); $ob=verifactu_obligado_activo(); $rows=qa('SELECT * FROM verifactu_records WHERE taxpayer_id=? ORDER BY id DESC LIMIT 200',[(int)$ob['id']]); return ['registros'=>array_map(fn($r)=>['id'=>(int)$r['id'],'factura_id'=>(int)$r['invoice_id'],'tipo'=>$r['record_type'],'hash'=>$r['current_hash'],'prev'=>$r['previous_hash'],'ts'=>$r['record_timestamp']],$rows)]; }
+function a_verifactu_registros(array $in,array $u){ need($u,['Admin']); $ob=verifactu_obligado_activo(); $rows=qa('SELECT * FROM verifactu_records WHERE taxpayer_id=? ORDER BY id DESC LIMIT 200',[(int)$ob['id']]); return ['registros'=>array_map(fn($r)=>['id'=>(int)$r['id'],'factura_id'=>(int)$r['invoice_id'],'tipo'=>$r['record_type'],'hash'=>$r['current_hash'],'prev'=>$r['previous_hash'],'ts'=>$r['record_timestamp'],'xml'=>!empty($r['xml_payload'])],$rows)];
+}
+function a_verifactu_xml(array $in,array $u){ need($u,['Admin']);
+  $rec=null;
+  if(!empty($in['id'])) $rec=q1('SELECT * FROM verifactu_records WHERE id=?',[(int)$in['id']]);
+  elseif(!empty($in['factura_id'])){ $tipo=($in['tipo']??'alta')==='anulacion'?'anulacion':'alta'; $rec=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type=?",[(int)$in['factura_id'],$tipo]); }
+  if(!$rec) fail('Registro fiscal no encontrado',404);
+  $xml=!empty($rec['xml_payload'])?(string)$rec['xml_payload']:verifactu_xml_de_registro($rec);
+  return ['registro_id'=>(int)$rec['id'],'factura_id'=>(int)$rec['invoice_id'],'tipo'=>$rec['record_type'],'hash'=>$rec['current_hash'],'fichero'=>'verifactu-'.$rec['record_type'].'-'.(int)$rec['invoice_id'].'.xml','xml'=>$xml]; }
 function a_verifactu_evento(array $in,array $u){ need($u,['Admin']); $tipo=(string)($in['tipo']??''); if($tipo==='') fail('Indica el tipo de evento',422); return verifactu_registrar_evento($tipo,(array)($in['payload']??[]),$u); }
 function sepa_acreedor():array{ return ['id'=>strtoupper((string)setting('sepa_acreedor_id','')),'nombre'=>(string)setting('sepa_nombre',setting('org_nombre','')),'iban'=>sepa_normalizar_iban((string)setting('sepa_iban','')),'bic'=>strtoupper((string)setting('sepa_bic',''))]; }
 /* Validación estructural del pain.008 generado (sin XSD: no hay fichero XSD
@@ -902,10 +1075,10 @@ function sepa_validar_pain008(string $xml):void{
   foreach($d->xpath('//p:PmtInf') as $p){ $seq=(string)($p->PmtTpInf->SeqTp??''); if(!in_array($seq,['FRST','RCUR','FNAL','OOFF'],true)) fail('Fichero SEPA no válido: SeqTp incorrecto',422); }
 }
 function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro):string{
-  $e=function($s){ return htmlspecialchars((string)$s,ENT_XML1,'UTF-8'); };
+  $e=function($s){ return htmlspecialchars(sepa_txt((string)$s,140),ENT_XML1,'UTF-8'); };
   $sum=0.0; foreach($txs as $t) $sum+=(float)($t['importe']??0); $sumF=number_format($sum,2,'.',''); $n=count($txs); $ahora=date('Y-m-d\TH:i:s');
   $x='<?xml version="1.0" encoding="UTF-8"?>'."\n".'<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.008.001.02" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'."\n".'  <CstmrDrctDbtInitn>'."\n";
-  $x.='    <GrpHdr><MsgId>'.$e($msgId).'</MsgId><CreDtTm>'.$ahora.'</CreDtTm><NbOfTxs>'.$n.'</NbOfTxs><CtrlSum>'.$sumF.'</CtrlSum><InitgPty><Nm>'.$e($ac['nombre']).'</Nm></InitgPty></GrpHdr>'."\n";
+  $x.='    <GrpHdr><MsgId>'.$e($msgId).'</MsgId><CreDtTm>'.$ahora.'</CreDtTm><NbOfTxs>'.$n.'</NbOfTxs><CtrlSum>'.$sumF.'</CtrlSum><InitgPty><Nm>'.$e(sepa_txt($ac['nombre'],70)).'</Nm></InitgPty></GrpHdr>'."\n";
     /* SeqTp por mandato: un PmtInf por secuencia. FRST = primer adeudo de ese
      mandato; RCUR = siguientes. El flag sepa_primer_cobro del socio solo se
      marca al cobrar de verdad (remesa cobrada / factura pagada con SEPA),
@@ -915,13 +1088,13 @@ function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro):str
   foreach($grupos as $seq=>$g){
     if(!$g) continue;
     $gs=0.0; foreach($g as $t) $gs+=(float)($t['importe']??0); $gsF=number_format($gs,2,'.',''); $gn=count($g);
-    $x.='    <PmtInf><PmtInfId>'.$e($msgId.'-'.$seq).'</PmtInfId><PmtMtd>DD</PmtMtd><BtchBookg>false</BtchBookg><NbOfTxs>'.$gn.'</NbOfTxs><CtrlSum>'.$gsF.'</CtrlSum><PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl><LclInstrm><Cd>CORE</Cd></LclInstrm><SeqTp>'.$seq.'</SeqTp></PmtTpInf><ReqdColltnDt>'.$e($fechaCobro).'</ReqdColltnDt><Cdtr><Nm>'.$e($ac['nombre']).'</Nm></Cdtr><CdtrAcct><Id><IBAN>'.$e($ac['iban']).'</IBAN></Id></CdtrAcct>';
+    $x.='    <PmtInf><PmtInfId>'.$e($msgId.'-'.$seq).'</PmtInfId><PmtMtd>DD</PmtMtd><BtchBookg>false</BtchBookg><NbOfTxs>'.$gn.'</NbOfTxs><CtrlSum>'.$gsF.'</CtrlSum><PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl><LclInstrm><Cd>CORE</Cd></LclInstrm><SeqTp>'.$seq.'</SeqTp></PmtTpInf><ReqdColltnDt>'.$e($fechaCobro).'</ReqdColltnDt><Cdtr><Nm>'.$e(sepa_txt($ac['nombre'],70)).'</Nm></Cdtr><CdtrAcct><Id><IBAN>'.$e($ac['iban']).'</IBAN></Id></CdtrAcct>';
     if($ac['bic']!=='') $x.='<CdtrAgt><FinInstnId><BIC>'.$e($ac['bic']).'</BIC></FinInstnId></CdtrAgt>';
-    $x.='<ChrgBr>SLEV</ChrgBr><CdtrSchmeId><Id><PrvtId><Othr><Id>'.$e($ac['id']).'</Id><SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id></CdtrSchmeId>'."\n";
+    $x.='<ChrgBr>SLEV</ChrgBr><CdtrSchmeId><Id><PrvtId><Othr><Id>'.$e(sepa_txt($ac['id'],35)).'</Id><SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id></CdtrSchmeId>'."\n";
     foreach($g as $k=>$t){ $imp=number_format((float)($t['importe']??0),2,'.','');
-      $x.='    <DrctDbtTxInf><PmtId><InstrId>'.$e($msgId.'-'.$seq.'-'.($k+1)).'</InstrId><EndToEndId>'.$e($msgId.'-'.$seq.'-'.($k+1)).'</EndToEndId></PmtId><InstdAmt Ccy="EUR">'.$imp.'</InstdAmt><DrctDbtTx><MndtRltdInf><MndtId>'.$e($t['mandato']).'</MndtId><DtOfSgntr>'.(string)($t['fecha']??date('Y-m-d')).'</DtOfSgntr><AmdmntInd>false</AmdmntInd></MndtRltdInf></DrctDbtTx>';
+      $x.='    <DrctDbtTxInf><PmtId><InstrId>'.$e($msgId.'-'.$seq.'-'.($k+1)).'</InstrId><EndToEndId>'.$e($msgId.'-'.$seq.'-'.($k+1)).'</EndToEndId></PmtId><InstdAmt Ccy="EUR">'.$imp.'</InstdAmt><DrctDbtTx><MndtRltdInf><MndtId>'.$e(sepa_txt($t['mandato'],35)).'</MndtId><DtOfSgntr>'.(string)($t['fecha']??date('Y-m-d')).'</DtOfSgntr><AmdmntInd>false</AmdmntInd></MndtRltdInf></DrctDbtTx>';
       if(!empty($t['bic'])) $x.='<DbtrAgt><FinInstnId><BIC>'.$e($t['bic']).'</BIC></FinInstnId></DbtrAgt>';
-      $x.='<Dbtr><Nm>'.$e($t['nombre']).'</Nm></Dbtr><DbtrAcct><Id><IBAN>'.$e($t['iban']).'</IBAN></Id></DbtrAcct><RmtInf><Ustrd>'.$e($t['concepto']).'</Ustrd></RmtInf></DrctDbtTxInf>'."\n"; }
+      $x.='<Dbtr><Nm>'.$e(sepa_txt($t['nombre'],70)).'</Nm></Dbtr><DbtrAcct><Id><IBAN>'.$e($t['iban']).'</IBAN></Id></DbtrAcct><RmtInf><Ustrd>'.$e(sepa_txt($t['concepto'],140)).'</Ustrd></RmtInf></DrctDbtTxInf>'."\n"; }
     $x.='    </PmtInf>'."\n";
   }
   $x.='  </CstmrDrctDbtInitn>'."\n".'</Document>';
@@ -929,7 +1102,7 @@ function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro):str
   return $x;
 }
 function sepa_preparar_deudor(array $sd,int $sid):array{
-  $iban=sepa_normalizar_iban((string)($sd['iban']??''));
+  $iban=sepa_normalizar_iban((string)(iban_descifrar($sd['iban']??'')??''));
   if(empty($sd['domiciliacion'])) fail('El socio no tiene autorizada la domiciliación',422);
   if(!sepa_validar_iban($iban)) fail('El IBAN del socio no es válido',422);
   $mref=(string)($sd['mandato_ref']??''); $mfecha=(string)($sd['mandato_fecha']??'');
@@ -937,7 +1110,7 @@ function sepa_preparar_deudor(array $sd,int $sid):array{
      la ficha del socio. GestGam no inventa mandatos: una referencia generada
      automáticamente no acredita que exista un mandato firmado. */
   if($mref===''||$mfecha==='') fail('El socio no tiene mandato SEPA registrado: indica la referencia del mandato firmado y su fecha de firma en su ficha',422);
-  return ['mandato'=>$mref,'fecha'=>$mfecha,'iban'=>$iban,'bic'=>strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',(string)($sd['bic']??''))),'primer'=>empty($sd['sepa_primer_cobro'])];
+  return ['mandato'=>sepa_txt($mref,35),'fecha'=>$mfecha,'iban'=>$iban,'bic'=>strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',(string)($sd['bic']??''))),'primer'=>empty($sd['sepa_primer_cobro'])];
 }
 function factura_sincronizar_movimiento(array $d,int $fid,int $uid):void{
   $mov=null; if(!empty($d['economia_id'])) $mov=rec_get('economia',(int)$d['economia_id']);
@@ -957,6 +1130,11 @@ function factura_recalcular_valores(int $fid,float $base):void{
 
 function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,array $in=[]):void{
   $today=date('Y-m-d');
+  /* IBAN: al guardar en estas colecciones, cifra los IBAN en texto plano
+     que queden (migración idempotente; el registro que se guarda queda
+     excluido: su IBAN lo cifra el case de abajo). Va dentro de la tx() de
+     rec_write(), así que si el guardado falla la migración se revierte. */
+  if(in_array($col,['socios','proveedores','cuentas'],true)) iban_migrar($col,$id,$u);
   switch($col){
   case 'socios':
     foreach(rec_all('socios') as $r){ if($r['id']===$id) continue; $x=$r['data'];
@@ -969,7 +1147,17 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
     foreach($nuevos as $gid){ $g=rec_get('grupos',(int)$gid); if(!$g) continue; $pl=grupo_plazas($g); if($pl>0&&grupo_ocupadas((int)$gid)>=$pl) fail('Grupo completo: «'.($g['data']['nombre']??'').'» no tiene plazas libres. La persona queda en la lista de espera.',409,['code'=>'grupo_completo','grupo_id'=>(int)$gid]); }
     if(!empty($d['consentimiento'])&&empty($d['consentimiento_fecha'])) $d['consentimiento_fecha']=$today;
     clinical_check($col,'notas',(string)($d['notas']??''),!empty($in['confirm_clinical']),$u,$id);
-    if(!empty($d['iban'])){ $d['iban']=sepa_normalizar_iban((string)$d['iban']); if(!sepa_validar_iban($d['iban'])) fail('El IBAN del socio no es válido (revisa los dígitos)',422); }
+    /* IBAN cifrado en reposo: si el campo no viene en $d (rec_write lo
+       apartó porque el guardado ya lo tiene cifrado), se restaura el
+       guardado. El cliente nunca envía ENC: (recibe ••••1234): si lo
+       envía, se rechaza. */
+    if(!array_key_exists('iban',$d)&&$old&&array_key_exists('iban',$old)) $d['iban']=$old['iban'];
+    if(array_key_exists('iban',$in)&&is_string($in['iban'])&&str_starts_with($in['iban'],'ENC:')) fail('El IBAN del socio no es válido (revisa los dígitos)',422);
+    if(!empty($d['iban'])){
+      if(str_starts_with((string)$d['iban'],'ENC:')){ /* ya cifrado: no tocar */ }
+      elseif(iban_es_mascara($d['iban'])){ $d['iban']=$old['iban']??null; }
+      else{ $d['iban']=sepa_normalizar_iban((string)$d['iban']); if(!sepa_validar_iban($d['iban'])) fail('El IBAN del socio no es válido (revisa los dígitos)',422); $d['iban']=iban_cifrar($d['iban']); }
+    }
     if(!empty($d['bic'])){ $d['bic']=strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',(string)$d['bic'])); if(!preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/',$d['bic'])) fail('El BIC del socio no es válido',422); }
     break;
   case 'grupos':
@@ -983,6 +1171,8 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
      break;
   case 'lista_espera':
     /* Posición automática: la siguiente del grupo (el campo es de solo lectura). */
+    /* Sin duplicados: mismo email en Pendiente/Contactado en este grupo (antes era un segundo case inalcanzable). */
+    if($op==='create'&&!empty($d['email'])){ foreach(rec_all('lista_espera') as $r){ $x=$r['data']; if((int)($x['grupo_id']??0)===(int)($d['grupo_id']??0)&&strcasecmp((string)($x['email']??''),(string)$d['email'])===0&&in_array($x['estado']??'',['Pendiente','Contactado'],true)) fail('Ya estás en la lista de espera de este grupo',409); } }
     if(empty($d['posicion'])){ $mx=0; foreach(rec_all('lista_espera') as $r) if((int)($r['data']['grupo_id']??0)===(int)($d['grupo_id']??0)) $mx=max($mx,(int)($r['data']['posicion']??0)); $d['posicion']=$mx+1; }
     break;
   case 'voluntarios':
@@ -990,11 +1180,17 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
     break;
   case 'proveedores':
   case 'cuentas':
-    if(!empty($d['iban'])){ $d['iban']=sepa_normalizar_iban((string)$d['iban']); if(!sepa_validar_iban($d['iban'])) fail('El IBAN no es válido (revisa los dígitos)',422); }
+    if(!array_key_exists('iban',$d)&&$old&&array_key_exists('iban',$old)) $d['iban']=$old['iban'];
+    if(array_key_exists('iban',$in)&&is_string($in['iban'])&&str_starts_with($in['iban'],'ENC:')) fail('El IBAN no es válido (revisa los dígitos)',422);
+    if(!empty($d['iban'])){
+      if(str_starts_with((string)$d['iban'],'ENC:')){ /* ya cifrado: no tocar */ }
+      elseif(iban_es_mascara($d['iban'])){ $d['iban']=$old['iban']??null; }
+      else{ $d['iban']=sepa_normalizar_iban((string)$d['iban']); if(!sepa_validar_iban($d['iban'])) fail('El IBAN no es válido (revisa los dígitos)',422); $d['iban']=iban_cifrar($d['iban']); }
+    }
     break;
   case 'facturas':
      /* ERP Fase 1: numeración correlativa por serie y año; totales calculados. */
-     if($op==='update'&&$old&&($old['estado']??'')==='Pagada'){ foreach(['tipo','serie','base','iva_pct','cuenta_id'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('La factura está pagada: no se puede cambiar su importe ni su cuenta',422); }
+     if($op==='update'&&$old&&($old['estado']??'')==='Pagada'){ foreach(['tipo','serie','base','iva_pct','cuenta_id','estado','fecha'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('La factura está pagada: no se puede cambiar su importe, su cuenta, su estado ni su fecha',422); }
      if($op==='update'&&$old){ $d['numero']=$old['numero']??($d['numero']??null); $d['serie']=$old['serie']??($d['serie']??'A'); }
      if(empty($d['serie'])) $d['serie']='A';
      if($op==='create'&&empty($d['numero'])){
@@ -1033,6 +1229,8 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
       if($au&&in_array('Junta',$au['roles']??[],true)&&!has_role($u,['Admin']))
         fail('Solo el administrador puede asignar tareas a miembros de la junta',403);
     }
+    /* No-privilegiado: al cambiar la asignación, solo puede asignarse la tarea a sí mismo (antes era un segundo case inalcanzable). */
+    if(!is_priv($u)&&$asig!==$prev&&$asig!==$yo) fail('Solo puedes asignarte tareas a ti mismo',403);
     foreach(['grupo_id'=>'grupos','proyecto_id'=>'proyectos','actividad_id'=>'actividades'] as $k=>$c){ if(!empty($d[$k])&&!rec_get($c,(int)$d[$k])) fail('El registro vinculado no existe',404); }
     if(!empty($d['grupo_id'])&&!empty($d['actividad_id'])){ $a=rec_get('actividades',(int)$d['actividad_id']); if($a&&!in_array((int)$d['grupo_id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('El grupo no pertenece a la actividad',422); }
     break;
@@ -1108,10 +1306,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
     if($d['fecha']>$today) fail('No se pueden registrar sesiones futuras',422);
     clinical_check($col,'resumen',(string)($d['resumen']??''),!empty($in['confirm_clinical']),$u,$id);
     break;
-  case 'tareas':
-    if(!is_priv($u)&&strcasecmp((string)($d['asignado_email']??''),$u['email'])!==0) fail('Solo puedes asignarte tareas a ti mismo',403);
-    break;
-  case 'mensajes':
+    case 'mensajes':
     if($op==='create'){
       $t=user_by_email($d['para_email']); if(!$t||$t['estado']!=='Activo') fail('El destinatario no existe o no está activo',422);
       $c=(int)qv('SELECT COUNT(*) FROM records WHERE col=? AND owner_id=? AND created_at>?',['mensajes',$u['id'],time()-3600]);
@@ -1130,14 +1325,9 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
       if(!empty($ad['aforo'])&&$n>=(int)$ad['aforo']) fail('Aforo completo',409);
     } elseif(!is_priv($u)&&($d['estado']??'')!=='Cancelada') fail('Solo puedes cancelar tu reserva',403);
     break;
-  case 'lista_espera':
-    if($op==='create'){ $n=1; foreach(rec_all('lista_espera') as $r){ $x=$r['data'];
-      if((int)($x['grupo_id']??0)===(int)$d['grupo_id']){ if(!empty($d['email'])&&strcasecmp((string)($x['email']??''),$d['email'])===0&&in_array($x['estado']??'',['Pendiente','Contactado'],true)) fail('Ya estás en la lista de espera de este grupo',409); if(in_array($x['estado']??'',['Pendiente','Contactado'],true)) $n++; } }
-      $d['posicion']=$n; }
-    break;
-  case 'donativos':
+    case 'donativos':
     if(($d['estado']??'')==='Recibido'&&empty($d['num_certificado'])){ $y=substr($d['fecha'],0,4); $d['num_certificado']=$y.'-'.str_pad((string)next_id('cert'.$y),4,'0',STR_PAD_LEFT); }
-    if(($d['estado']??'')!=='Recibido') $d['num_certificado']=$old['num_certificado']??null;
+    if(($d['estado']??'')!=='Recibido'){ $d['num_certificado']=$old['num_certificado']??null; $d['certificado']=false; unset($d['certificado_fecha']); /* El número queda reservado; el certificado se emite de nuevo al volver a Recibido. */ }
     if(array_key_exists('num_certificado',$d)&&$d['num_certificado']===null) unset($d['num_certificado']);
     if(!empty($d['proyecto_id'])&&!rec_get('proyectos',(int)$d['proyecto_id'])) fail('Proyecto no encontrado',404);
     if(!empty($d['campana_id'])&&!rec_get('campanas',(int)$d['campana_id'])) fail('Campaña no encontrada',404);
@@ -1296,7 +1486,7 @@ function coord_can_add(string $col,array $in,array $u):bool{
 function rec_write(string $col,string $op,?int $id,array $in,array $u):array{
   $S=schema()[$col]??fail('Colección desconocida',404); $priv=is_priv($u); $ro=$S['ro']??[];
   return tx(function() use($col,$op,$id,$in,$u,$S,$priv,$ro){
-    $old=null; $row=null;
+    $old=null; $row=null; $keepRefs=[];
     if($op==='update'){
       $row=rec_get($col,(int)$id); if(!$row||!can_see($col,$row,$u,read_scope($col,$u))) fail('Registro no encontrado',404);
       $old=$row['data'];
@@ -1304,10 +1494,16 @@ function rec_write(string $col,string $op,?int $id,array $in,array $u):array{
       if(isset($in['version'])&&(int)$in['version']!==$row['version']) fail('Otra persona modificó este registro. Recarga y vuelve a intentarlo.',409,['code'=>'conflict']);
       $fields=$priv?array_diff(array_keys($S['f']),$ro):array_diff($S['uf']??[],$ro);
       $raw=$old; foreach($fields as $k) if(array_key_exists($k,$in)) $raw[$k]=$in[$k];
+      /* IBAN cifrado (ENC:…, más de 34 caracteres): si el cliente no envía
+         un valor nuevo, el guardado no debe pasar por la validación de
+         longitud de vfield; hook() restaura el guardado. */
+      if(is_string($raw['iban']??null)&&str_starts_with($raw['iban'],'ENC:')&&(!in_array('iban',$fields,true)||!array_key_exists('iban',$in))) $raw['iban']=null;
+      /* Refs históricos: si el cliente no cambia un ref/refs cuyo destino está en papelera, vfield lo rechazaría (rec_get excluye papelera). Se marca para que build_data acepte el valor guardado; solo lo que el cliente cambia se valida de forma estricta. */
+      foreach($S['f'] as $k=>$sp) if(in_array($sp['t']??'', ['ref','refs'], true)&&(!array_key_exists($k,$in)||($in[$k]??null)==($old[$k]??null))) $keepRefs[]=$k;
     } else {
       if(!role_in($u,$S['c']??[])&&!coord_can_add($col,$in,$u)) fail('No puedes crear registros aquí',403);
       $fields=$priv?array_diff(array_keys($S['f']),$ro):array_diff($S['cf']??[],$ro);
-      $raw=[]; foreach($S['f'] as $k=>$sp) if(isset($sp['def'])) $raw[$k]=$sp['def'];
+      $raw=[]; foreach($S['f'] as $k=>$sp) if(isset($sp['def'])&&in_array($k,$fields,true)) $raw[$k]=$sp['def'];
       foreach($fields as $k) if(array_key_exists($k,$in)) $raw[$k]=$in[$k];
       if(!$priv) foreach($S['force']??[] as $k=>$v) $raw[$k]=force_val($v,$u);
       /* sys: valores del sistema en la creación. Se aplican siempre (también a
@@ -1315,7 +1511,9 @@ function rec_write(string $col,string $op,?int $id,array $in,array $u):array{
          cliente nunca puede sobrescribirlos. */
       foreach($S['sys']??[] as $k=>$v) $raw[$k]=force_val($v,$u);
     }
-    $d=build_data($S,$raw);
+    $d=build_data($S,$raw,$keepRefs);
+    /* Campos internos que no están en schema() pero viven en data (los escribe el código, no el cliente): build_data() los omitiría y un update genérico los borraría. Se restauran desde $old. */
+    if($op==='update'){ foreach(['socios'=>['sepa_primer_cobro'],'remesas'=>['economia_id','fecha_cobro']] as $c=>$campos) if($col===$c) foreach($campos as $k) if(array_key_exists($k,$old)) $d[$k]=$old[$k]; }
     hook($col,$op,$d,$old,$u,$id,$in);
     $now=time();
     if($op==='update'){
@@ -1330,8 +1528,8 @@ function rec_write(string $col,string $op,?int $id,array $in,array $u):array{
       audit('create',$col,$rid,null,$u);
     }
     $new=rec_get($col,$rid); if($col==='acompanamiento_sesiones') sync_sesion_horas($rid,$d,$u); if($col==='socios') sync_pertenencias($rid,(array)($d['grupos']??[]),$u); if($col==='facturas') factura_sincronizar_movimiento($d,$rid,(int)$u['id']);
-      /* VERI*FACTU: emitir una factura emitida genera su registro fiscal automáticamente. Si VERI*FACTU está desactivado o no hay obligado configurado, no bloquea la factura: queda registrado en auditoría y se puede generar a mano. */
-      if($col==='facturas'&&($d['tipo']??'')==='Emitida'&&verifactu_activo()){ try{ verifactu_crear_registro_alta($rid,$u); }catch(Throwable $e){ audit('verifactu_auto_fallo','facturas',$rid,['error'=>$e->getMessage()],$u); } } return out_rec($new,project($col,$new,$u));
+      /* VERI*FACTU (P0 auditoría): la emisión y el registro fiscal son UNA sola transacción. rec_write ya corre dentro de tx() y verifactu_crear_registro_alta() usa el mismo tx() reentrante, así que si la generación fiscal falla la excepción sube, el tx exterior hace ROLLBACK y la factura NO queda guardada. No hay try/catch aquí a propósito: tragar el error dejaría una factura emitida sin registro fiscal. */
+      if($col==='facturas'&&($d['tipo']??'')==='Emitida'&&verifactu_activo()){ verifactu_crear_registro_alta($rid,$u); } return out_rec($new,project($col,$new,$u));
   });
 }
 function insert_rec(string $col,array $d,?int $owner=null):int{
@@ -1359,6 +1557,9 @@ function refs_scrub(string $col,int $id,array &$seen=[],?array &$changes=null):v
     'actividades'=>[['reservas','actividad_id']],
     'grupos'=>[['lista_espera','grupo_id']],
     'eventos'=>[['entradas','evento_id']],
+    'facturas'=>[['factura_lineas','factura_id']],
+    'proyectos'=>[['fases','proyecto_id']],
+    'subvenciones'=>[['subv_partidas','subvencion_id']],
   ];
   foreach($cascade[$col]??[] as [$tcol,$field]){
     foreach(rec_all($tcol) as $r){
@@ -1410,11 +1611,14 @@ function rec_delete(string $col,int $id,array $u):void{
     if($col==='facturas'&&(int)qv("SELECT COUNT(*) FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=?",[$id])>0) fail('La factura tiene registros fiscales VERI*FACTU y no se puede eliminar. Anúlala con el procedimiento fiscal.',422);
     $changes=[]; $seen=[];
     q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),$col,$id]);
-    refs_scrub($col,$id,$seen,$changes);
-    if($col==='facturas'&&!empty($row['data']['economia_id'])){ $mid=(int)$row['data']['economia_id']; $mv=rec_get('economia',$mid); if($mv){ q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),'economia',$mid]); if($changes!==null) $changes[]=['t'=>'economia_trash','col'=>'economia','id'=>$mid,'factura_id'=>$id]; } }
-    if($col==='economia'&&!empty($row['data']['factura_id'])){ $f=rec_get('facturas',(int)$row['data']['factura_id']); if($f&&!empty($f['data']['economia_id'])){ $fd=$f['data']; $fd['economia_id']=null; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd),time(),'facturas',(int)$f['id']]); if($changes!==null) $changes[]=['t'=>'factura_unlink_economia','col'=>'facturas','id'=>(int)$f['id']]; } }
+    /* Pertenencias ANTES de refs_scrub: refs_scrub anula socio_id/grupo_id y pertenencias_finalizar ya no encontraría las Activas. */
     if($col==='socios') pertenencias_finalizar($id,null,$u);
     if($col==='grupos') pertenencias_finalizar(null,$id,$u);
+    refs_scrub($col,$id,$seen,$changes);
+    if($col==='facturas'&&!empty($row['data']['economia_id'])){ $mid=(int)$row['data']['economia_id']; $mv=rec_get('economia',$mid); if($mv){ q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),'economia',$mid]); if($changes!==null) $changes[]=['t'=>'economia_trash','col'=>'economia','id'=>$mid,'factura_id'=>$id]; } }
+    /* Borrar una remesa libera sus pagos: si no, quedan Pendiente con remesa_id a una remesa en papelera, sin poder re-remesarse ni editarse. Se registra como ref_clear para que a_restore() lo revierta. */
+    if($col==='remesas'){ foreach(rec_all('pagos') as $pr){ if((int)($pr['data']['remesa_id']??0)===$id){ $pd=$pr['data']; $pd['remesa_id']=null; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[je($pd),time(),'pagos',(int)$pr['id']]); if($changes!==null) $changes[]=['t'=>'ref_clear','col'=>'pagos','id'=>(int)$pr['id'],'field'=>'remesa_id','value'=>$id]; } } }
+    if($col==='economia'&&!empty($row['data']['factura_id'])){ $f=rec_get('facturas',(int)$row['data']['factura_id']); if($f&&!empty($f['data']['economia_id'])){ $fd=$f['data']; $fd['economia_id']=null; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd),time(),'facturas',(int)$f['id']]); if($changes!==null) $changes[]=['t'=>'factura_unlink_economia','col'=>'facturas','id'=>(int)$f['id']]; } }
     audit('delete',$col,$id,['rel_snapshot'=>$changes],$u);
   });
 }
@@ -1455,6 +1659,7 @@ function a_login(array $in,$u0){
 function a_logout(array $in,$u){
   $tok=$_COOKIE['gg_sid']??''; if(is_string($tok)&&preg_match('/^[a-f0-9]{64}$/',$tok)) q('DELETE FROM sessions WHERE token_hash=?',[hash('sha256',$tok)]);
   setcookie('gg_sid','',['expires'=>1,'path'=>app_path(),'secure'=>is_https(),'httponly'=>true,'samesite'=>'Strict']);
+  if($u) audit('logout',null,null,null,$u);
   return [];
 }
 function a_me(array $in,array $u){ return ['user'=>me_payload($u)]; }
@@ -1478,24 +1683,48 @@ function a_set_password(array $in,$u0){
    pantalla de crear contraseña que la invitación. Límite: 5 peticiones/IP/hora.
    El correo sale en el idioma de la aplicación. */
 function a_request_password_reset(array $in,$u0){
+  $t0=microtime(true);
   $ip=client_ip(); if(rl_hits('pwdreset','ip:'.$ip,3600)>=5) fail('Demasiados intentos. Espera una hora.',429);
   $email=strtolower(trim((string)($in['email']??'')));
   if(filter_var($email,FILTER_VALIDATE_EMAIL)){
     $u=q1('SELECT * FROM users WHERE LOWER(email)=? AND estado=?',[$email,'Activo']);
     if($u){
-      $t=new_token((int)$u['id']);
       $from=(string)setting('mail_from',''); $app=(string)setting('app_url','');
-      if(filter_var($from,FILTER_VALIDATE_EMAIL)&&str_starts_with($app,'https://')){
-        $link=rtrim($app,'/').'/#set='.$t; $ca=setting('idioma','es')==='ca';
-        if($ca){ $asunto='Restablir la teva contrasenya de GestGam'; $cuerpo="Hola,\n\nHas demanat restablir la teva contrasenya de GestGam.\n\nEntra en aquest enllaç (caduca en 72 hores):\n$link\n\nSi no l’has demanat tu, ignora aquest missatge.\n"; }
-        else{ $asunto='Restablecer tu contraseña de GestGam'; $cuerpo="Hola,\n\nHas pedido restablecer tu contraseña de GestGam.\n\nEntra en este enlace (caduca en 72 horas):\n$link\n\nSi no lo has pedido tú, ignora este mensaje.\n"; }
-        $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";
-        @mail($email,'=?UTF-8?B?'.base64_encode($asunto).'?=',wordwrap($cuerpo,70),$h);
+      if(!filter_var($from,FILTER_VALIDATE_EMAIL)||!str_starts_with($app,'https://')){
+        /* Sin remitente o sin URL pública no se puede enviar: se registra
+           el motivo (reset_no_enviado) y la respuesta al usuario no cambia. */
+        $motivos=[];
+        if(!filter_var($from,FILTER_VALIDATE_EMAIL)) $motivos[]='falta mail_from válido';
+        if(!str_starts_with($app,'https://')) $motivos[]='falta app_url https';
+        audit('reset_no_enviado','users',(int)$u['id'],['motivo'=>implode('; ',$motivos)],['id'=>(int)$u['id']]);
+      }elseif(rl_hits('pwdreset','em:'.$email,3600)>=3){
+        /* Límite por email: máx. 3 solicitudes por hora. No se emite
+           token ni se envía email; la respuesta pública no cambia. */
+        audit('password_reset_request','users',(int)$u['id'],['limitado'=>true],['id'=>(int)$u['id']]);
+      }else{
+        $exp=(int)($u['token_exp']??0);
+        /* Token de restablecimiento emitido hace menos de 15 min (caduca
+           en 1 h: le quedan más de 45 min): no se emite otro ni se reenvía. */
+        $reciente=$exp>time()+45*60&&$exp<=time()+3600;
+        if($reciente){
+          audit('password_reset_request','users',(int)$u['id'],['reutilizado'=>true],['id'=>(int)$u['id']]);
+        }else{
+          $t=new_token((int)$u['id'],1);
+          $link=rtrim($app,'/').'/#set='.$t; $ca=setting('idioma','es')==='ca';
+          if($ca){ $asunto='Restablir la teva contrasenya de GestGam'; $cuerpo="Hola,\n\nHas demanat restablir la teva contrasenya de GestGam.\n\nEntra en aquest enllaç (caduca en 1 hora):\n$link\n\nSi no l’has demanat tu, ignora aquest missatge.\n"; }
+          else{ $asunto='Restablecer tu contraseña de GestGam'; $cuerpo="Hola,\n\nHas pedido restablecer tu contraseña de GestGam.\n\nEntra en este enlace (caduca en 1 hora):\n$link\n\nSi no lo has pedido tú, ignora este mensaje.\n"; }
+          $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";
+          @mail($email,'=?UTF-8?B?'.base64_encode($asunto).'?=',$cuerpo,$h);
+          audit('password_reset_request','users',(int)$u['id'],null,['id'=>(int)$u['id']]);
+        }
       }
-      audit('password_reset_request','users',(int)$u['id'],null,['id'=>(int)$u['id']]);
+      rl_add('pwdreset','em:'.$email);
     }
   }
   rl_add('pwdreset','ip:'.$ip);
+  /* Retardo mínimo constante: la respuesta tarda al menos 600 ms exista o
+     no la cuenta, se emita token o no, para no filtrar por tiempos. */
+  $el=(microtime(true)-$t0)*1000; if($el<600) usleep((int)((600-$el)*1000));
   return ['sent'=>true];
 }
 function a_change_password(array $in,array $u){
@@ -1511,9 +1740,12 @@ function a_change_password(array $in,array $u){
 }
 function a_2fa_setup(array $in,array $u){
   reauth($u,$in); if(!empty($u['totp_secret'])) fail('El 2FA ya está activo',409);
-  $raw=random_bytes(20); q('UPDATE users SET totp_pending=? WHERE id=?',[enc($raw),$u['id']]);
-  $sec=b32e($raw); $iss=rawurlencode(setting('org_nombre','GestGam'));
-  return ['secret'=>$sec,'uri'=>'otpauth://totp/'.$iss.':'.rawurlencode($u['email']).'?secret='.$sec.'&issuer='.$iss.'&digits=6&period=30'];
+  return tx(function() use($u){
+    $raw=random_bytes(20); q('UPDATE users SET totp_pending=? WHERE id=?',[enc($raw),$u['id']]);
+    audit('2fa_setup_iniciado',null,null,null,$u);
+    $sec=b32e($raw); $iss=rawurlencode(setting('org_nombre','GestGam'));
+    return ['secret'=>$sec,'uri'=>'otpauth://totp/'.$iss.':'.rawurlencode($u['email']).'?secret='.$sec.'&issuer='.$iss.'&digits=6&period=30'];
+  });
 }
 function a_2fa_verify(array $in,array $u){
   $p=q1('SELECT totp_pending FROM users WHERE id=?',[$u['id']]); if(!$p||!$p['totp_pending']) fail('Inicia primero la activación del 2FA',409);
@@ -1538,7 +1770,7 @@ function a_sessions(array $in,array $u){
   $o=[]; foreach(qa('SELECT id,created,last_seen,ip,ua FROM sessions WHERE user_id=? ORDER BY last_seen DESC',[$u['id']]) as $s) $o[]=['id'=>(int)$s['id'],'created'=>(int)$s['created'],'last_seen'=>(int)$s['last_seen'],'ip'=>$s['ip'],'ua'=>$s['ua'],'current'=>(int)$s['id']===(int)$u['sid']];
   return ['sessions'=>$o];
 }
-function a_session_revoke(array $in,array $u){ q('DELETE FROM sessions WHERE id=? AND user_id=? AND id<>?',[(int)($in['id']??0),$u['id'],$u['sid']]); return []; }
+function a_session_revoke(array $in,array $u){ q('DELETE FROM sessions WHERE id=? AND user_id=? AND id<>?',[(int)($in['id']??0),$u['id'],$u['sid']]); audit('session_revoke','sessions',(int)($in['id']??0),null,$u); return []; }
 
 /* ---------- Acciones: CRUD genérico ---------- */
 function a_schema(array $in,array $u){
@@ -2078,9 +2310,11 @@ function a_grupo_horas(array $in,array $u){
   usort($personas,fn($a,$b)=>($b['horas_min']<=>$a['horas_min'])?:strcasecmp((string)($a['nombre']??''),(string)($b['nombre']??'')));
   $pl=grupo_plazas($g); $oc=grupo_ocupadas($gid);
   $espera=0; foreach(rec_all('lista_espera') as $r) if((int)($r['data']['grupo_id']??0)===$gid&&in_array($r['data']['estado']??'',['Pendiente','Contactado'],true)) $espera++;
+  /* Desglose por persona: solo Admin/Editor o el coordinador del grupo. El resto ve solo agregados. */
+  $vePersonas=is_priv($u)||strcasecmp((string)($g['data']['coordinador_email']??''),(string)($u['email']??''))===0;
   return ['grupo'=>['id'=>$gid,'nombre'=>(string)($g['data']['nombre']??''),'plazas'=>$pl,'ocupadas'=>$oc,'libres'=>$pl>0?max(0,$pl-$oc):null,'en_espera'=>$espera],
     'actividades'=>$actOut,'totales'=>['horas_programadas_min'=>$totProg,'horas_realizadas_min'=>$totReal,'sesiones'=>$totSes,'sesiones_realizadas'=>$totSesReal],
-    'personas'=>array_values($personas)];
+    'personas'=>$vePersonas?array_values($personas):[]];
 }
 /* Inscribir un socio en un grupo. Si el grupo está completo, el socio queda
    en la lista de espera (el hook asigna la posición y evita duplicados). */
@@ -2173,8 +2407,19 @@ function a_factura_recalcular(array $in,array $u){
   $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422);
   $sum=0.0; $n=0; foreach(rec_all('factura_lineas') as $r){ if((int)($r['data']['factura_id']??0)===$fid){ $sum+=(float)($r['data']['importe']??0); $n++; } }
   if($n===0) return ['ok'=>false,'motivo'=>'sin líneas'];
-  factura_recalcular_valores($fid,$sum);
-  return ['ok'=>true];
+  return tx(function() use($fid,$sum,$u){ factura_recalcular_valores($fid,$sum); audit('factura_recalcular','facturas',$fid,['base'=>$sum],$u); return ['ok'=>true]; });
+}
+/* Ver el IBAN completo: solo Admin/Editor, y deja rastro en auditoría
+   (iban_visto, solo el id del registro). */
+function a_iban_ver(array $in,array $u){
+  need($u,PRIV);
+  $col=(string)($in['col']??''); $id=(int)($in['id']??0);
+  if(!in_array($col,['socios','proveedores','cuentas'],true)) fail('Colección no válida',422);
+  $r=rec_get($col,$id); if(!$r) fail('Registro no encontrado',404);
+  if(!can_see($col,$r,$u,read_scope($col,$u))) fail('Registro no encontrado',404);
+  $iban=iban_descifrar($r['data']['iban']??null);
+  audit('iban_visto',$col,$id,['id'=>$id],$u);
+  return ['iban'=>$iban??''];
 }
 function a_tesoreria(array $in,array $u){
   need($u,PRIV);
@@ -2190,7 +2435,7 @@ function a_tesoreria(array $in,array $u){
       if($est==='Confirmado'){ if($tipo==='Ingreso') $ing+=$imp; else $gas+=$imp; }
       else { if($tipo==='Ingreso') $ingPrev+=$imp; else $gasPrev+=$imp; }
     }
-    $cuentas[]=['id'=>$id,'nombre'=>$d['nombre']??'','tipo'=>$d['tipo']??'Banco','banco'=>$d['banco']??'','iban'=>$d['iban']??'','activa'=>!empty($d['activa']),'saldo_inicial'=>(float)($d['saldo_inicial']??0),'ingresos'=>$ing,'gastos'=>$gas,'saldo'=>(float)($d['saldo_inicial']??0)+$ing-$gas,'prev_ingresos'=>$ingPrev,'prev_gastos'=>$gasPrev];
+    $cuentas[]=['id'=>$id,'nombre'=>$d['nombre']??'','tipo'=>$d['tipo']??'Banco','banco'=>$d['banco']??'','iban'=>iban_mascara($d['iban']??null),'activa'=>!empty($d['activa']),'saldo_inicial'=>(float)($d['saldo_inicial']??0),'ingresos'=>$ing,'gastos'=>$gas,'saldo'=>(float)($d['saldo_inicial']??0)+$ing-$gas,'prev_ingresos'=>$ingPrev,'prev_gastos'=>$gasPrev];
   }
   foreach($movs as $x){
     if(!empty($x['cuenta_id'])) continue;
@@ -2199,7 +2444,7 @@ function a_tesoreria(array $in,array $u){
     else { if($tipo==='Ingreso') $sin['prev_ingresos']+=$imp; else $sin['prev_gastos']+=$imp; }
   }
   $cuotasPend=0.0; foreach(rec_all('pagos') as $r){ if(($r['data']['estado']??'')==='Pendiente') $cuotasPend+=(float)($r['data']['importe']??0); }
-  $facCobrar=0.0; $facPagar=0.0; foreach(rec_all('facturas') as $r){ $x=$r['data']; if(($x['estado']??'')==='Pendiente'){ if(($x['tipo']??'Emitida')==='Emitida') $facCobrar+=(float)($x['total']??0); else $facPagar+=(float)($x['total']??0); } }
+  $facCobrar=0.0; $facPagar=0.0; foreach(rec_all('facturas') as $r){ $x=$r['data']; if(in_array($x['estado']??'', ['Pendiente','Vencida'], true)){ if(($x['tipo']??'Emitida')==='Emitida') $facCobrar+=(float)($x['total']??0); else $facPagar+=(float)($x['total']??0); } }
   $donPend=0.0; foreach(rec_all('donativos') as $r){ if(($r['data']['estado']??'')==='Pendiente') $donPend+=(float)($r['data']['importe']??0); }
   $saldoTotal=0.0; foreach($cuentas as $c) $saldoTotal+=$c['saldo'];
   return ['cuentas'=>$cuentas,'sin_cuenta'=>$sin,'saldo_total'=>$saldoTotal,'cuotas_pendientes'=>$cuotasPend,'facturas_cobrar'=>$facCobrar,'facturas_pagar'=>$facPagar,'donativos_pendientes'=>$donPend];
@@ -2209,7 +2454,7 @@ function a_remesa_crear(array $in,array $u){   need($u,PRIV);   $cuenta=(int)($i
   $ac=sepa_acreedor(); if($ac['id']===''||$ac['nombre']===''||!sepa_validar_iban($ac['iban'])) fail('Configura los datos del acreedor SEPA en Ajustes (identificador, nombre e IBAN)',422);
   return tx(function() use($rid,$ac,$u){
     $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404); $d=$rem['data'];
-    if(in_array($d['estado']??'', ['Cobrada','Anulada'], true)) fail('La remesa ya está cerrada',422);
+    if(in_array($d['estado']??'', ['Cobrada','Devuelta','Anulada'], true)) fail('La remesa ya está cerrada',422);
     $txs=[]; $errores=[];
     foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pendiente') continue;
       $s=rec_get('socios',(int)($x['socio_id']??0)); if(!$s){ $errores[]='Cuota '.(int)$r['id'].': socio no encontrado'; continue; }
@@ -2247,25 +2492,51 @@ function a_remesa_cobrar(array $in,array $u){
   $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
   return tx(function() use($rid,$u){
     $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
-    $d=$rem['data']; if(in_array($d['estado']??'', ['Cobrada','Anulada'], true)) fail('La remesa ya está cerrada',422);
+    $d=$rem['data']; if(in_array($d['estado']??'', ['Cobrada','Devuelta','Anulada'], true)) fail('La remesa ya está cerrada',422);
     $n=0; $total=0.0; $today=date('Y-m-d'); $sids=[];
     foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pendiente') continue; $x['estado']='Pagado'; $x['fecha_pago']=$today; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1; }
     if($n===0) fail('La remesa no tiene recibos pendientes',422);
     /* Primer cobro real de cada mandato: a partir de ahora sus adeudos son RCUR. */
     foreach(array_keys($sids) as $sid){ if(!$sid) continue; $s=rec_get('socios',$sid); if($s&&empty($s['data']['sepa_primer_cobro'])){ $sd=$s['data']; $sd['sepa_primer_cobro']=1; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); } }
-    insert_rec('economia',['tipo'=>'Ingreso','fecha'=>$today,'concepto'=>'Remesa '.($d['fecha']??'').' ('.$n.' recibos)','importe'=>round($total,2),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Confirmado','notas'=>'Cobro de remesa SEPA'],(int)$u['id']);
-    $d['estado']='Cobrada'; $d['total']=round($total,2);
+    $movId=insert_rec('economia',['tipo'=>'Ingreso','fecha'=>$today,'concepto'=>'Remesa '.($d['fecha']??'').' ('.$n.' recibos)','importe'=>round($total,2),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Confirmado','notas'=>'Cobro de remesa SEPA'],(int)$u['id']);
+    $d['estado']='Cobrada'; $d['total']=round($total,2); $d['economia_id']=$movId; $d['fecha_cobro']=$today;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
     audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total],$u);
     return ['ok'=>true,'recibos'=>$n,'total'=>round($total,2)];
   });
 }
+/* P1 auditoría: devolución de una remesa cobrada (el banco la devuelve o la rechaza).
+   El cobro no llegó, así que se revierte todo lo que hizo el cobro: los recibos
+   vuelven a Pendiente SIN remesa (si no, a_remesa_crear los ignoraría para siempre),
+   se borra el movimiento de ingreso (queda constancia en auditoría con su id) y el
+   flag sepa_primer_cobro se revierte para los mandatos que ya no tienen ningún
+   cobro confirmado (otra remesa cobrada con recibos pagados, o una factura
+   pagada con SEPA). La remesa queda en estado Devuelta (cerrada). */
+function a_remesa_devolver(array $in,array $u){   need($u,PRIV);
+  $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
+  return tx(function() use($rid,$u){
+    $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
+    $d=$rem['data']; if(($d['estado']??'')!=='Cobrada') fail('Solo se puede devolver una remesa cobrada',422);
+    $n=0; $total=0.0; $sids=[];
+    foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pagado') continue; $x['estado']='Pendiente'; unset($x['fecha_pago']); unset($x['remesa_id']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1; }
+    $movId=(int)($d['economia_id']??0); $movBorrado=false;
+    if($movId){ $m=rec_get('economia',$movId); if($m){ q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),'economia',$movId]); $movBorrado=true; } }
+    foreach(array_keys($sids) as $sid){ if(!$sid) continue; $sigue=false;
+      foreach(rec_all('remesas') as $rr){ if((int)$rr['id']===$rid) continue; if(($rr['data']['estado']??'')!=='Cobrada') continue;
+        foreach(rec_all('pagos') as $pp){ if((int)($pp['data']['remesa_id']??0)===(int)$rr['id']&&(int)($pp['data']['socio_id']??0)===$sid&&($pp['data']['estado']??'')==='Pagado'){ $sigue=true; break 2; } } }
+      if(!$sigue) foreach(rec_all('facturas') as $ff){ if((int)($ff['data']['socio_id']??0)===$sid&&($ff['data']['estado']??'')==='Pagada'&&!empty($ff['data']['sepa_fichero'])){ $sigue=true; break; } }
+      if(!$sigue){ $s=rec_get('socios',$sid); if($s&&!empty($s['data']['sepa_primer_cobro'])){ $sd=$s['data']; unset($sd['sepa_primer_cobro']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); } } }
+    $d['estado']='Devuelta';
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
+    audit('remesa_devolver','remesas',$rid,['recibos'=>$n,'total'=>$total,'economia_borrado'=>$movBorrado,'economia_id'=>$movId],$u);
+    return ['ok'=>true,'recibos'=>$n,'total'=>round($total,2),'economia_borrado'=>$movBorrado];
+  }); }
 function a_remesa_anular(array $in,array $u){
   need($u,PRIV);
   $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
   return tx(function() use($rid,$u){
     $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
-    $d=$rem['data']; if(in_array($d['estado']??'', ['Cobrada','Anulada'], true)) fail('La remesa ya está cerrada',422);
+    $d=$rem['data']; if(in_array($d['estado']??'', ['Cobrada','Devuelta','Anulada'], true)) fail('La remesa ya está cerrada',422);
     foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; unset($x['remesa_id']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); }
     $d['estado']='Anulada';
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
@@ -2284,7 +2555,8 @@ function a_certificados_generar(array $in,array $u){
       if(substr((string)($x['fecha']??''),0,4)!==(string)$anio) continue;
       if(!empty($x['certificado'])) continue;
       $x['certificado']=true; $x['certificado_fecha']=$today;
-      if(empty($x['num_certificado'])) $x['num_certificado']='CERT-'.$anio.'-'.(int)$r['id'];
+      /* Correlativo por año sin huecos: misma secuencia que hook() (certAAAA). */
+      if(empty($x['num_certificado'])) $x['num_certificado']=$anio.'-'.str_pad((string)next_id('cert'.$anio),4,'0',STR_PAD_LEFT);
       q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'donativos',(int)$r['id']]);
       $n++; $total+=(float)($x['importe']??0);
     }
@@ -2467,6 +2739,7 @@ function a_informe(array $in,array $u){
   foreach(rec_all('donativos') as $x){ $d=$x['data']; if(!$inR($d['fecha']??'')||($d['estado']??'')!=='Recibido') continue; $r['donativos']['recibidos']+=(float)$d['importe']; $r['donativos']['n']++; }
   foreach(rec_all('subvenciones') as $x){ $d=$x['data']; if(!$inR($d['fecha_solicitud']??'')) continue; $r['subvenciones']['solicitadas']+=(float)($d['importe_solicitado']??0); if(in_array($d['estado']??'',['Concedida','Justificada'],true)) $r['subvenciones']['concedidas']+=(float)($d['importe_concedido']??0); $r['subvenciones']['justificado']+=($justPorSub[$x['id']]??0); $r['subvenciones']['n']++; }
   $r['subvenciones']['pendiente_justificar']=round($r['subvenciones']['concedidas']-$r['subvenciones']['justificado'],2);
+  if(!is_priv($u)) $r['voluntariado']['por_persona']=[]; /* Junta: informe agregado, sin desglose por persona. */
   audit('informe',null,null,['anio'=>$y,'desde'=>$desde,'hasta'=>$hasta],$u); return ['informe'=>$r];
 }
 
@@ -2700,6 +2973,11 @@ function a_estadisticas(array $in,array $u){
   $fasesPorProy=[]; foreach(rec_all('fases') as $f){ $pid=(int)($f['data']['proyecto_id']??0); if(!isset($fasesPorProy[$pid])) $fasesPorProy[$pid]=['total'=>0,'ok'=>0]; $fasesPorProy[$pid]['total']++; if(($f['data']['estado']??'')==='Completada') $fasesPorProy[$pid]['ok']++; }
   $proyEstado=[]; $avanceSum=0.0; $avanceN=0; $proyTabla=[];
   foreach(rec_all('proyectos') as $x){ $d=$x['data']; $e=$d['estado']??'Planificado'; $proyEstado[$e]=($proyEstado[$e]??0)+1; if(isset($d['avance'])&&$d['avance']!==''){ $avanceSum+=(float)$d['avance']; $avanceN++; } $eco=$porProyEco[$x['id']]??['ing'=>0.0,'gas'=>0.0]; $fp=$fasesPorProy[$x['id']]??['total'=>0,'ok'=>0]; $proyTabla[]=['titulo'=>$d['titulo']??'','estado'=>$e,'presupuesto'=>(float)($d['presupuesto']??0),'gastado'=>$eco['gas'],'ingresado'=>$eco['ing'],'balance'=>$eco['ing']-$eco['gas'],'avance'=>isset($d['avance'])&&$d['avance']!==''?(float)$d['avance']:null,'fases'=>$fp['total'],'fases_completadas'=>$fp['ok']]; }
+  /* Junta: solo cifras agregadas, sin nombres de socios ni de voluntarios. */
+  if(!is_priv($u)&&has_role($u,['Junta'])){
+    $topSocios=array_map(fn($t)=>['asistencias'=>$t['asistencias']],$topSocios);
+    $topVol=array_map(fn($t)=>['horas'=>$t['horas']],$topVol);
+  }
   audit('estadisticas',null,null,['anio'=>$y],$u);
   return ['estadisticas'=>[
     'anio'=>$y,'meses'=>$meses,'etq_mes'=>$etqMes,
@@ -2839,7 +3117,7 @@ function a_file(array $in,array $u){
      no coincide, no se sirve un archivo corrupto o manipulado. */
   if(!empty($f['sha'])&&hash_file('sha256',$p)!==$f['sha']){ audit('file_corrupt','files',$id,['name'=>$f['name']],$u); fail('El archivo está dañado (no coincide con su hash guardado)',500); }
   audit('file_download','files',$id,null,$u);
-  header_remove('Content-Type'); header('Content-Type: '.$f['mime']); header('Content-Length: '.filesize($p));
+  header_remove('Content-Type'); $mime=in_array($f['mime']??'', ['application/pdf','image/png','image/jpeg'], true)?$f['mime']:'application/octet-stream'; header('Content-Type: '.$mime); header('Content-Length: '.filesize($p));
   header("Content-Disposition: attachment; filename*=UTF-8''".rawurlencode((string)$f['name'])); header('Content-Security-Policy: sandbox'); header('X-Content-Type-Options: nosniff');
   readfile($p); exit;
 }
@@ -2885,7 +3163,7 @@ function a_users_list(array $in,array $u){
     :['id'=>(int)$r['id'],'email'=>$r['email'],'nombre'=>$r['nombre'],'roles'=>jd($r['roles'])?:[],'estado'=>$r['estado'],'totp'=>!empty($r['totp_secret']),'last_login'=>$r['last_login']?(int)$r['last_login']:null,'socio_id'=>$r['socio_id']?(int)$r['socio_id']:null,'invite_pending'=>!empty($r['token_exp'])&&(int)$r['token_exp']>time()];
   return ['users'=>$o];
 }
-function new_token(int $uid):string{ $t=bin2hex(random_bytes(32)); q('UPDATE users SET token_hash=?,token_exp=? WHERE id=?',[hash('sha256',$t),time()+72*3600,$uid]); return $t; }
+function new_token(int $uid,int $horas=72):string{ $t=bin2hex(random_bytes(32)); q('UPDATE users SET token_hash=?,token_exp=? WHERE id=?',[hash('sha256',$t),time()+$horas*3600,$uid]); return $t; }
 function admins_left():int{ return (int)qv('SELECT COUNT(*) FROM users WHERE estado=\'Activo\' AND roles LIKE \'%"Admin"%\''); }
 function a_user_save(array $in,array $u){
   need($u,['Admin']); $id=(int)($in['id']??0);
@@ -2979,13 +3257,13 @@ function a_user_set_password(array $in,array $u){
   $send=!empty($in['send_email']);
   if($send){
     /* Enlace de un solo uso, no contraseña: mismo mecanismo que user_invite
-       (token aleatorio, solo el hash en la base de datos, caduca en 72 h). */
+       (token aleatorio, solo el hash en la base de datos, caduca en 1 h). */
     $from=(string)setting('mail_from','');
     if(!filter_var($from,FILTER_VALIDATE_EMAIL)) fail('Configura el remitente en Ajustes antes de enviar emails',422);
     if(rl_hits('mail','u:'.$u['id'],3600)+1>50) fail('Límite de 50 emails por hora',429);
     $base=app_url();
     $tok=tx(function() use($id,$u){
-      $t=new_token($id);
+      $t=new_token($id,1);
       q('DELETE FROM sessions WHERE user_id=?',[$id]);
       audit('password_reset_link','users',$id,null,$u);
       return $t;
@@ -2993,7 +3271,7 @@ function a_user_set_password(array $in,array $u){
     $org=(string)setting('org_nombre','GestGam');
     $link=$base.'/#set='.$tok;
     $asunto='Crea tu contraseña de '.$org;
-    $cuerpo="Hola ".($x['nombre']?:$x['email']).",\n\nUn administrador de ".$org." (GestGam) te ha enviado un enlace para que crees tu contraseña de acceso.\n\n".$link."\n\nEl enlace caduca en 72 horas y solo sirve una vez.\n\nSi no esperabas este mensaje, avisa a la entidad. No respondas a este correo.";
+    $cuerpo="Hola ".($x['nombre']?:$x['email']).",\n\nUn administrador de ".$org." (GestGam) te ha enviado un enlace para que crees tu contraseña de acceso.\n\n".$link."\n\nEl enlace caduca en 1 hora y solo sirve una vez.\n\nSi no esperabas este mensaje, avisa a la entidad. No respondas a este correo.";
     $h="From: $from\r\nReply-To: $from\r\nContent-Type: text/plain; charset=UTF-8\r\nX-Mailer: GestGam";
     $email_enviado=false;
     if(@mail($x['email'],'=?UTF-8?B?'.base64_encode($asunto).'?=',wordwrap($cuerpo,70,"\n",false),$h)){ $email_enviado=true; rl_add('mail','u:'.$u['id']); }
@@ -3177,6 +3455,34 @@ function a_backup(array $in,array $u){
   if(mb_strlen($pw)<14) fail('La frase de la copia debe tener al menos 14 caracteres',422);
   $b=make_backup($pw); audit('backup',null,null,['omitidos'=>$b['omitidos']],$u); return ['file'=>$b['enc'],'name'=>'gestgam-'.date('Ymd-His').'.ggbak','omitidos'=>$b['omitidos']];
 }
+/* Restaurar una fila desde una copia de seguridad. La tabla ($t) viene de una
+   lista cerrada, pero las columnas y los valores vienen del JSON de la copia
+   (no fiable): se valida cada columna contra PRAGMA table_info, se
+   entrecomilla el identificador y se comprueba que cada valor encaja con el
+   tipo real de la columna (INTEGER/REAL/TEXT/BLOB). Un valor que no encaja
+   rechaza la copia entera (la restauración corre dentro de tx()). */
+function restore_fila(string $t,$row):void{
+  if(!is_array($row)||empty($row)) return;
+  $info=qa('PRAGMA table_info("'.str_replace('"','""',$t).'")');
+  $tipos=[]; $nn=[];
+  foreach($info as $c){ $tipos[(string)$c['name']]=(string)($c['type']??''); $nn[(string)$c['name']]=(int)($c['notnull']??0); }
+  $cols=[]; $vals=[];
+  foreach($row as $c=>$v){
+    $c=(string)$c;
+    if(!array_key_exists($c,$tipos)) fail('Copia no válida: columna desconocida en '.$t.': '.$c,422);
+    if($v===null){ if(!empty($nn[$c])) fail('Copia no válida: '.$t.'.'.$c.' no admite NULL',422); $cols[]='"'.str_replace('"','""',$c).'"'; $vals[]=null; continue; }
+    if(is_bool($v)) $v=$v?1:0;
+    if(!is_scalar($v)) fail('Copia no válida: '.$t.'.'.$c.' debe ser un valor escalar',422);
+    $tipo=strtoupper($tipos[$c]);
+    if(str_contains($tipo,'INT')){ if(!is_numeric($v)||(float)$v!=(int)$v) fail('Copia no válida: '.$t.'.'.$c.' debe ser entero',422); $v=(int)$v; }
+    elseif(str_contains($tipo,'REAL')||str_contains($tipo,'FLOA')||str_contains($tipo,'DOUB')||str_contains($tipo,'NUMERIC')||str_contains($tipo,'DECIMAL')){ if(!is_numeric($v)) fail('Copia no válida: '.$t.'.'.$c.' debe ser numérico',422); $v=(float)$v; }
+    else $v=(string)$v; /* TEXT, VARCHAR, CHAR, BLOB y resto: texto */
+    $cols[]='"'.str_replace('"','""',$c).'"'; $vals[]=$v;
+  }
+  if(!$cols) return;
+  q('INSERT INTO "'.str_replace('"','""',$t).'"('.implode(',',$cols).') VALUES('.implode(',',array_fill(0,count($cols),'?')).')',$vals);
+}
+
 function a_restore_backup(array $in,array $u){
   need($u,['Admin']); reauth($u,$in); if(($in['confirm']??'')!=='RESTAURAR') fail('Escribe RESTAURAR para confirmar',422);
   /* La copia llega como archivo subido (multipart), no en el cuerpo JSON, para
@@ -3195,7 +3501,7 @@ function a_restore_backup(array $in,array $u){
     q('DELETE FROM records'); q('DELETE FROM seq');
     foreach($T['records'] as $r){ if(!isset(schema()[$r['col']])||!is_array(jd($r['data']))) continue;
       q('INSERT INTO records(col,id,data,owner_id,version,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,?)',[$r['col'],(int)$r['id'],$r['data'],$r['owner_id'],(int)$r['version'],(int)$r['created_at'],(int)$r['updated_at'],$r['deleted_at']]); }
-    foreach($T['seq'] as $s) if(preg_match('/^[a-z_0-9]{1,40}$/',(string)$s['col'])) q('INSERT INTO seq(col,n) VALUES(?,?)',[$s['col'],(int)$s['n']]);
+    foreach($T['seq'] as $s) if(preg_match('/^[a-z0-9_-]{1,40}$/',(string)$s['col']) /* El guion es necesario: factura-AAAA-serie */) q('INSERT INTO seq(col,n) VALUES(?,?)',[$s['col'],(int)$s['n']]);
     /* VERI*FACTU: restaurar las tablas fiscales. Las copias antiguas (v2) no
        las traen: se tratan como vacías, así que no queda historial fiscal
        huérfano de una copia anterior. Los triggers de solo-añadir impiden
@@ -3208,7 +3514,7 @@ function a_restore_backup(array $in,array $u){
       foreach(['verifactu_config','verifactu_records','verifactu_chain','verifactu_events','verifactu_queue','verifactu_submissions','verifactu_submission_records','verifactu_responses'] as $t){
         $rows=$vf[$t]??[]; if(!is_array($rows)) continue;
         if($t==='verifactu_records') usort($rows,fn($a,$b)=>(int)($a['id']??0)<=>(int)($b['id']??0));
-        foreach($rows as $row){ if(!is_array($row)||empty($row)) continue; $cols=array_keys($row); q('INSERT INTO '.$t.'('.implode(',',$cols).') VALUES('.implode(',',array_fill(0,count($cols),'?')).')',array_values($row)); }
+        foreach($rows as $row) restore_fila($t,$row);
       }
       q("CREATE TRIGGER IF NOT EXISTS verifactu_records_no_update BEFORE UPDATE ON verifactu_records BEGIN SELECT RAISE(ABORT,'verifactu_records es solo de añadir'); END");
       q("CREATE TRIGGER IF NOT EXISTS verifactu_records_no_delete BEFORE DELETE ON verifactu_records BEGIN SELECT RAISE(ABORT,'verifactu_records es solo de añadir'); END");
@@ -3219,7 +3525,7 @@ function a_restore_backup(array $in,array $u){
     q('DELETE FROM files'); $dir=data_dir().'/uploads'; if(!is_dir($dir)) @mkdir($dir,0700,true);
     foreach(($p['files']??[]) as $f){ $name=bin2hex(random_bytes(16)).'.bin';
       if(!empty($f['b64'])){ $bin=base64_decode($f['b64'],true); if($bin===false||hash('sha256',$bin)!==$f['sha']) continue; if(isset($f['size'])&&strlen($bin)!==(int)$f['size']) continue; $w=file_put_contents($dir.'/'.$name,$bin); if($w===false||$w!==strlen($bin)) fail('No se pudo restaurar un archivo de la copia; restauración cancelada',500); $written[]=$dir.'/'.$name; @chmod($dir.'/'.$name,0600); } else continue;
-      q('INSERT INTO files(id,name,mime,size,sha,path,col,owner_id,ts) VALUES(?,?,?,?,?,?,?,?,?)',[(int)$f['id'],$f['name'],$f['mime'],(int)$f['size'],$f['sha'],$name,$f['col'],$f['owner_id'],(int)$f['ts']]); }
+      q('INSERT INTO files(id,name,mime,size,sha,path,col,owner_id,ts) VALUES(?,?,?,?,?,?,?,?,?)',[(int)$f['id'],$f['name'],in_array($f['mime']??'', ['application/pdf','image/png','image/jpeg'], true)?$f['mime']:'application/octet-stream',(int)$f['size'],$f['sha'],$name,$f['col'],$f['owner_id'],(int)$f['ts']]); }
     foreach($T['users'] as $bu){
       $em=strtolower((string)($bu['email']??'')); if(!filter_var($em,FILTER_VALIDATE_EMAIL)) continue; $ro=jd($bu['roles'])?:['Lector']; $ro=array_values(array_intersect($ro,ROLES)); if(!$ro) $ro=['Lector'];
       $ex=q1('SELECT id FROM users WHERE email=?',[$em]);
@@ -3322,7 +3628,7 @@ function run_automations():void{
 }
 function cli(array $argv):void{
   $c=$argv[1]??'help';
-  if($c==='cron'){ cleanup(); auto_backup(); tx(function(){ heal_voluntarios(); run_automations(); }); echo "cron ok\n"; }
+  if($c==='cron'){ cleanup(); auto_backup(); tx(function(){ heal_voluntarios(); run_automations(); iban_migrar(null,null,['id'=>0,'email'=>'cron']); }); echo "cron ok\n"; }
   elseif($c==='cleanup'){ cleanup(); echo "ok\n"; }
   elseif($c==='backup'){ auto_backup(); echo "ok\n"; }
   else echo "Uso: php api.php cron|cleanup|backup\n";
@@ -3338,26 +3644,29 @@ function routes():array{
   'list'=>['a_list','GET',true],'get'=>['a_get','GET',true],'create'=>['a_create','POST',true],'update'=>['a_update','POST',true],'delete'=>['a_delete','POST',true],'restore'=>['a_restore','POST',true],
   'asistencia_get'=>['a_asistencia_get','GET',true],'asistencia_save'=>['a_asistencia_save','POST',true],'grupo_sync_actividades'=>['a_grupo_sync_actividades','POST',true],'lista_espera_promover'=>['a_lista_espera_promover','POST',true],'pertenencias_backfill'=>['a_pertenencias_backfill','POST',true],'grupo_horas'=>['a_grupo_horas','GET',true],'grupo_inscribir'=>['a_grupo_inscribir','POST',true],'grupo_admitir_espera'=>['a_grupo_admitir_espera','POST',true],'hora_validar'=>['a_hora_validar','POST',true],
   'entrada_emitir'=>['a_entrada_emitir','POST',true],'entrada_validar'=>['a_entrada_validar','POST',true],'cuotas_generar'=>['a_cuotas_generar','POST',true],
-  'tesoreria'=>['a_tesoreria','GET',true],
+  'tesoreria'=>['a_tesoreria','GET',true],'iban_ver'=>['a_iban_ver','GET',true],
   'remesa_crear'=>['a_remesa_crear','POST',true],
-  'certificados_generar'=>['a_certificados_generar','POST',true],'remesa_cobrar'=>['a_remesa_cobrar','POST',true],'remesa_anular'=>['a_remesa_anular','POST',true],
-  'factura_recalcular'=>['a_factura_recalcular','POST',true],
+  'certificados_generar'=>['a_certificados_generar','POST',true],'remesa_cobrar'=>['a_remesa_cobrar','POST',true],'remesa_devolver'=>['a_remesa_devolver','POST',true],'remesa_anular'=>['a_remesa_anular','POST',true],
+  'factura_recalcular'=>['a_factura_recalcular','POST',true],'remesa_sepa'=>['a_remesa_sepa','POST',true],'factura_sepa'=>['a_factura_sepa','POST',true],
   'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
   'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],
   'informe_categoria'=>['a_informe_categoria','GET',true],'estadisticas'=>['a_estadisticas','GET',true],'calendario'=>['a_calendario','GET',true],
   'upload'=>['a_upload','POST',true],'file'=>['a_file','GET',true],'enviar_email'=>['a_enviar_email','POST',true],
   'users_list'=>['a_users_list','GET',true],'users_pick'=>['a_users_pick','GET',true],'user_save'=>['a_user_save','POST',true],'user_invite'=>['a_user_invite','POST',true],'user_set_password'=>['a_user_set_password','POST',true],'user_logout_all'=>['a_user_logout_all','POST',true],'voluntario_materializar'=>['a_voluntario_materializar','POST',true],'voluntarios_reparar'=>['a_voluntarios_reparar','POST',true],
-  'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'verifactu_generar'=>['a_verifactu_generar','POST',true],'verifactu_verificar'=>['a_verifactu_verificar','GET',true],'verifactu_registros'=>['a_verifactu_registros','GET',true],'verifactu_evento'=>['a_verifactu_evento','POST',true],'migrar_datos'=>['a_migrar_datos','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],
+  'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'verifactu_generar'=>['a_verifactu_generar','POST',true],'verifactu_verificar'=>['a_verifactu_verificar','GET',true],'verifactu_registros'=>['a_verifactu_registros','GET',true],'verifactu_xml'=>['a_verifactu_xml','GET',true],'verifactu_evento'=>['a_verifactu_evento','POST',true],'migrar_datos'=>['a_migrar_datos','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],
   'backup'=>['a_backup','POST',true],'restore_backup'=>['a_restore_backup','POST',true],'health'=>['a_health','GET',true],
   ];
 }
-const SW_JS=<<<'GGSW'
+const SW_JS_HEAD=<<<'GGSW'
 /* GestGam Service Worker — caché SOLO estática: cáscara (index.html, logo,
    iconos, manual). NUNCA se cachean respuestas de api.php, documentos,
    descargas ni sesiones/tokens: todo lo privado viaja siempre al servidor.
    Sin conexión, las navegaciones sirven la cáscara guardada y la app
    muestra el aviso de sin conexión; ninguna operación se simula guardada. */
-const CACHE='gestgam-2.3.0';
+const CACHE='gestgam-
+GGSW;
+const SW_JS_TAIL=<<<'GGSW'
+';
 const CORE=['./','./index.html','./logo.png','./icon-192.png','./icon-512.png','./manual.html'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('gestgam-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
@@ -3370,6 +3679,8 @@ self.addEventListener('fetch',e=>{
  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{ if(res.ok){ const c=res.clone(); caches.open(CACHE).then(ch=>ch.put(e.request,c)); } return res; }).catch(()=>caches.match(e.request))));
 });
 GGSW;
+const SW_JS=SW_JS_HEAD.GG_VERSION.SW_JS_TAIL;
+
 function main():void{
   ini_set('display_errors','0'); error_reporting(E_ALL);
   set_error_handler(function($no,$str,$file,$line){ error_log("GestGam PHP[$no]: $str @$file:$line"); return true; });

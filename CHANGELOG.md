@@ -2,9 +2,27 @@
 
 `GG_VERSION` 2.3.0 → 2.3.1 (`api.php`): el service worker usa la caché `gestgam-2.3.1` y al activarse borra las `gestgam-*` viejas, así que ningún navegador sigue sirviendo el `index.html` viejo. `?ggv=`, aviso de arranque y textos de versión en `index.html` suben a 2.3.1. Verificado: las 75 rutas de `api.php` apuntan a funciones que existen (las 7 de remesas/SEPA incluidas); las 65 llamadas `api('…')` del frontend resuelven; `chat_test.php` responde 404 sin `GESTGAM_TESTS=1`. Pendiente al desplegar: entrar y salir de sesión en Chrome, Firefox y Safari (rechazo de POST sin Origin ni Referer).
 
-## 2.3.0 — en desarrollo (sin cerrar)
+## 2.3.1 — en desarrollo (sin cerrar, candidata a estable)
 
-Versión de trabajo abierta tras la 2.1.9. No se cierra ni se sube versión hasta decirlo.
+### P1 de la auditoría 2.3.1 (antes del commit)
+
+- `a_remesa_crear()`: la selección de pagos y el cálculo del total se hacen dentro de la transacción (`BEGIN IMMEDIATE`); el total y el contador son los de los recibos realmente asignados.
+- SEPA idempotente: `a_remesa_sepa()` / `a_factura_sepa()` guardan el identificador de generación (`sepa_msgid`) y no regeneran sin `regenerar=1`; el botón pasa a «Regenerar XML SEPA» cuando ya existe fichero.
+- `vf_dump_tablas()`: si una tabla VeriFactu existe y no se puede leer, la copia se cancela y se audita el error (ya no se sustituye por tabla vacía).
+- `a_informe_categoria()`: Junta ya no recibe listados por persona (socios, voluntarios, acompañamientos); solo agregados.
+- `a_remesa_cobrar()`: exige remesa Enviada con fichero SEPA, salvo cobro manual explícito (`manual=1`, auditado).
+- Docs: `install.php` 2.1.8 → 2.3.1; manual: el enlace de restablecimiento caduca en 1 hora (no 72); «Versión definitiva» → «Versión 2.3.1»; la 2.3.0 queda cerrada.
+
+### Validación del XML SEPA (pain.008.001.02)
+
+- `a_remesa_sepa()` / `a_factura_sepa()` ya pasan `primer` a los adeudos: el primer cobro de un mandato se emite como FRST (antes todos salían como RCUR).
+- `sepa_pain008()` rechaza generar XML inválido: nombre o mandato que se sanea a vacío, importe no positivo, IBAN/BIC no válidos, fecha de cobro en el pasado, mandato firmado en el futuro. El concepto que se sanea a vacío pasa a «CUOTA».
+- `sepa_validar_pain008()` reescrito: estructura y orden de elementos, totales de cabecera y por PmtInf, IBAN/BIC, importes, longitudes, fechas, duplicados y juego de caracteres SEPA.
+- Validado contra las reglas de pain.008.001.02 y del rulebook SEPA con 11 casos + 7 manipulaciones. Pendiente: validador del banco y XSD oficial (sin internet en el entorno de desarrollo).
+
+## 2.3.0 — cerrada (ver 2.3.1)
+
+Versión de trabajo abierta tras la 2.1.9. Cerrada con la 2.3.1.
 
 ### 2.3.0 — Seguridad: SEPA, IBAN cifrado, restablecer contraseña, certificados, estadísticas Junta, botón sin inline, caché desde GG_VERSION
 

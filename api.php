@@ -1062,20 +1062,91 @@ function sepa_acreedor():array{ return ['id'=>strtoupper((string)setting('sepa_a
    prueba real). Comprueba XML bien formado, GrpHdr, NbOfTxs, CtrlSum,
    mandato y fecha de firma en cada adeudo, y SeqTp válido por PmtInf. */
 function sepa_validar_pain008(string $xml):void{
+  /* Validación completa pain.008.001.02 + rulebook SEPA sobre el
+     documento generado: estructura y orden de elementos, totales de
+     cabecera y por PmtInf, IBAN/BIC, importes, longitudes, fechas,
+     duplicados y juego de caracteres SEPA. */
   libxml_use_internal_errors(true);
   $d=simplexml_load_string($xml);
   if($d===false) fail('Fichero SEPA no válido: XML mal formado',422);
-  $d->registerXPathNamespace('p','urn:iso:std:iso:20022:tech:xsd:pain.008.001.02');
-  $hdr=$d->xpath('//p:GrpHdr'); if(!$hdr) fail('Fichero SEPA no válido: falta GrpHdr',422);
-  $txs=$d->xpath('//p:DrctDbtTxInf');
-  if(count($txs)!==(int)($hdr[0]->NbOfTxs??0)) fail('Fichero SEPA no válido: NbOfTxs no coincide con los adeudos',422);
-  $sum=0.0;
-  foreach($txs as $t){ $sum+=(float)$t->InstdAmt; if((string)($t->DrctDbtTx->MndtRltdInf->MndtId??'')==='') fail('Fichero SEPA no válido: falta la referencia de mandato',422); if((string)($t->DrctDbtTx->MndtRltdInf->DtOfSgntr??'')==='') fail('Fichero SEPA no válido: falta la fecha de firma del mandato',422); }
-  if(abs($sum-(float)($hdr[0]->CtrlSum??0))>0.005) fail('Fichero SEPA no válido: CtrlSum no coincide',422);
-  foreach($d->xpath('//p:PmtInf') as $p){ $seq=(string)($p->PmtTpInf->SeqTp??''); if(!in_array($seq,['FRST','RCUR','FNAL','OOFF'],true)) fail('Fichero SEPA no válido: SeqTp incorrecto',422); }
+  $NS='urn:iso:std:iso:20022:tech:xsd:pain.008.001.02';
+  $d->registerXPathNamespace('p',$NS);
+  $nombres=function($el) use($NS){ $o=[]; foreach($el->children($NS) as $c) $o[]=$c->getName(); return $o; };
+  $charset=function($v){ return (bool)preg_match("/^[A-Z0-9\/\-?:().,' +]*$/",$v); };
+  $fechaOk=function($v){ if(!preg_match('/^\d{4}-\d{2}-\d{2}$/',$v)) return false; $dt=DateTime::createFromFormat('Y-m-d',$v); return $dt&&$dt->format('Y-m-d')===$v; };
+  $hoy=date('Y-m-d');
+  $hdr=$d->xpath('//p:GrpHdr'); if(!$hdr) fail('Fichero SEPA no válido: falta GrpHdr',422); $hdr=$hdr[0];
+  if($nombres($hdr)!==['MsgId','CreDtTm','NbOfTxs','CtrlSum','InitgPty']) fail('Fichero SEPA no válido: orden de GrpHdr incorrecto',422);
+  $msgid=(string)($hdr->MsgId??''); if($msgid===''||mb_strlen($msgid,'UTF-8')>35||!$charset($msgid)) fail('Fichero SEPA no válido: MsgId vacío, mayor de 35 o con caracteres no SEPA',422);
+  $cre=(string)($hdr->CreDtTm??''); $dtc=DateTime::createFromFormat('Y-m-d\TH:i:s',$cre); if(!$dtc||$dtc->format('Y-m-d\TH:i:s')!==$cre) fail('Fichero SEPA no válido: CreDtTm no válido',422);
+  $nb=(string)($hdr->NbOfTxs??''); if(!preg_match('/^\d+$/',$nb)||(int)$nb<=0) fail('Fichero SEPA no válido: NbOfTxs no válido',422);
+  $ctrl=(string)($hdr->CtrlSum??''); if(!preg_match('/^\d+\.\d{2}$/',$ctrl)) fail('Fichero SEPA no válido: CtrlSum con formato incorrecto',422);
+  $nm=(string)($hdr->InitgPty->Nm??''); if($nm===''||mb_strlen($nm,'UTF-8')>70||!$charset($nm)) fail('Fichero SEPA no válido: nombre del iniciador vacío, mayor de 70 o con caracteres no SEPA',422);
+  $pmts=$d->xpath('//p:PmtInf'); if(!$pmts) fail('Fichero SEPA no válido: sin PmtInf',422);
+  $totTx=0; $totCent=0; $pmtIds=[]; $instrIds=[]; $e2eIds=[];
+  foreach($pmts as $p){
+    $hijos=$nombres($p); $nTx=0; $cab=[]; foreach($hijos as $h){ if($h==='DrctDbtTxInf') $nTx++; else $cab[]=$h; }
+    $esp=['PmtInfId','PmtMtd','BtchBookg','NbOfTxs','CtrlSum','PmtTpInf','ReqdColltnDt','Cdtr','CdtrAcct']; if(in_array('CdtrAgt',$cab,true)) $esp[]='CdtrAgt'; $esp[]='ChrgBr'; $esp[]='CdtrSchmeId';
+    if($cab!==$esp||count($hijos)!==count($esp)+$nTx) fail('Fichero SEPA no válido: orden de PmtInf incorrecto',422);
+    $pid=(string)($p->PmtInfId??''); if($pid===''||mb_strlen($pid,'UTF-8')>35) fail('Fichero SEPA no válido: PmtInfId vacío o mayor de 35',422); if(in_array($pid,$pmtIds,true)) fail('Fichero SEPA no válido: PmtInfId duplicado',422); $pmtIds[]=$pid;
+    if((string)($p->PmtMtd??'')!=='DD') fail('Fichero SEPA no válido: PmtMtd no es DD',422);
+    if(!in_array((string)($p->BtchBookg??''),['true','false'],true)) fail('Fichero SEPA no válido: BtchBookg no es booleano',422);
+    if((string)($p->PmtTpInf->SvcLvl->Cd??'')!=='SEPA') fail('Fichero SEPA no válido: SvcLvl no es SEPA',422);
+    if((string)($p->PmtTpInf->LclInstrm->Cd??'')!=='CORE') fail('Fichero SEPA no válido: LclInstrm no es CORE',422);
+    if(!in_array((string)($p->PmtTpInf->SeqTp??''),['FRST','RCUR','FNAL','OOFF'],true)) fail('Fichero SEPA no válido: SeqTp incorrecto',422);
+    $rc=(string)($p->ReqdColltnDt??''); if(!$fechaOk($rc)) fail('Fichero SEPA no válido: ReqdColltnDt no válida',422); if($rc<$hoy) fail('Fichero SEPA no válido: la fecha de cobro ('.$rc.') es anterior a hoy; el banco la rechazará',422);
+    $cnm=(string)($p->Cdtr->Nm??''); if($cnm===''||mb_strlen($cnm,'UTF-8')>70||!$charset($cnm)) fail('Fichero SEPA no válido: nombre del acreedor vacío, mayor de 70 o con caracteres no SEPA',422);
+    if(!sepa_validar_iban((string)($p->CdtrAcct->Id->IBAN??''))) fail('Fichero SEPA no válido: IBAN del acreedor no válido',422);
+    $cbic=(string)($p->CdtrAgt->FinInstnId->BIC??''); if($cbic!==''&&!preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/',$cbic)) fail('Fichero SEPA no válido: BIC del acreedor no válido',422);
+    if((string)($p->ChrgBr??'')!=='SLEV') fail('Fichero SEPA no válido: ChrgBr no es SLEV',422);
+    $sid=(string)($p->CdtrSchmeId->Id->PrvtId->Othr->Id??''); if($sid===''||mb_strlen($sid,'UTF-8')>35||!$charset($sid)) fail('Fichero SEPA no válido: identificador del acreedor vacío, mayor de 35 o con caracteres no SEPA',422);
+    if((string)($p->CdtrSchmeId->Id->PrvtId->Othr->SchmeNm->Prtry??'')!=='SEPA') fail('Fichero SEPA no válido: CdtrSchmeId no es SEPA',422);
+    $pnb=(string)($p->NbOfTxs??''); if(!preg_match('/^\d+$/',$pnb)||(int)$pnb!==$nTx) fail('Fichero SEPA no válido: NbOfTxs de PmtInf no coincide con los adeudos',422);
+    $pctrl=(string)($p->CtrlSum??''); if(!preg_match('/^\d+\.\d{2}$/',$pctrl)) fail('Fichero SEPA no válido: CtrlSum de PmtInf con formato incorrecto',422);
+    $pcent=0;
+    foreach($p->children($NS) as $t){ if($t->getName()!=='DrctDbtTxInf') continue;
+      $totTx++;
+      $tn=$nombres($t); $tesp=['PmtId','InstdAmt','DrctDbtTx']; if(in_array('DbtrAgt',$tn,true)) $tesp[]='DbtrAgt'; $tesp[]='Dbtr'; $tesp[]='DbtrAcct'; $tesp[]='RmtInf';
+      if($tn!==$tesp) fail('Fichero SEPA no válido: orden de DrctDbtTxInf incorrecto',422);
+      $ins=(string)($t->PmtId->InstrId??''); if($ins===''||mb_strlen($ins,'UTF-8')>35) fail('Fichero SEPA no válido: InstrId vacío o mayor de 35',422); if(in_array($ins,$instrIds,true)) fail('Fichero SEPA no válido: InstrId duplicado',422); $instrIds[]=$ins;
+      $ee=(string)($t->PmtId->EndToEndId??''); if($ee===''||mb_strlen($ee,'UTF-8')>35) fail('Fichero SEPA no válido: EndToEndId vacío o mayor de 35',422); if(in_array($ee,$e2eIds,true)) fail('Fichero SEPA no válido: EndToEndId duplicado',422); $e2eIds[]=$ee;
+      $amt=(string)($t->InstdAmt??''); $ccy=(string)($t->InstdAmt['Ccy']??''); if($ccy!=='EUR') fail('Fichero SEPA no válido: InstdAmt sin Ccy=EUR',422); if(!preg_match('/^\d+\.\d{2}$/',$amt)||(float)$amt<=0) fail('Fichero SEPA no válido: InstdAmt debe ser mayor que cero con dos decimales',422); $pcent+=(int)round((float)$amt*100);
+      $mid=(string)($t->DrctDbtTx->MndtRltdInf->MndtId??''); if($mid===''||mb_strlen($mid,'UTF-8')>35||!$charset($mid)) fail('Fichero SEPA no válido: referencia de mandato vacía, mayor de 35 o con caracteres no SEPA',422);
+      $ds=(string)($t->DrctDbtTx->MndtRltdInf->DtOfSgntr??''); if(!$fechaOk($ds)) fail('Fichero SEPA no válido: fecha de firma del mandato no válida',422); if($ds>$hoy) fail('Fichero SEPA no válido: la fecha de firma del mandato ('.$ds.') es futura',422);
+      if(!in_array((string)($t->DrctDbtTx->MndtRltdInf->AmdmntInd??''),['true','false'],true)) fail('Fichero SEPA no válido: AmdmntInd no es booleano',422);
+      $dbic=(string)($t->DbtrAgt->FinInstnId->BIC??''); if($dbic!==''&&!preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/',$dbic)) fail('Fichero SEPA no válido: BIC del deudor no válido',422);
+      $dnm=(string)($t->Dbtr->Nm??''); if($dnm===''||mb_strlen($dnm,'UTF-8')>70||!$charset($dnm)) fail('Fichero SEPA no válido: nombre del deudor vacío, mayor de 70 o con caracteres no SEPA',422);
+      if(!sepa_validar_iban((string)($t->DbtrAcct->Id->IBAN??''))) fail('Fichero SEPA no válido: IBAN del deudor no válido',422);
+      $us=(string)($t->RmtInf->Ustrd??''); if($us===''||mb_strlen($us,'UTF-8')>140||!$charset($us)) fail('Fichero SEPA no válido: concepto vacío, mayor de 140 o con caracteres no SEPA',422);
+    }
+    if($pctrl!==number_format($pcent/100,2,'.','')) fail('Fichero SEPA no válido: CtrlSum de PmtInf no coincide',422);
+    $totCent+=$pcent;
+  }
+  if((int)$nb!==$totTx) fail('Fichero SEPA no válido: NbOfTxs no coincide con los adeudos',422);
+  if($ctrl!==number_format($totCent/100,2,'.','')) fail('Fichero SEPA no válido: CtrlSum no coincide',422);
 }
 function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro):string{
   $e=function($s){ return htmlspecialchars(sepa_txt((string)$s,140),ENT_XML1,'UTF-8'); };
+  /* El generador es la última puerta antes del banco: no emite XML que
+     sepa inválido. La validación de salida (sepa_validar_pain008)
+     vuelve a comprobarlo todo sobre el documento generado. */
+  if($msgId===''||mb_strlen($msgId,'UTF-8')>35) fail('Fichero SEPA no válido: MsgId vacío o mayor de 35 caracteres',422);
+  $dtc=DateTime::createFromFormat('Y-m-d',$fechaCobro); if(!$dtc||$dtc->format('Y-m-d')!==$fechaCobro) fail('Fichero SEPA no válido: fecha de cobro no válida',422);
+  if($fechaCobro<date('Y-m-d')) fail('Fichero SEPA no válido: la fecha de cobro ('.$fechaCobro.') es anterior a hoy; el banco la rechazará',422);
+  if(sepa_txt((string)($ac['nombre']??''),70)==='') fail('Fichero SEPA no válido: nombre del acreedor vacío',422);
+  if(sepa_txt((string)($ac['id']??''),35)==='') fail('Fichero SEPA no válido: identificador del acreedor vacío',422);
+  if(!sepa_validar_iban((string)($ac['iban']??''))) fail('Fichero SEPA no válido: IBAN del acreedor no válido',422);
+  if(($ac['bic']??'')!==''&&!preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/',strtoupper((string)$ac['bic']))) fail('Fichero SEPA no válido: BIC del acreedor no válido',422);
+  if(!$txs) fail('Fichero SEPA no válido: sin adeudos',422);
+  foreach($txs as $t){
+    if(sepa_txt((string)($t['nombre']??''),70)==='') fail('Fichero SEPA no válido: nombre del deudor vacío',422);
+    if(sepa_txt((string)($t['mandato']??''),35)==='') fail('Fichero SEPA no válido: referencia de mandato vacía',422);
+    if(!sepa_validar_iban((string)($t['iban']??''))) fail('Fichero SEPA no válido: IBAN del deudor no válido',422);
+    if(!empty($t['bic'])&&!preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/',strtoupper((string)$t['bic']))) fail('Fichero SEPA no válido: BIC del deudor no válido',422);
+    if(((float)($t['importe']??0))<=0) fail('Fichero SEPA no válido: el importe debe ser mayor que cero',422);
+    $f=(string)($t['fecha']??date('Y-m-d')); $dtf=DateTime::createFromFormat('Y-m-d',$f); if(!$dtf||$dtf->format('Y-m-d')!==$f) fail('Fichero SEPA no válido: fecha de firma del mandato no válida',422);
+    if($f>date('Y-m-d')) fail('Fichero SEPA no válido: la fecha de firma del mandato ('.$f.') es futura',422);
+  }
   $sum=0.0; foreach($txs as $t) $sum+=(float)($t['importe']??0); $sumF=number_format($sum,2,'.',''); $n=count($txs); $ahora=date('Y-m-d\TH:i:s');
   $x='<?xml version="1.0" encoding="UTF-8"?>'."\n".'<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.008.001.02" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'."\n".'  <CstmrDrctDbtInitn>'."\n";
   $x.='    <GrpHdr><MsgId>'.$e($msgId).'</MsgId><CreDtTm>'.$ahora.'</CreDtTm><NbOfTxs>'.$n.'</NbOfTxs><CtrlSum>'.$sumF.'</CtrlSum><InitgPty><Nm>'.$e(sepa_txt($ac['nombre'],70)).'</Nm></InitgPty></GrpHdr>'."\n";
@@ -1094,7 +1165,7 @@ function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro):str
     foreach($g as $k=>$t){ $imp=number_format((float)($t['importe']??0),2,'.','');
       $x.='    <DrctDbtTxInf><PmtId><InstrId>'.$e($msgId.'-'.$seq.'-'.($k+1)).'</InstrId><EndToEndId>'.$e($msgId.'-'.$seq.'-'.($k+1)).'</EndToEndId></PmtId><InstdAmt Ccy="EUR">'.$imp.'</InstdAmt><DrctDbtTx><MndtRltdInf><MndtId>'.$e(sepa_txt($t['mandato'],35)).'</MndtId><DtOfSgntr>'.(string)($t['fecha']??date('Y-m-d')).'</DtOfSgntr><AmdmntInd>false</AmdmntInd></MndtRltdInf></DrctDbtTx>';
       if(!empty($t['bic'])) $x.='<DbtrAgt><FinInstnId><BIC>'.$e($t['bic']).'</BIC></FinInstnId></DbtrAgt>';
-      $x.='<Dbtr><Nm>'.$e(sepa_txt($t['nombre'],70)).'</Nm></Dbtr><DbtrAcct><Id><IBAN>'.$e($t['iban']).'</IBAN></Id></DbtrAcct><RmtInf><Ustrd>'.$e(sepa_txt($t['concepto'],140)).'</Ustrd></RmtInf></DrctDbtTxInf>'."\n"; }
+      $x.='<Dbtr><Nm>'.$e(sepa_txt($t['nombre'],70)).'</Nm></Dbtr><DbtrAcct><Id><IBAN>'.$e($t['iban']).'</IBAN></Id></DbtrAcct><RmtInf><Ustrd>'.$e(sepa_txt((string)($t['concepto']??''),140)===''?'CUOTA':(string)($t['concepto']??'')).'</Ustrd></RmtInf></DrctDbtTxInf>'."\n"; }
     $x.='    </PmtInf>'."\n";
   }
   $x.='  </CstmrDrctDbtInitn>'."\n".'</Document>';
@@ -2449,23 +2520,36 @@ function a_tesoreria(array $in,array $u){
   $saldoTotal=0.0; foreach($cuentas as $c) $saldoTotal+=$c['saldo'];
   return ['cuentas'=>$cuentas,'sin_cuenta'=>$sin,'saldo_total'=>$saldoTotal,'cuotas_pendientes'=>$cuotasPend,'facturas_cobrar'=>$facCobrar,'facturas_pagar'=>$facPagar,'donativos_pendientes'=>$donPend];
 }
-function a_remesa_crear(array $in,array $u){   need($u,PRIV);   $cuenta=(int)($in['cuenta_id']??0); if(!$cuenta) fail('Elige la cuenta destino',422);   $fecha=$in['fecha']??date('Y-m-d');   $socios=[]; foreach(rec_all('socios') as $s) $socios[(int)$s['id']]=$s['data'];   $ids=[]; $total=0.0;   foreach(rec_all('pagos') as $r){     $x=$r['data'];     if(($x['estado']??'')!=='Pendiente') continue;     if(($x['metodo']??'')!=='Domiciliación') continue;     if(!empty($x['remesa_id'])) continue;     $s=$socios[(int)($x['socio_id']??0)]??null;     if(!$s||empty($s['iban'])||empty($s['domiciliacion'])) continue;     $ids[]=(int)$r['id']; $total+=(float)($x['importe']??0);   }   if(!$ids) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);   return tx(function() use($ids,$total,$cuenta,$fecha,$u){     $rid=insert_rec('remesas',['fecha'=>$fecha,'cuenta_id'=>$cuenta,'estado'=>'Pendiente','total'=>round($total,2)],(int)$u['id']);     foreach($ids as $pid){ $row=rec_get('pagos',$pid); if(!$row) continue; $d=$row['data']; if(($d['estado']??'')!=='Pendiente'||($d['metodo']??'')!=='Domiciliación'||!empty($d['remesa_id'])) continue; $d['remesa_id']=$rid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'pagos',$pid]); }     audit('remesa_crear','remesas',$rid,['recibos'=>count($ids),'total'=>$total],$u);     return ['remesa_id'=>$rid,'recibos'=>count($ids),'total'=>round($total,2)];   }); } function a_remesa_sepa(array $in,array $u){
+function a_remesa_crear(array $in,array $u){   need($u,PRIV);   $cuenta=(int)($in['cuenta_id']??0); if(!$cuenta) fail('Elige la cuenta destino',422);   $fecha=$in['fecha']??date('Y-m-d');
+  /* P1 (carrera): selección y total dentro de la transacción (BEGIN
+     IMMEDIATE). Dos remesas simultáneas con los mismos pagos ya no
+     pueden calcular el total sobre recibos que la otra se lleva. */
+  return tx(function() use($cuenta,$fecha,$u){
+    $socios=[]; foreach(rec_all('socios') as $s) $socios[(int)$s['id']]=$s['data'];   $ids=[]; $total=0.0;   foreach(rec_all('pagos') as $r){     $x=$r['data'];     if(($x['estado']??'')!=='Pendiente') continue;     if(($x['metodo']??'')!=='Domiciliación') continue;     if(!empty($x['remesa_id'])) continue;     $s=$socios[(int)($x['socio_id']??0)]??null;     if(!$s||empty($s['iban'])||empty($s['domiciliacion'])) continue;     $ids[]=(int)$r['id']; $total+=(float)($x['importe']??0);   }   if(!$ids) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
+    $rid=insert_rec('remesas',['fecha'=>$fecha,'cuenta_id'=>$cuenta,'estado'=>'Pendiente','total'=>round($total,2)],(int)$u['id']); $asig=0; $totalReal=0.0;
+    foreach($ids as $pid){ $row=rec_get('pagos',$pid); if(!$row) continue; $d=$row['data']; if(($d['estado']??'')!=='Pendiente'||($d['metodo']??'')!=='Domiciliación'||!empty($d['remesa_id'])) continue; $d['remesa_id']=$rid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'pagos',$pid]); $asig++; $totalReal+=(float)($d['importe']??0); }
+    if($asig===0) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
+    /* Total y contador de los recibos realmente asignados. */
+    if(abs($totalReal-$total)>0.001){ $rd=rec_get('remesas',$rid); if($rd){ $dd=$rd['data']; $dd['total']=round($totalReal,2); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'remesas',$rid]); } }
+    audit('remesa_crear','remesas',$rid,['recibos'=>$asig,'total'=>round($totalReal,2)],$u);     return ['remesa_id'=>$rid,'recibos'=>$asig,'total'=>round($totalReal,2)];   }); } function a_remesa_sepa(array $in,array $u){
   need($u,PRIV); $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
   $ac=sepa_acreedor(); if($ac['id']===''||$ac['nombre']===''||!sepa_validar_iban($ac['iban'])) fail('Configura los datos del acreedor SEPA en Ajustes (identificador, nombre e IBAN)',422);
   return tx(function() use($rid,$ac,$u){
     $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404); $d=$rem['data'];
     if(in_array($d['estado']??'', ['Cobrada','Devuelta','Anulada'], true)) fail('La remesa ya está cerrada',422);
+    /* P1 (idempotencia): un fichero ya generado no se regenera sin operación explícita. Dos XML distintos para los mismos adeudos podrían presentarse al banco y duplicar cobros. */
+    if(!empty($d['sepa_fichero'])&&empty($in['regenerar'])) fail('SEPA_YA_GENERADO: la remesa ya tiene un fichero SEPA generado ('.($d['sepa_fichero']??'').', mensaje '.($d['sepa_msgid']??'—').', '.($d['sepa_fecha']??'').'). Para regenerarlo, usa la regeneración explícita.',422);
     $txs=[]; $errores=[];
     foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pendiente') continue;
       $s=rec_get('socios',(int)($x['socio_id']??0)); if(!$s){ $errores[]='Cuota '.(int)$r['id'].': socio no encontrado'; continue; }
       try{ $m=sepa_preparar_deudor($s['data'],(int)$s['id']); }catch(Exception $e){ $errores[]='Socio '.trim((string)($s['data']['nombre']??'').' '.(string)($s['data']['apellidos']??'')).': '.$e->getMessage(); continue; }
-      $txs[]=['mandato'=>$m['mandato'],'fecha'=>$m['fecha'],'nombre'=>trim((string)($s['data']['nombre']??'').' '.(string)($s['data']['apellidos']??'')),'iban'=>$m['iban'],'bic'=>$m['bic'],'importe'=>(float)($x['importe']??0),'concepto'=>(string)($x['concepto']??'Cuota')]; }
+      $txs[]=['mandato'=>$m['mandato'],'fecha'=>$m['fecha'],'primer'=>$m['primer'],'nombre'=>trim((string)($s['data']['nombre']??'').' '.(string)($s['data']['apellidos']??'')),'iban'=>$m['iban'],'bic'=>$m['bic'],'importe'=>(float)($x['importe']??0),'concepto'=>(string)($x['concepto']??'Cuota')]; }
     if($errores) fail('No se puede generar el fichero SEPA: '.implode('; ',$errores),422);
     if(!$txs) fail('La remesa no tiene recibos pendientes',422);
     $msgId='GG-REMESA-'.$rid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$txs,$msgId,(string)($d['fecha']??date('Y-m-d')));
-    $fn='sepa-remesa-'.$rid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_fecha']=date('Y-m-d'); if(($d['estado']??'')==='Pendiente') $d['estado']='Enviada';
+    $fn='sepa-remesa-'.$rid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); if(($d['estado']??'')==='Pendiente') $d['estado']='Enviada';
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
-    audit('remesa_sepa','remesas',$rid,['fichero'=>$fn,'recibos'=>count($txs)],$u);
+    audit('remesa_sepa','remesas',$rid,['fichero'=>$fn,'recibos'=>count($txs),'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId],$u);
     return ['fichero'=>$fn,'xml'=>$xml,'recibos'=>count($txs)];
   });
 }
@@ -2476,14 +2560,16 @@ function a_factura_sepa(array $in,array $u){
     $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404); $d=$f['data'];
     if(($d['tipo']??'')!=='Emitida') fail('Solo se pueden domiciliar facturas emitidas',422);
     if(!in_array($d['estado']??'', ['Pendiente','Vencida'], true)) fail('La factura está '.($d['estado']??''),422);
+    /* P1 (idempotencia): igual que en remesas, no regenerar sin operación explícita. */
+    if(!empty($d['sepa_fichero'])&&empty($in['regenerar'])) fail('SEPA_YA_GENERADO: la factura ya tiene un fichero SEPA generado ('.($d['sepa_fichero']??'').', mensaje '.($d['sepa_msgid']??'—').', '.($d['sepa_fecha']??'').'). Para regenerarlo, usa la regeneración explícita.',422);
     $s=rec_get('socios',(int)($d['socio_id']??0)); if(!$s) fail('La factura no tiene socio con mandato SEPA',422);
     $m=sepa_preparar_deudor($s['data'],(int)$s['id']);
     $num=(string)($d['serie']??'').(string)($d['numero']??'');
-    $tx=[['mandato'=>$m['mandato'],'fecha'=>$m['fecha'],'nombre'=>trim((string)($s['data']['nombre']??'').' '.(string)($s['data']['apellidos']??'')),'iban'=>$m['iban'],'bic'=>$m['bic'],'importe'=>(float)($d['total']??0),'concepto'=>'Factura '.$num]];
+    $tx=[['mandato'=>$m['mandato'],'fecha'=>$m['fecha'],'primer'=>$m['primer'],'nombre'=>trim((string)($s['data']['nombre']??'').' '.(string)($s['data']['apellidos']??'')),'iban'=>$m['iban'],'bic'=>$m['bic'],'importe'=>(float)($d['total']??0),'concepto'=>'Factura '.$num]];
     $msgId='GG-FACTURA-'.$fid.'-'.date('YmdHis'); $xml=sepa_pain008($ac,$tx,$msgId,(string)($d['fecha']??date('Y-m-d')));
-    $fn='sepa-factura-'.$fid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_fecha']=date('Y-m-d');
+    $fn='sepa-factura-'.$fid.'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d');
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
-    audit('factura_sepa','facturas',$fid,['fichero'=>$fn],$u);
+    audit('factura_sepa','facturas',$fid,['fichero'=>$fn,'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId],$u);
     return ['fichero'=>$fn,'xml'=>$xml,'recibos'=>1];
   });
 }
@@ -2493,6 +2579,9 @@ function a_remesa_cobrar(array $in,array $u){
   return tx(function() use($rid,$u){
     $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
     $d=$rem['data']; if(in_array($d['estado']??'', ['Cobrada','Devuelta','Anulada'], true)) fail('La remesa ya está cerrada',422);
+    /* P2: solo se cobra una remesa Enviada con fichero SEPA, salvo cobro manual explícito (auditado). */
+    $manual=!empty($in['manual']);
+    if(!$manual){ if(($d['estado']??'')!=='Enviada') fail('La remesa debe estar Enviada para marcarla cobrada (genera primero el fichero SEPA o usa el cobro manual explícito)',422); if(empty($d['sepa_fichero'])) fail('La remesa no tiene fichero SEPA generado: genera el fichero SEPA antes de marcarla cobrada',422); }
     $n=0; $total=0.0; $today=date('Y-m-d'); $sids=[];
     foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pendiente') continue; $x['estado']='Pagado'; $x['fecha_pago']=$today; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1; }
     if($n===0) fail('La remesa no tiene recibos pendientes',422);
@@ -2501,7 +2590,7 @@ function a_remesa_cobrar(array $in,array $u){
     $movId=insert_rec('economia',['tipo'=>'Ingreso','fecha'=>$today,'concepto'=>'Remesa '.($d['fecha']??'').' ('.$n.' recibos)','importe'=>round($total,2),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Confirmado','notas'=>'Cobro de remesa SEPA'],(int)$u['id']);
     $d['estado']='Cobrada'; $d['total']=round($total,2); $d['economia_id']=$movId; $d['fecha_cobro']=$today;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
-    audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total],$u);
+    audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total,'manual'=>$manual],$u);
     return ['ok'=>true,'recibos'=>$n,'total'=>round($total,2)];
   });
 }
@@ -2748,7 +2837,7 @@ function a_informe(array $in,array $u){
    grupo. Cada registro pasa por can_see con el alcance del usuario. */
 function a_informe_categoria(array $in,array $u){
   need($u,array_merge(PRIV,['Junta']));
-  $junta=!is_priv($u); /* Junta: sin campos restringidos ni estadísticas derivadas de ellos. */
+  $junta=!is_priv($u); /* Junta: solo agregados — sin campos restringidos, sin estadísticas derivadas de ellos y sin listados por persona. */
   $cats=['economico','socios','voluntarios','gastos','actividades','acompanamientos','subvenciones','documentos'];
   $cat=(string)($in['categoria']??'');
   if(!in_array($cat,$cats,true)) fail('Categoría no válida',422);
@@ -2828,7 +2917,7 @@ function a_informe_categoria(array $in,array $u){
       $secs[]=$sec('Altas por mes',['Mes','Altas'],$rowsMes); }
     usort($rows,function($a,$b){ return strcmp($a[0],$b[0]); });
     $colsSocios=['Nombre','Email','Teléfono','Estado']; if(!$junta) $colsSocios[]='Fecha de alta'; $colsSocios[]='Grupos'; $colsSocios[]='Cuota';
-    $secs[]=$sec('Listado de socios',$colsSocios,$rows);
+    if(!$junta) $secs[]=$sec('Listado de socios',$colsSocios,$rows);
   } elseif($cat==='voluntarios'){
     $tit='Informe de voluntarios'; $sub='Horas, acompañamientos y voluntarios/as, '.$periodo.$gn.'.';
     $hv=0.0; $hp=0.0; $porPer=[]; $porTipo=[]; $porMes=[];
@@ -2842,13 +2931,13 @@ function a_informe_categoria(array $in,array $u){
     $rowsVol=[]; foreach($all('voluntarios') as $r){ $dd=$r['data']; if($gid>0&&!in_array((int)($dd['socio_id']??0),$miembros,true)) continue; $pdd=$prow('voluntarios',$r); $rowsVol[]=[$pdd['nombre']??'',$pdd['email']??'',$pdd['areas']??'',$pdd['estado']??'',$pdd['fecha_alta']??'']; }
     $res=[['Horas validadas',number_format($hv,2,',','.')],['Horas pendientes',number_format($hp,2,',','.')],['Acompañamientos activos',$accAct],['Acompañamientos (total)',$accTot],['Voluntarios/as',count($rowsVol)]];
     $rowsPer=[]; foreach($porPer as $k=>$v) $rowsPer[]=[$k,number_format($v['v'],2,',','.'),number_format($v['p'],2,',','.'),number_format($v['v']+$v['p'],2,',','.')];
-    $secs[]=$sec('Horas por persona',['Persona','Validadas','Pendientes','Total'],$rowsPer);
+    if(!$junta) $secs[]=$sec('Horas por persona',['Persona','Validadas','Pendientes','Total'],$rowsPer);
     $rowsTipo=[]; foreach($porTipo as $k=>$v) $rowsTipo[]=[$k,number_format($v['v'],2,',','.'),number_format($v['p'],2,',','.'),number_format($v['v']+$v['p'],2,',','.')];
     $secs[]=$sec('Horas por tipo',['Tipo','Validadas','Pendientes','Total'],$rowsTipo);
     $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,number_format($v['v'],2,',','.'),number_format($v['p'],2,',','.'),number_format($v['v']+$v['p'],2,',','.')];
     $secs[]=$sec('Horas por mes',['Mes','Validadas','Pendientes','Total'],$rowsMes);
-    $secs[]=$sec('Acompañamientos',['Persona acompañada','Voluntario/a','Inicio','Estado','Frecuencia'],$rowsAcc);
-    $secs[]=$sec('Listado de voluntarios',['Nombre','Email','Áreas','Estado','Fecha de alta'],$rowsVol);
+    if(!$junta) $secs[]=$sec('Acompañamientos',['Persona acompañada','Voluntario/a','Inicio','Estado','Frecuencia'],$rowsAcc);
+    if(!$junta) $secs[]=$sec('Listado de voluntarios',['Nombre','Email','Áreas','Estado','Fecha de alta'],$rowsVol);
   } elseif($cat==='gastos'){
     $tit='Informe de gastos'; $sub='Movimientos de gasto confirmados, '.$periodo.$gn.'.';
     $tot=0.0; $n=0; $mayor=0.0; $porCat=[]; $porMes=[]; $porProy=[]; $porGru=[]; $porSub=[]; $rows=[];
@@ -2908,8 +2997,8 @@ function a_informe_categoria(array $in,array $u){
     $secs[]=$sec('Por estado',['Estado','Acompañamientos'],$rowsEst);
     $rowsMes=[]; ksort($porMes); foreach($porMes as $k=>$v) $rowsMes[]=[$k,$v['n'],number_format($v['h'],2,',','.')];
     $secs[]=$sec('Sesiones por mes',['Mes','Sesiones','Horas'],$rowsMes);
-    $secs[]=$sec('Listado de acompañamientos',['Persona acompañada','Voluntario/a','Inicio','Estado','Frecuencia','Próxima cita'],$rows);
-    $secs[]=$sec('Sesiones',['Fecha','Persona acompañada','Duración (min)','Horas','Resumen'],$rowsSes);
+    if(!$junta) $secs[]=$sec('Listado de acompañamientos',['Persona acompañada','Voluntario/a','Inicio','Estado','Frecuencia','Próxima cita'],$rows);
+    if(!$junta) $secs[]=$sec('Sesiones',['Fecha','Persona acompañada','Duración (min)','Horas','Resumen'],$rowsSes);
   } elseif($cat==='subvenciones'){
     $tit='Informe de subvenciones'; $sub='Solicitadas, concedidas y justificadas, '.$periodo.$gn.'.';
     $sol=0.0; $con=0.0; $n=0; $porEst=[]; $rows=[]; $justSub=[];
@@ -3423,7 +3512,7 @@ function a_audit_verify(array $in,array $u){ need($u,['Admin']); return ['result
 function vf_tablas():array{ return ['verifactu_config','verifactu_records','verifactu_chain','verifactu_events','verifactu_queue','verifactu_submissions','verifactu_submission_records','verifactu_responses']; }
 /* Copia: vuelca las tablas fiscales VERI*FACTU. Sin esto, una restauración
    recuperaba facturas y ajustes pero perdía todo el historial fiscal. */
-function vf_dump_tablas():array{ $out=[]; foreach(vf_tablas() as $t){ try{ $out[$t]=qa('SELECT * FROM '.$t); }catch(Throwable $e){ $out[$t]=[]; } } return $out; }
+function vf_dump_tablas():array{ $out=[]; foreach(vf_tablas() as $t){ /* P1: si la tabla existe y no se puede leer, la copia se cancela: un array vacío silencioso ocultaría la pérdida del historial fiscal. Si no existe, VeriFactu nunca se inicializó y se vuelca vacía. */ $ex=qa("SELECT name FROM sqlite_master WHERE type='table' AND name=?",[$t]); if(!$ex){ $out[$t]=[]; continue; } try{ $out[$t]=qa('SELECT * FROM '.$t); }catch(Throwable $e){ audit('backup_vf_error','verifactu',null,['tabla'=>$t,'error'=>$e->getMessage()]); fail('Copia cancelada: no se pudo leer la tabla fiscal '.$t.' ('.$e->getMessage().')',500); } } return $out; }
 function dump_payload():array{
   $files=[]; $tot=0; $omitidos=[];
   foreach(qa('SELECT * FROM files') as $f){

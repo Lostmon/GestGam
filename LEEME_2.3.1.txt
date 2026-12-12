@@ -1,0 +1,93 @@
+2.3.1 — CACHÉ DEL SERVICE WORKER (2026-12-12)
+- GG_VERSION 2.3.0 → 2.3.1: el service worker usa la caché gestgam-2.3.1 y borra las gestgam-* viejas al activarse. Ningún navegador sigue sirviendo el index.html viejo.
+- Verificado: 75 rutas de api.php → funciones existentes (7 remesas/SEPA); 65 llamadas api('…') del frontend resuelven; chat_test.php responde 404 sin GESTGAM_TESTS=1.
+- Al desplegar: entrar y salir de sesión en Chrome, Firefox y Safari (rechazo de POST sin Origin ni Referer).
+
+BojosXtu GestGam 2.3.1 — Notas de la versión
+============================================
+CORRECCIÓN URGENTE (2.2.0 NO ARRANCABA)
+- La 2.2.0 tenía una línea rota en el esquema de facturas: cuenta_id quedó
+  dentro de la llamada de socio_id y api.php daba error de sintaxis.
+  Corregido: socio_id y cuenta_id son campos independientes.
+
+VERI*FACTU — FASE 2: TABLAS Y MIGRACIONES
+- 8 tablas nuevas en la misma base SQLite: verifactu_config, verifactu_records,
+  verifactu_chain, verifactu_submissions, verifactu_submission_records,
+  verifactu_responses, verifactu_events, verifactu_queue.
+- Migración doble, como ya hace GestGam: migrate() las crea en instalaciones
+  limpias; db() las crea en instalaciones existentes (PRAGMA user_version 4).
+- Inmutabilidad real: triggers que impiden UPDATE y DELETE en verifactu_records
+  y verifactu_events (como ya hace audit). Huella única por registro.
+- Idempotencia: clave única en verifactu_queue (un mismo alta/anulación no
+  puede encolarse dos veces). Un registro fiscal por factura y tipo.
+- Cadena por obligado: verifactu_chain guarda el último registro y la última
+  huella de cada obligado tributario.
+
+VERI*FACTU — FASE 3: MOTOR FISCAL Y ENCADENAMIENTO
+- Huella SHA-256 según la especificación técnica de AEAT (Orden HAC/1177/2024):
+  alta 8 campos, anulación 5 campos, evento 9 campos, siempre
+  'campo=valor' unidos por '&', UTF-8, resultado en hexadecimal en mayúsculas.
+- NumSerieFactura = serie + '/' + número (p. ej. 'A/12'), como en los
+  ejemplos oficiales. Solo facturas Emitidas; TipoFactura F1 con
+  destinatario, F2 sin él. Las rectificativas (R1-R5) llegan en la Fase 4.
+- Al generar el registro: se encadena con la huella anterior del obligado,
+  se guarda el payload original (datos usados para la huella), se actualiza
+  la cadena y se encola el envío en estado pendiente (sin enviar nada aún).
+- Idempotente: generar dos veces el mismo registro devuelve el existente.
+- Verificación de la cadena: recalcula cada huella y comprueba el
+  encadenamiento (acciones de administrador: verifactu_generar,
+  verifactu_verificar, verifactu_registros, verifactu_evento).
+- La generación automática al emitir la factura es la Fase 4. Hasta
+  entonces, los registros se generan con la acción de administrador.
+
+ACTIVACIÓN VERI*FACTU DESDE AJUSTES
+- Ajustes → sección VERI*FACTU: activar/desactivar, NIF del obligado
+  (obligatorio para activar), nombre, entorno (Pruebas/Producción) y modo
+  (VERI*FACTU o sin remisión). Al desactivar se conservan todos los registros
+  fiscales y no se genera ninguno nuevo.
+- Ajustes → NIF de la entidad: se usa como emisor si no se indica otro
+  obligado. El NIF se valida (DNI/NIE/CIF) también en proveedores, clientes
+  de factura y donantes.
+
+AUDITORÍA DE INTEGRIDAD (misma 2.3.0)
+- Al borrar una factura, su movimiento auto-creado en Economía también se
+  borra (antes quedaba vivo con el importe de una factura borrada).
+- Al borrar un movimiento de Economía con factura, la factura queda
+  desvinculada para que el próximo cambio regenere el movimiento.
+- Una factura con registros fiscales VERI*FACTU no se puede borrar: hay
+  que anularla con el procedimiento fiscal.
+- La factura expone cuenta_id en sus formularios (antes un no-privilegiado
+  no podía indicar la cuenta y el movimiento quedaba sin cuenta).
+- El IBAN se valida al guardar proveedores y cuentas, como ya pasaba con
+  los socios. SEPA no cambia.
+
+INSTALACIÓN / ACTUALIZACIÓN
+- Instalación limpia: sube el contenido del ZIP, abre install.php y sigue
+  los pasos. Actualización: sustituye api.php, index.html y manual.html y
+  conserva tu carpeta de datos (gestgam.sqlite, app.key y uploads).
+  Al entrar, la base se migra sola a user_version 4.
+- Comprueba en el servidor: php -l api.php (debe decir "No syntax errors").
+
+CORRECCIONES DE AUDITORÍA 2.3.0 (ver CHANGELOG)
+- Copias v3: incluyen las 8 tablas VERI*FACTU; la restauración verifica la cadena y cancela si está rota.
+- SEPA: no se inventan mandatos (referencia y fecha de firma del mandato firmado en la ficha); FRST/RCUR por mandato; validación estructural del pain.008.
+- hook(): eliminado el segundo case 'socios' (la validación de IBAN/BIC ya está en el primero).
+- VERI*FACTU: crear una factura emitida genera su registro automáticamente (si está activado).
+- PENDIENTE: envío AEAT, rectificativas, XML+QR, conciliación bancaria, validación XSD y prueba con el banco, migración desde 2.1.9.
+
+CORRECCIÓN «SE QUEDA EN CARGANDO» (2.3.0)
+- El JS ya no va inline: está en app.js. Sube index.html, app.js, api.php y .htaccess de la 2.3.0 y borra los datos del sitio en el navegador.
+- El service worker pasa a caché gestgam-2.3.0 y sirve app.js network-first.
+
+CORRECCIÓN «SE QUEDA EN CARGANDO» (2.3.0) — CAUSA REAL
+- Error de sintaxis en la pantalla SEPA: faltaba un ) en cada tabla (remesas y facturas). Sin ese paréntesis el navegador no parseaba el JS y nada arrancaba. Corregido.
+- MONOLITO: el JS va INLINE en index.html, no hay app.js separado. Sube index.html, api.php y .htaccess de la 2.3.0 y borra los datos del sitio en el navegador.
+- El .htaccess del servidor DEBE ser el de la 2.3.0 (con 'unsafe-inline'), si no el navegador bloquea el script inline y vuelve el «Cargando…».
+- El service worker pasa a caché gestgam-2.3.0.
+
+VERI*FACTU: XML (2.3.0)
+- Cada registro fiscal genera su XML RegFactu (alta/anulacion) y lo guarda en xml_payload.
+- Acción verifactu_xml (Admin): ?action=verifactu_xml&factura_id=N devuelve el XML para descargar.
+- Pendiente: envío a AEAT, QR, rectificativas y pantalla. Valida el XML contra el XSD de AEAT en pruebas antes de producción.
+
+Pruebas del chatbot (SOLO en local, NUNCA en producción): chat_test.php NO se sube al servidor. En local, con GESTGAM_TESTS=1, abre chat_test.php en la misma carpeta que index.html y manual.html. Sin esa variable responde 404. Ejecuta 90 preguntas de ejemplo y comprueba que la base de conocimiento es idéntica en index.html y manual.html.

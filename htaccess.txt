@@ -1,4 +1,4 @@
-# GestGam 2.3.0 — seguridad.
+# GestGam 2.4.0 — seguridad.
 # 2.1.7: el primer .htaccess de la 2.1.7 usaba una RewriteRule con [F] para bloquear
 # archivos sensibles, pero en este hosting daba Error 500. Se vuelve al <FilesMatch>
 # de la 2.1.6, corregido (ver abajo), que sí funciona aquí. No se sube versión.
@@ -33,7 +33,7 @@
   </IfModule>
 </FilesMatch>
 
-# 2.3.0: index.html y api.php NUNCA se cachean (ni navegador ni proxy). El
+# 2.4.0: index.html y api.php NUNCA se cachean (ni navegador ni proxy). El
 # service worker guardaba una copia vieja de index.html y la app se quedaba
 # en "Cargando…" para siempre. Los iconos y el logo sí pueden cachearse.
 <FilesMatch "(^index\.html$|^api\.php$)">
@@ -44,7 +44,7 @@
   </IfModule>
 </FilesMatch>
 
-# 2.3.0: GestGam es un monolito. El JS va INLINE en index.html (no hay
-# app.js separado). El .htaccess del servidor DEBE ser el de la 2.3.0, con
+# 2.4.0: GestGam es un monolito. El JS va INLINE en index.html (no hay
+# app.js separado). El .htaccess del servidor DEBE ser el de la 2.4.0, con
 # script-src 'self' 'unsafe-inline': sin 'unsafe-inline' el navegador bloquea
 # el script inline y la app se queda en «Cargando…» sin error visible.

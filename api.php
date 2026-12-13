@@ -1074,15 +1074,12 @@ function a_verifactu_registrar(array $in,array $u){
   if(!empty($reg['existente'])) tx(function() use($fid,$reg,$u){ audit('verifactu_registrar','facturas',$fid,['registro_id'=>$reg['registro_id'],'existente'=>true],$u); });
   $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404);
   $url=verifactu_qr_url($f['data']);
-  /* Auditoría 2.4.6: el alta ya está creada y es permanente; si la
-     generación del QR falla (p. ej. capacidad del generador), el
-     registro queda creado y en cola. La respuesta lo dice con
-     qr_ok=false para que el frontend no presente toda la operación
-     como fallida ni el usuario la repita a ciegas: el QR se puede
-     pedir después con verifactu_qr, que ya encontrará el registro. */
-  try{ $qr=vf_qr_svg($url); }
-  catch(Throwable $e){ return ['ok'=>true,'registro_id'=>$reg['registro_id'],'hash'=>$reg['hash'],'url'=>$url,'qr_ok'=>false,'qr_error'=>$e->getMessage()]; }
-  return ['ok'=>true,'registro_id'=>$reg['registro_id'],'hash'=>$reg['hash'],'url'=>$url,'qr_ok'=>true,'svg'=>$qr['svg'],'modulos'=>$qr['modulos']];
+  /* El QR no puede tumbar el registro: si falla, el registro queda
+     creado (y en la cola pendiente) y se devuelve qr_ok=false para
+     que la pantalla lo diga y ofrezca reintentarlo. */
+  $qrOk=true; $qrErr=''; $qr=null;
+  try{ $qr=vf_qr_svg($url); }catch(Throwable $e){ $qrOk=false; $qrErr=$e->getMessage(); }
+  return ['ok'=>true,'registro_id'=>$reg['registro_id'],'hash'=>$reg['hash'],'qr_ok'=>$qrOk,'qr_error'=>$qrErr,'url'=>$url,'svg'=>$qr?($qr['svg']??''):null,'modulos'=>$qr?($qr['modulos']??0):0];
 }
 function a_verifactu_qr(array $in,array $u){
   need($u,['Admin']);
@@ -1103,7 +1100,7 @@ function a_verifactu_qr(array $in,array $u){
 }
 
 /* ===== VERI*FACTU: XML RegFactu (AEAT) =====
-   Se genera un SistemaFacturacion con un solo RegistroFactura (alta o
+   Se genera un RegFactuSistemaFacturacion con un solo RegistroFactura (alta o
    anulación) por registro. El XML se guarda en verifactu_records.xml_payload
    al crear el registro. Los registros antiguos (sin XML) se regeneran al
    vuelo al pedirlos: los registros fiscales son solo de añadir y el trigger
@@ -1111,8 +1108,17 @@ function a_verifactu_qr(array $in,array $u){
    Campos según el esquema RegFactu: Cabecera (ObligadoEmision, TipoComunicacion
    A0), RegistroAlta / RegistroAnulacion con Encadenamiento (PrimerRegistro o
    RegistroAnterior con la huella anterior) y SistemaInformatico. */
+/* Namespace del esquema oficial SuministroLR.xsd, el que declara el WSDL
+   de la AEAT para los tipos de RegFactuSistemaFacturacion. */
+const VERIFACTU_NS='https://www2.agenciatributaria.gob.es/static_files/common/internet/dep/aplicaciones/es/aeat/tike/cont/ws/SuministroLR.xsd';
 function verifactu_xml_doc():DOMDocument{ $d=new DOMDocument('1.0','UTF-8'); $d->formatOutput=true; return $d; }
-function verifactu_xml_el(DOMDocument $d,DOMElement $p,string $tag,string $val=''):DOMElement{ $e=$d->createElement($tag); if($val!=='') $e->appendChild($d->createTextNode($val)); $p->appendChild($e); return $e; }
+function verifactu_xml_el(DOMDocument $d,DOMElement $p,string $tag,string $val=''):DOMElement{ $e=$d->createElementNS(VERIFACTU_NS,$tag); if($val!=='') $e->appendChild($d->createTextNode($val)); $p->appendChild($e); return $e; }
+/* Sobre SOAP 1.1 (el WSDL define soapAction vacía). El cuerpo es el
+   RegFactuSistemaFacturacion tal cual, con su declaración xmlns. */
+function verifactu_soap_envelope(string $xml):string{
+  $body=preg_replace('/^<\?xml[^?]*\?>\s*/','',$xml);
+  return '<?xml version="1.0" encoding="UTF-8"?>'."\n".'<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Header/><soapenv:Body>'.$body.'</soapenv:Body></soapenv:Envelope>';
+}
 function verifactu_xml_sistema(DOMDocument $d,DOMElement $p,array $ob):void{
   $s=verifactu_xml_el($d,$p,'SistemaInformatico');
   verifactu_xml_el($d,$s,'NombreRazon',(string)($ob['taxpayer_name']??''));
@@ -1137,22 +1143,34 @@ function verifactu_xml_encadenamiento(DOMDocument $d,DOMElement $p,string $prevH
 }
 function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):string{
   $d=verifactu_xml_doc();
-  $root=$d->createElement('SistemaFacturacion'); $d->appendChild($root);
+  $root=$d->createElementNS(VERIFACTU_NS,'RegFactuSistemaFacturacion'); $d->appendChild($root);
+  /* Cabecera (anexo, bloque 1): solo ObligadoEmision. No lleva
+     TipoComunicacion (es de SII, no de VERI*FACTU) ni RemisionVoluntaria
+     con texto: ese bloque solo se informa con FechaFinVeriFactu /
+     Incidencia, que GestGam no gestiona, así que se omite. */
   $cab=verifactu_xml_el($d,$root,'Cabecera');
   $oe=verifactu_xml_el($d,$cab,'ObligadoEmision');
   verifactu_xml_el($d,$oe,'NombreRazon',(string)($ob['taxpayer_name']??''));
   verifactu_xml_el($d,$oe,'NIF',(string)($ob['taxpayer_nif']??''));
-  verifactu_xml_el($d,$cab,'TipoComunicacion','A0');
-  verifactu_xml_el($d,$cab,'RemisionVoluntaria','N');
   $rf=verifactu_xml_el($d,$root,'RegistroFactura');
   $a=verifactu_xml_el($d,$rf,'RegistroAlta');
   verifactu_xml_el($d,$a,'IDVersion','1.0');
-  verifactu_xml_el($d,$a,'IDEmisorFactura',(string)($ob['taxpayer_nif']??''));
-  verifactu_xml_el($d,$a,'NumSerieFactura',(string)($pay['num_serie']??''));
-  verifactu_xml_el($d,$a,'FechaExpedicionFactura',(string)($pay['fecha_expedicion_fiscal']??''));
+  $idf=verifactu_xml_el($d,$a,'IDFactura');
+  verifactu_xml_el($d,$idf,'IDEmisorFactura',(string)($ob['taxpayer_nif']??''));
+  verifactu_xml_el($d,$idf,'NumSerieFactura',(string)($pay['num_serie']??''));
+  verifactu_xml_el($d,$idf,'FechaExpedicionFactura',(string)($pay['fecha_expedicion_fiscal']??''));
+  verifactu_xml_el($d,$a,'NombreRazonEmisor',(string)($ob['taxpayer_name']??''));
   verifactu_xml_el($d,$a,'TipoFactura',(string)($pay['tipo_factura']??'F1'));
-  verifactu_xml_el($d,$a,'ClaveRegimen','01');
-  verifactu_xml_el($d,$a,'CalificacionOperacion','S1');
+  /* Rectificativa: TipoRectificativa ANTES de FacturasRectificadas, y
+     cada IDFacturaRectificada con IDEmisorFactura + NumSerie + Fecha. */
+  if(!empty($pay['factura_rectificada'])){
+    verifactu_xml_el($d,$a,'TipoRectificativa',($pay['tipo_factura']??'')==='R2'?'S':'I');
+    $frs=verifactu_xml_el($d,$a,'FacturasRectificadas');
+    $fr1=verifactu_xml_el($d,$frs,'IDFacturaRectificada');
+    verifactu_xml_el($d,$fr1,'IDEmisorFactura',(string)($pay['factura_rectificada']['emisor']??($ob['taxpayer_nif']??'')));
+    verifactu_xml_el($d,$fr1,'NumSerieFactura',(string)($pay['factura_rectificada']['num_serie']??''));
+    verifactu_xml_el($d,$fr1,'FechaExpedicionFactura',(string)($pay['factura_rectificada']['fecha']??''));
+  }
   verifactu_xml_el($d,$a,'DescripcionOperacion',(string)($pay['concepto']??'Factura emitida')!==''?(string)$pay['concepto']:'Factura emitida');
   $destNombre=(string)($pay['destinatario_nombre']??''); $destNif=(string)($pay['destinatario_nif']??'');
   if(in_array($pay['tipo_factura']??'F1',['F1','R1','R2','R3','R4','R5'],true)&&$destNombre!==''){
@@ -1160,15 +1178,6 @@ function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):str
     $dest=verifactu_xml_el($d,$dests,'IDDestinatario');
     verifactu_xml_el($d,$dest,'NombreRazon',$destNombre);
     verifactu_xml_el($d,$dest,'NIF',$destNif);
-  }
-  /* FacturaRectificada: referencia la factura original. TipoRectificativa:
-     S = por sustitución (R2), I = por diferencias (R1, R3, R4, R5). */
-  if(!empty($pay['factura_rectificada'])){
-    $fr=verifactu_xml_el($d,$a,'FacturaRectificada');
-    $fr1=verifactu_xml_el($d,$fr,'IDFacturaRectificada');
-    verifactu_xml_el($d,$fr1,'NumSerieFactura',(string)($pay['factura_rectificada']['num_serie']??''));
-    verifactu_xml_el($d,$fr1,'FechaExpedicionFactura',(string)($pay['factura_rectificada']['fecha']??''));
-    verifactu_xml_el($d,$fr,'TipoRectificativa',($pay['tipo_factura']??'')==='R2'?'S':'I');
   }
   $desg=verifactu_xml_el($d,$a,'Desglose');
   $det=verifactu_xml_el($d,$desg,'DetalleDesglose');
@@ -1189,19 +1198,18 @@ function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):str
 }
 function verifactu_xml_anulacion(array $rec,array $pay,array $ob,?array $prevPay):string{
   $d=verifactu_xml_doc();
-  $root=$d->createElement('SistemaFacturacion'); $d->appendChild($root);
+  $root=$d->createElementNS(VERIFACTU_NS,'RegFactuSistemaFacturacion'); $d->appendChild($root);
   $cab=verifactu_xml_el($d,$root,'Cabecera');
   $oe=verifactu_xml_el($d,$cab,'ObligadoEmision');
   verifactu_xml_el($d,$oe,'NombreRazon',(string)($ob['taxpayer_name']??''));
   verifactu_xml_el($d,$oe,'NIF',(string)($ob['taxpayer_nif']??''));
-  verifactu_xml_el($d,$cab,'TipoComunicacion','A0');
-  verifactu_xml_el($d,$cab,'RemisionVoluntaria','N');
   $rf=verifactu_xml_el($d,$root,'RegistroFactura');
   $a=verifactu_xml_el($d,$rf,'RegistroAnulacion');
   verifactu_xml_el($d,$a,'IDVersion','1.0');
-  verifactu_xml_el($d,$a,'IDEmisorFacturaAnulada',(string)($ob['taxpayer_nif']??''));
-  verifactu_xml_el($d,$a,'NumSerieFacturaAnulada',(string)($pay['num_serie']??''));
-  verifactu_xml_el($d,$a,'FechaExpedicionFacturaAnulada',(string)($pay['fecha_expedicion_fiscal']??''));
+  $idf=verifactu_xml_el($d,$a,'IDFactura');
+  verifactu_xml_el($d,$idf,'IDEmisorFacturaAnulada',(string)($ob['taxpayer_nif']??''));
+  verifactu_xml_el($d,$idf,'NumSerieFacturaAnulada',(string)($pay['num_serie']??''));
+  verifactu_xml_el($d,$idf,'FechaExpedicionFacturaAnulada',(string)($pay['fecha_expedicion_fiscal']??''));
   verifactu_xml_encadenamiento($d,$a,(string)($rec['previous_hash']??''),$prevPay,(string)($ob['taxpayer_nif']??''));
   verifactu_xml_sistema($d,$a,$ob);
   verifactu_xml_el($d,$a,'FechaHoraHusoGenRegistro',(string)($rec['record_timestamp']??''));
@@ -1209,7 +1217,6 @@ function verifactu_xml_anulacion(array $rec,array $pay,array $ob,?array $prevPay
   verifactu_xml_el($d,$a,'Huella',(string)($rec['current_hash']??''));
   return $d->saveXML();
 }
-/* Genera (o regenera) el XML de un registro fiscal ya guardado. */
 function verifactu_xml_de_registro(array $rec):string{
   $pay=jd((string)($rec['payload']??'{}')); if(!is_array($pay)) $pay=[];
   $ob=q1('SELECT * FROM verifactu_config WHERE id=?',[(int)$rec['taxpayer_id']]); if(!$ob) fail('Obligado tributario no encontrado',404);
@@ -1250,7 +1257,7 @@ function verifactu_crear_registro_alta(int $fid,?array $u=null):array{
       $orig=rec_get('facturas',(int)($d['rectifica_id']??0));
       if(!$orig) fail('La factura rectificada no existe',422);
       $od=$orig['data'];
-      $rect=['num_serie'=>(string)($od['serie']??'A').'/'.(string)($od['numero']??''),'fecha'=>verifactu_fecha((string)($od['fecha']??''))];
+      $rect=['emisor'=>(string)$ob['taxpayer_nif'],'num_serie'=>(string)($od['serie']??'A').'/'.(string)($od['numero']??''),'fecha'=>verifactu_fecha((string)($od['fecha']??''))];
     }
     $ts=date('Y-m-d\TH:i:sP');
     $datos=['nif'=>$ob['taxpayer_nif'],'num_serie'=>$num_serie,'fecha'=>$fecha,'tipo'=>$tipo,'cuota'=>verifactu_importe($d['iva']??0),'total'=>verifactu_importe($d['total']??0),'prev'=>$prev,'ts'=>$ts];
@@ -1330,7 +1337,7 @@ function a_verifactu_xml(array $in,array $u){ need($u,['Admin']);
   if(!empty($in['id'])) $rec=q1('SELECT * FROM verifactu_records WHERE id=?',[(int)$in['id']]);
   elseif(!empty($in['factura_id'])){ $tipo=($in['tipo']??'alta')==='anulacion'?'anulacion':'alta'; $rec=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type=?",[(int)$in['factura_id'],$tipo]); }
   if(!$rec) fail('Registro fiscal no encontrado',404);
-  $xml=!empty($rec['xml_payload'])?(string)$rec['xml_payload']:verifactu_xml_de_registro($rec);
+  $xml=verifactu_xml_de_registro($rec); /* El XML se regenera: es un artefacto derivado del payload. */
   return ['registro_id'=>(int)$rec['id'],'factura_id'=>(int)$rec['invoice_id'],'tipo'=>$rec['record_type'],'hash'=>$rec['current_hash'],'fichero'=>'verifactu-'.$rec['record_type'].'-'.(int)$rec['invoice_id'].'.xml','xml'=>$xml]; }
 /* Envíos VERI*FACTU a AEAT. dry_run valida el XML localmente y registra
    el intento como 'validado': NO se envía nada a la AEAT. El envío real
@@ -1417,17 +1424,15 @@ function verifactu_interpretar_respuesta(string $resp):array{
   $dry=!empty($in['dry_run']);
   $rec=q1('SELECT * FROM verifactu_records WHERE id=?',[$rid]);
   if(!$rec) fail('Registro fiscal no encontrado',404);
-  /* Auditoría 2.4.6: la cola se escribía al crear el registro pero
-     nunca se leía ni se actualizaba: las filas quedaban en 'pending'
-     para siempre aunque el registro ya se hubiera enviado. Enviar
-     marca ahora el resultado en la cola del registro (la fila se
-     busca por factura y operación; si no existe, el UPDATE no hace
-     nada: registros antiguos sin fila de cola no rompen el envío). */
-  $cola=function(string $estado,?string $err) use($rec){
-    tx(function() use($rec,$estado,$err){ q('UPDATE verifactu_queue SET status=?,error_message=?,processed_at=? WHERE invoice_col=? AND invoice_id=? AND operation=?',[$estado,$err,time(),$rec['invoice_col'],$rec['invoice_id'],$rec['record_type']]); });
-  };
-  $xml=!empty($rec['xml_payload'])?(string)$rec['xml_payload']:verifactu_xml_de_registro($rec);
+  $xml=verifactu_xml_de_registro($rec);
+  /* El XML es un artefacto derivado del payload: se regenera en cada
+     envío para que los registros creados con el formato anterior se
+     envíen con el formato vigente (raíz RegFactuSistemaFacturacion +
+     namespace SuministroLR.xsd + sobre SOAP). Se guarda para que
+     "ver XML" muestre lo que se envió. */
+  if((string)($rec['xml_payload']??'')!==$xml) q('UPDATE verifactu_records SET xml_payload=? WHERE id=?',[$xml,$rid]);
   $doc=new DOMDocument(); if(!@$doc->loadXML($xml)) fail('El XML del registro no es válido',422);
+  if($doc->documentElement->localName!=='RegFactuSistemaFacturacion'||$doc->documentElement->namespaceURI!==VERIFACTU_NS) fail('El XML del registro no cumple el esquema VERI*FACTU (raíz o namespace incorrectos)',422);
   $entorno=setting('verifactu_entorno','test');
   $modo=setting('verifactu_modo','verifactu');
   if($dry){
@@ -1443,8 +1448,8 @@ function verifactu_interpretar_respuesta(string $resp):array{
   if($cert===''||!is_file($cert)) fail('Envío real no disponible: configura el certificado digital (PEM) en Ajustes.',422);
   $ch=curl_init($endpoint);
   curl_setopt($ch,CURLOPT_POST,true);
-  curl_setopt($ch,CURLOPT_POSTFIELDS,$xml);
-  curl_setopt($ch,CURLOPT_HTTPHEADER,['Content-Type: application/xml; charset=utf-8']);
+  curl_setopt($ch,CURLOPT_POSTFIELDS,verifactu_soap_envelope($xml));
+  curl_setopt($ch,CURLOPT_HTTPHEADER,['Content-Type: text/xml; charset=utf-8','SOAPAction: ""']);
   curl_setopt($ch,CURLOPT_RETURNTRANSFER,true);
   curl_setopt($ch,CURLOPT_TIMEOUT,60);
   /* Auditoría 2.4.2: sin redirecciones (el envío debe ir al endpoint
@@ -1465,13 +1470,15 @@ function verifactu_interpretar_respuesta(string $resp):array{
   $http=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
   $err=$resp===false?(string)curl_error($ch):'';
   curl_close($ch);
-  if($resp===false){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',0,substr($err,0,2000),time()]); $cola('retry',substr($err,0,2000)); fail('Envío a AEAT fallido: '.$err,502); }
-  if($http<200||$http>=300){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',$http,substr((string)$resp,0,2000),time()]); $cola('retry','HTTP '.$http); fail('La AEAT respondió con HTTP '.$http,502); }
+  if($resp===false){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',0,substr($err,0,2000),time()]); q("UPDATE verifactu_queue SET status='retry',attempts=attempts+1,error_message=?,next_attempt_at=? WHERE invoice_col='facturas' AND invoice_id=? AND operation=?",[substr($err,0,500),time()+300,(int)($rec['invoice_id']??0),(string)($rec['record_type']??'alta')]); fail('Envío a AEAT fallido: '.$err,502); }
+  if($http<200||$http>=300){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',$http,substr((string)$resp,0,2000),time()]); q("UPDATE verifactu_queue SET status='retry',attempts=attempts+1,error_message=?,next_attempt_at=? WHERE invoice_col='facturas' AND invoice_id=? AND operation=?",[substr('HTTP '.$http,0,500),time()+300,(int)($rec['invoice_id']??0),(string)($rec['record_type']??'alta')]); fail('La AEAT respondió con HTTP '.$http,502); }
   /* HTTP 2xx no es aceptación fiscal: se interpreta el contenido y se guarda el estado fiscal real (aceptado / aceptado con errores / rechazado / respuesta recibida). El estado 'enviado' ya no se usa: presentaba como aceptado lo que solo se había transmitido. */
   $interp=verifactu_interpretar_respuesta((string)$resp);
   $estado=$interp['estado'];
   q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,$estado,$http,substr((string)$resp,0,2000),time()]);
-  $cola(['aceptado'=>'accepted','aceptado con errores'=>'accepted_with_errors','rechazado'=>'rejected','respuesta recibida'=>'manual_review'][$estado]??'manual_review',null);
+  /* La cola refleja el estado fiscal real, no solo que se transmitió. */
+  $qEstado=['aceptado'=>'accepted','aceptado con errores'=>'accepted_with_errors','rechazado'=>'rejected','respuesta recibida'=>'manual_review'][$estado]??'manual_review';
+  q("UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=?,processed_at=? WHERE invoice_col='facturas' AND invoice_id=? AND operation=?",[$qEstado,($estado==='rechazado'?substr($interp['interpretacion']??'',0,500):''),time(),(int)($rec['invoice_id']??0),(string)($rec['record_type']??'alta')]);
   audit('verifactu_enviar','verifactu_records',$rid,['http'=>$http,'estado_fiscal'=>$estado],$u);
   return ['ok'=>true,'estado'=>$estado,'interpretacion'=>$interp['interpretacion'],'nivel'=>$interp['nivel'],'http'=>$http,'aviso'=>$interp['interpretacion']];
 }

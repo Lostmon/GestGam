@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.4.4 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.4.5 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.4.4';
+const GG_VERSION='2.4.5';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -561,8 +561,8 @@ function schema():array{
       'concepto'=>$s('Concepto',200,1),'base'=>$n('Base imponible (€)',-10000000,10000000,1),
       'iva_pct'=>$n('IVA (%)',0,100,1),'iva'=>$n('Cuota IVA (€)',-10000000,10000000),'total'=>$n('Total (€)',-10000000,10000000),
       'estado'=>$en('Estado',['Pendiente','Pagada','Vencida','Anulada'],'Pendiente',1),
-      'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA'),       'rectifica_id'=>$ref('Factura original','facturas'),'sustituida_por'=>$ref('Rectificativa por sustitución (R2)','facturas'),'tipo_rectificativa'=>$en('Tipo de rectificativa',['R1','R2','R3','R4','R5']),'motivo_rectificativa'=>$x('Motivo de la rectificación',500)],
-      'ro'=>['numero','iva','total','economia_id','sepa_fichero','sepa_fecha','sustituida_por'], /* Auditoría 2.4.2: sustituida_por solo la escribe a_factura_rectificar() con UPDATE directo (bypass rec_write); el CRUD genérico ya no puede fijar una sustitución falsa. */
+      'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA'),       'rectifica_id'=>$ref('Factura original','facturas'),'sustituida_por'=>$ref('Rectificativa por sustitución (R2)','facturas'),'tipo_rectificativa'=>$en('Tipo de rectificativa',['R1','R2','R3','R4','R5']),'motivo_rectificativa'=>$x('Motivo de la rectificación',500),'conciliacion_r2'=>$s('Conciliación R2',80)],
+      'ro'=>['numero','iva','total','economia_id','sepa_fichero','sepa_fecha','sustituida_por','conciliacion_r2'], /* 2.4.5: conciliacion_r2 solo la escribe a_factura_conciliar_r2() con UPDATE directo; en 'f' para que build_data() no la borre en un update genérico, en 'ro' para que el CRUD no la toque. */ /* Auditoría 2.4.2: sustituida_por solo la escribe a_factura_rectificar() con UPDATE directo (bypass rec_write); el CRUD genérico ya no puede fijar una sustitución falsa. */
       'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
       'cf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','cuenta_id','archivo','notas'],
       'uf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','cuenta_id','archivo','notas']], /* Auditoría 2.4.1: rectifica_id/tipo/motivo fuera de uf: la única vía para crear rectificativas es a_factura_rectificar(). */
@@ -1582,9 +1582,25 @@ function sepa_preparar_deudor(array $sd,int $sid):array{
 }
 function factura_sincronizar_movimiento(array $d,int $fid,int $uid):void{
   $mov=null; if(!empty($d['economia_id'])) $mov=rec_get('economia',(int)$d['economia_id']);
+  /* Conciliación R2 (2.4.5): en un par conciliado, uno de los dos
+     movimientos queda neutralizado (importe 0) para no duplicar el
+     ingreso. Sin este guarda, cualquier guardado posterior de la
+     factura (por ejemplo, marcar la sustituta como Pagada) lo
+     resucitaría con el total completo. Modo 'ajuste' (la original
+     estaba Pagada): el vivo es el de la original + el ajuste, así
+     que se neutraliza el de la rectificativa. Modo 'neutraliza'
+     (la original no estaba Pagada): el vivo es el de la
+     rectificativa, así que se neutraliza el de la original. */
+  $conc=(string)($d['conciliacion_r2']??'');
+  $neutralizar=false; $notaConc='';
+  if($conc!==''){
+    if(($d['tipo_rectificativa']??'')==='R2'&&str_contains($conc,'ajuste')){ $neutralizar=true; $notaConc='Conciliación R2: el ingreso queda en el movimiento de la original + el ajuste; este movimiento queda en 0 para no duplicarlo.'; }
+    if(!empty($d['sustituida_por'])&&str_contains($conc,'neutraliza')){ $neutralizar=true; $notaConc='Conciliación R2: la sustituta es el movimiento vivo; este movimiento queda en 0 para no duplicarlo.'; }
+  }
   $esRectNeg=!empty($d['tipo_rectificativa'])&&(float)($d['total']??0)<0;
   $tipo=(($d['tipo']??'')==='Emitida'&&!$esRectNeg)?'Ingreso':'Gasto'; $estado=($d['estado']??'')==='Pagada'?'Confirmado':'Previsto';
   $datos=['tipo'=>$tipo,'fecha'=>$d['fecha']??date('Y-m-d'),'concepto'=>'Factura '.($d['tipo']??'').' '.($d['serie']??'').($d['numero']??''),'importe'=>abs((float)($d['total']??0)),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>$estado,'notas'=>'Factura '.($d['numero']??''),'factura_id'=>$fid];
+  if($neutralizar){ $datos['importe']=0; $datos['notas']=$notaConc; }
   if(!$mov){ $nid=insert_rec('economia',$datos,$uid); $dd=rec_get('facturas',$fid); if($dd){ $fd=$dd['data']; $fd['economia_id']=$nid; q('UPDATE records SET data=? WHERE col=? AND id=?',[je($fd),'facturas',$fid]); } return; }
   $dd=$mov['data']; $dd=array_merge($dd,$datos); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'economia',(int)$mov['id']]);
 }
@@ -1668,6 +1684,14 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
          escape). Editarla reabriría una factura que ya no existe
          fiscalmente: la sustituta la reemplazó por completo. */
       if($op==='update'&&$old&&!empty($old['sustituida_por'])&&(($d['estado']??($old['estado']??''))!=='Anulada')) fail('La factura fue sustituida por la rectificativa R2 nº '.($old['sustituida_por']??'').': solo se puede anular',422);
+      /* Conciliación R2 (2.4.5): una factura conciliada no cambia de
+         importes. La conciliación cuadró los movimientos con los
+         totales de ese momento; cambiar la base o el IVA rompería
+         el cuadre sin que nadie lo revisara. El estado sí se puede
+         cambiar (por ejemplo, marcar la sustituta como Pagada: la
+         guarda de factura_sincronizar_movimiento() mantiene el
+         movimiento neutralizado en 0). */
+      if($op==='update'&&$old&&!empty($old['conciliacion_r2'])){ foreach(['base','iva_pct','total'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('La factura está conciliada (R2): no se puede cambiar su base, su IVA ni su total porque la conciliación cuadró los movimientos con esos importes.',422); }
      /* Auditoría 2.4.1: quitar los campos de uf no basta para Admin/Editor
         (su update usa todo el esquema menos ro). Un update genérico que
         convirtiera una factura ordinaria en rectificativa conservaría su
@@ -3004,6 +3028,85 @@ function a_factura_rectificar(array $in,array $u){
        para que se revise el cobro y no se duplique el ingreso. */
     $aviso=(($d['estado']??'')==='Pagada')?'La factura original está Pagada: la sustituta queda Pendiente y crea su propio movimiento económico Previsto. Concilia el movimiento de la original (id '.(int)($d['economia_id']??0).'): elimínalo o ajústalo; si marcas la sustituta como Pagada sin conciliar, el ingreso se duplicará.':'';
     return ['ok'=>true,'factura_id'=>$nid,'aviso'=>$aviso];
+  });
+}
+/* Conciliación R2 (2.4.5). Automatiza el procedimiento manual de la
+   sección 32 del manual: comprueba los dos movimientos del par,
+   evita duplicar el ingreso, registra la relación y deja historial.
+   Semántica: la R2 sustituye a la original por completo, así que
+   después de conciliar solo queda UN movimiento vivo por el total
+   corregido. Dos modos según si la original estaba Pagada:
+   - Original NO Pagada ('neutraliza'): se neutraliza el movimiento
+     de la original (importe 0, con nota) y el vivo es el de la
+     rectificativa. Cuando el cliente pague, se confirma ese.
+   - Original Pagada ('ajuste'): el dinero ya entró (total original),
+     así que el movimiento de la original queda vivo, se crea un
+     movimiento de ajuste por la diferencia (-delta: Gasto si hay
+     que devolver, Ingreso si falta cobrar) y se neutraliza el de
+     la rectificativa. Marcar la sustituta como Pagada después NO
+     resucita su movimiento: la guarda de
+     factura_sincronizar_movimiento() lo mantiene en 0.
+   Si los importes no cuadran (un movimiento no coincide con el
+   total de su factura, o no pertenece al par), no se cierra la
+   conciliación: hay que corregir los movimientos primero. */
+function a_factura_conciliar_r2(array $in,array $u){
+  need($u,PRIV);
+  $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422);
+  return tx(function() use($fid,$u){
+    $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404);
+    $d=$f['data'];
+    /* El par se puede pedir desde la rectificativa R2 o desde la
+       original sustituida: se resuelve en ambos sentidos. */
+    if(($d['tipo_rectificativa']??'')==='R2'){ $rect=$f; $orig=rec_get('facturas',(int)($d['rectifica_id']??0)); }
+    elseif(!empty($d['sustituida_por'])){ $orig=$f; $rect=rec_get('facturas',(int)$d['sustituida_por']); }
+    else fail('Esta factura no forma parte de un par R2: ni es una rectificativa R2 ni una original sustituida',422);
+    if(!$orig||!$rect) fail('Par R2 incompleto: falta la factura original o la rectificativa',422);
+    $od=$orig['data']; $rd=$rect['data'];
+    if(($rd['tipo_rectificativa']??'')!=='R2'||(int)($od['sustituida_por']??0)!==(int)$rect['id']) fail('La pareja no es un par R2 coherente (la original no apunta a esta rectificativa)',422);
+    if(!empty($rd['conciliacion_r2'])||!empty($od['conciliacion_r2'])) fail('Este par R2 ya está conciliado',422);
+    if(($rd['estado']??'')==='Anulada') fail('La rectificativa R2 está anulada: no hay nada que conciliar',422);
+    if(($od['estado']??'')==='Anulada') fail('La factura original está anulada: no hay nada que conciliar',422);
+    $totalOrig=(float)($od['total']??0); $totalNuevo=(float)($rd['total']??0);
+    $delta=round($totalNuevo-$totalOrig,2);
+    /* Movimientos: si falta alguno, se crea con la sincronización
+       normal; después se comprueba que cuadran. */
+    foreach([[$orig,$od],[$rect,$rd]] as [$fac,$fd]) if(empty($fd['economia_id'])) factura_sincronizar_movimiento($fd,(int)$fac['id'],(int)$u['id']);
+    $orig=rec_get('facturas',(int)$orig['id']); $rect=rec_get('facturas',(int)$rect['id']); $od=$orig['data']; $rd=$rect['data'];
+    $mOrig=rec_get('economia',(int)($od['economia_id']??0)); $mRect=rec_get('economia',(int)($rd['economia_id']??0));
+    if(!$mOrig||!$mRect) fail('Falta el movimiento económico de la original o de la rectificativa',422);
+    if((int)($mOrig['data']['factura_id']??0)!==(int)$orig['id']||(int)($mRect['data']['factura_id']??0)!==(int)$rect['id']) fail('Los movimientos económicos no pertenecen a este par R2: revisa los enlaces antes de conciliar',422);
+    /* Los importes deben cuadrar: cada movimiento coincide con el
+       total de su factura, y su estado con el estado de la factura
+       (Pagada = Confirmado, resto = Previsto). Si no, no se cierra
+       la conciliación: primero hay que corregir los movimientos. */
+    $estOrig=($od['estado']??'')==='Pagada'?'Confirmado':'Previsto';
+    $estRect=($rd['estado']??'')==='Pagada'?'Confirmado':'Previsto';
+    if(abs((float)($mOrig['data']['importe']??0)-abs($totalOrig))>0.009||abs((float)($mRect['data']['importe']??0)-abs($totalNuevo))>0.009||($mOrig['data']['estado']??'')!==$estOrig||($mRect['data']['estado']??'')!==$estRect)
+      fail('Los importes no cuadran: el movimiento de la original ('.number_format((float)($mOrig['data']['importe']??0),2,',','.').' €, '.($mOrig['data']['estado']??'').') no coincide con su factura ('.number_format($totalOrig,2,',','.').' €, '.($od['estado']??'').') o el de la rectificativa ('.number_format((float)($mRect['data']['importe']??0),2,',','.').' €, '.($mRect['data']['estado']??'').') no coincide con la suya ('.number_format($totalNuevo,2,',','.').' €, '.($rd['estado']??'').'). Corrige los movimientos antes de conciliar.',422);
+    $origPagada=($od['estado']??'')==='Pagada';
+    $modo=$origPagada?'ajuste':'neutraliza';
+    $fecha=date('Y-m-d'); $marca='Conciliada · '.($modo==='ajuste'?'ajuste':'neutraliza original').' · '.$fecha;
+    $idAjuste=0;
+    if($modo==='ajuste'&&$delta!==0.0){
+      /* El cliente ya pagó el total original: hay que devolver
+         (delta negativo -> Gasto) o falta cobrar la diferencia
+         (delta positivo -> Ingreso). El ajuste queda Previsto
+         hasta que se haga efectivo. */
+      $idAjuste=insert_rec('economia',['tipo'=>$delta<0?'Gasto':'Ingreso','fecha'=>$fecha,'concepto'=>'Ajuste conciliación R2: '.($od['serie']??'').'/'.($od['numero']??'').' → '.($rd['serie']??'').'/'.($rd['numero']??''),'importe'=>abs($delta),'cuenta_id'=>(int)($rd['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Previsto','notas'=>'Conciliación R2: total original '.number_format($totalOrig,2,',','.').' €, total corregido '.number_format($totalNuevo,2,',','.').' €, diferencia '.number_format($delta,2,',','.').' €. El movimiento de la original queda vivo; el de la rectificativa queda en 0.','factura_id'=>(int)$rect['id']],(int)$u['id']);
+    }
+    if($modo==='neutraliza'){
+      $md=$mOrig['data']; $md['importe']=0; $md['notas']='Conciliación R2 ('.$fecha.'): la original queda sustituida; su movimiento queda en 0 para no duplicar el ingreso. El movimiento vivo es el de la rectificativa '.($rd['serie']??'').'/'.($rd['numero']??'').' ('.number_format($totalNuevo,2,',','.').' €). Total original: '.number_format($totalOrig,2,',','.').' €.';
+      q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($md),time(),'economia',(int)$mOrig['id']]);
+    } else {
+      $md=$mRect['data']; $md['importe']=0; $md['notas']='Conciliación R2 ('.$fecha.'): el ingreso queda en el movimiento de la original + el ajuste; este movimiento queda en 0 para no duplicarlo. Total original: '.number_format($totalOrig,2,',','.').' €, total corregido: '.number_format($totalNuevo,2,',','.').' €.';
+      q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($md),time(),'economia',(int)$mRect['id']]);
+    }
+    foreach([[$orig,$od],[$rect,$rd]] as [$fac,$fd]){ $fd['conciliacion_r2']=$marca; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd),time(),'facturas',(int)$fac['id']]); }
+    audit('factura_conciliar_r2','facturas',(int)$rect['id'],['original'=>(int)$orig['id'],'rectificativa'=>(int)$rect['id'],'total_original'=>$totalOrig,'total_nuevo'=>$totalNuevo,'diferencia_total'=>$delta,'modo'=>$modo,'original_pagada'=>$origPagada,'economia_id_original'=>(int)$mOrig['id'],'economia_id_rectificativa'=>(int)$mRect['id'],'economia_id_ajuste'=>$idAjuste],$u);
+    $aviso=$modo==='ajuste'
+      ?('Conciliación cerrada (modo ajuste): el movimiento de la original queda vivo ('.number_format($totalOrig,2,',','.').' €) y el de la rectificativa queda en 0.'.($idAjuste?' Se creó el ajuste por la diferencia ('.number_format($delta,2,',','.').' €, movimiento '.$idAjuste.'): '.($delta<0?'hay que devolver '.number_format(abs($delta),2,',','.').' € al cliente.':'falta cobrar '.number_format($delta,2,',','.').' € al cliente.').' Márcalo como Confirmado cuando se haga efectivo.':' Los totales eran iguales: no hizo falta ajuste.'))
+      :'Conciliación cerrada (modo neutraliza): el movimiento de la original queda en 0 y el vivo es el de la rectificativa ('.number_format($totalNuevo,2,',','.').' €). Cuando el cliente pague, marca la rectificativa como Pagada.';
+    return ['ok'=>true,'modo'=>$modo,'diferencia'=>$delta,'ajuste_id'=>$idAjuste,'aviso'=>$aviso];
   });
 }
 function a_factura_recalcular(array $in,array $u){
@@ -4496,7 +4599,7 @@ function routes():array{
   'entrada_emitir'=>['a_entrada_emitir','POST',true],'entrada_validar'=>['a_entrada_validar','POST',true],'cuotas_generar'=>['a_cuotas_generar','POST',true],
   'tesoreria'=>['a_tesoreria','GET',true],'iban_ver'=>['a_iban_ver','GET',true],
   'remesa_crear'=>['a_remesa_crear','POST',true],
-  'certificados_generar'=>['a_certificados_generar','POST',true],'remesa_cobrar'=>['a_remesa_cobrar','POST',true],'remesa_devolver'=>['a_remesa_devolver','POST',true],'remesa_devolver_parcial'=>['a_remesa_devolver_parcial','POST',true],'remesa_anular'=>['a_remesa_anular','POST',true],'factura_rectificar'=>['a_factura_rectificar','POST',true],
+  'certificados_generar'=>['a_certificados_generar','POST',true],'remesa_cobrar'=>['a_remesa_cobrar','POST',true],'remesa_devolver'=>['a_remesa_devolver','POST',true],'remesa_devolver_parcial'=>['a_remesa_devolver_parcial','POST',true],'remesa_anular'=>['a_remesa_anular','POST',true],'factura_rectificar'=>['a_factura_rectificar','POST',true],'factura_conciliar_r2'=>['a_factura_conciliar_r2','POST',true],
   'factura_recalcular'=>['a_factura_recalcular','POST',true],'remesa_sepa'=>['a_remesa_sepa','POST',true],'factura_sepa'=>['a_factura_sepa','POST',true],'remesa_sepa_enviado'=>['a_remesa_sepa_enviado','POST',true],'factura_sepa_enviado'=>['a_factura_sepa_enviado','POST',true],
   'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
   'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],

@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.4.5 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.4.6 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.4.5';
+const GG_VERSION='2.4.6';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -1062,14 +1062,37 @@ function verifactu_qr_url(array $d):string{
 }
 /* QR de una factura con alta VERI*FACTU. Si aún no tiene alta, la crea
    (misma transacción que el alta normal). */
-function a_verifactu_qr(array $in,array $u){
+function a_verifactu_registrar(array $in,array $u){
   need($u,['Admin']);
   $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422);
+  /* POST + CSRF: la ruta es POST, así que main() ya exigió el token
+     X-CSRF-Token de la sesión. Solo Admin, como verifactu_qr. */
   $reg=verifactu_crear_registro_alta($fid,$u);
+  /* verifactu_crear_registro_alta() crea dentro de tx() y audita
+     verifactu_alta; si el registro ya existía, se audita aquí que se
+     devolvió el existente (no se crea otro). */
+  if(!empty($reg['existente'])) tx(function() use($fid,$reg,$u){ audit('verifactu_registrar','facturas',$fid,['registro_id'=>$reg['registro_id'],'existente'=>true],$u); });
   $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404);
   $url=verifactu_qr_url($f['data']);
   $qr=vf_qr_svg($url);
-  return ['ok'=>true,'registro_id'=>$reg['registro_id'],'url'=>$url,'svg'=>$qr['svg'],'modulos'=>$qr['modulos']];
+  return ['ok'=>true,'registro_id'=>$reg['registro_id'],'hash'=>$reg['hash'],'url'=>$url,'svg'=>$qr['svg'],'modulos'=>$qr['modulos']];
+}
+function a_verifactu_qr(array $in,array $u){
+  need($u,['Admin']);
+  $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422);
+  return tx(function() use($fid,$u){
+    $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404);
+    if(($f['data']['tipo']??'')!=='Emitida') fail('VERI*FACTU solo admite facturas emitidas',422);
+    /* Lectura: NO crea ningún registro. Si no hay alta, 409 con
+       code sin_registro: el frontend pide confirmación y llama a
+       verifactu_registrar. */
+    $rec=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='alta'",[$fid]);
+    if(!$rec) fail('Esta factura aún no tiene registro VERI*FACTU. Genéralo primero.',409,['code'=>'sin_registro']);
+    audit('verifactu_qr','facturas',$fid,['registro_id'=>(int)$rec['id']],$u);
+    $url=verifactu_qr_url($f['data']);
+    $qr=vf_qr_svg($url);
+    return ['ok'=>true,'url'=>$url,'svg'=>$qr['svg'],'modulos'=>$qr['modulos']];
+  });
 }
 
 /* ===== VERI*FACTU: XML RegFactu (AEAT) =====
@@ -4606,7 +4629,7 @@ function routes():array{
   'informe_categoria'=>['a_informe_categoria','GET',true],'estadisticas'=>['a_estadisticas','GET',true],'calendario'=>['a_calendario','GET',true],
   'upload'=>['a_upload','POST',true],'file'=>['a_file','GET',true],'enviar_email'=>['a_enviar_email','POST',true],
   'users_list'=>['a_users_list','GET',true],'users_pick'=>['a_users_pick','GET',true],'user_save'=>['a_user_save','POST',true],'user_invite'=>['a_user_invite','POST',true],'user_set_password'=>['a_user_set_password','POST',true],'user_logout_all'=>['a_user_logout_all','POST',true],'voluntario_materializar'=>['a_voluntario_materializar','POST',true],'voluntarios_reparar'=>['a_voluntarios_reparar','POST',true],
-  'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'verifactu_generar'=>['a_verifactu_generar','POST',true],'verifactu_verificar'=>['a_verifactu_verificar','GET',true],'verifactu_registros'=>['a_verifactu_registros','GET',true],'verifactu_xml'=>['a_verifactu_xml','GET',true],'verifactu_qr'=>['a_verifactu_qr','GET',true],'verifactu_enviar'=>['a_verifactu_enviar','POST',true],'verifactu_envios'=>['a_verifactu_envios','GET',true],'verifactu_evento'=>['a_verifactu_evento','POST',true],'migrar_datos'=>['a_migrar_datos','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],
+  'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'verifactu_generar'=>['a_verifactu_generar','POST',true],'verifactu_verificar'=>['a_verifactu_verificar','GET',true],'verifactu_registros'=>['a_verifactu_registros','GET',true],'verifactu_xml'=>['a_verifactu_xml','GET',true],'verifactu_registrar'=>['a_verifactu_registrar','POST',true],'verifactu_qr'=>['a_verifactu_qr','GET',true],'verifactu_enviar'=>['a_verifactu_enviar','POST',true],'verifactu_envios'=>['a_verifactu_envios','GET',true],'verifactu_evento'=>['a_verifactu_evento','POST',true],'migrar_datos'=>['a_migrar_datos','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],
   'backup'=>['a_backup','POST',true],'restore_backup'=>['a_restore_backup','POST',true],'health'=>['a_health','GET',true],
   ];
 }

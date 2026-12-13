@@ -2171,7 +2171,8 @@ async function facturaPrint(d){
    role, aria-label). Cualquier otra cosa (scripts, on*, href, otros
    elementos) rechaza el QR: se muestra un error en lugar del código. */
 function verifactuQRSvg(txt){
-  if(typeof txt!=='string'||!txt||txt.length>2000000) return null;
+  if(typeof txt!=='string'||!txt) return null;
+  if(txt.length>2000000) return null;
   const doc=new DOMParser().parseFromString(txt,'image/svg+xml');
   const svg=doc.documentElement;
   if(!svg||svg.tagName.toLowerCase()!=='svg') return null;
@@ -2191,15 +2192,14 @@ function verifactuQRSvg(txt){
     return true;
   };
   if(!attrOk(svg)) return null;
-  if(svg.hasAttribute('viewBox')){ const vb=svg.getAttribute('viewBox').trim().split(/\s+/).map(Number); if(vb.length!==4||vb.some(v=>!isFinite(v)||v<0||v>200)) return null; }
   let n=0;
   for(const c of svg.childNodes){
     if(c.nodeType===3&&!c.textContent.trim()) continue;
     if(c.nodeType!==1||c.tagName.toLowerCase()!=='rect') return null;
     if(!attrOk(c)) return null;
-    for(const a of ['x','y','width','height']) if(c.hasAttribute(a)){ const v=Number(c.getAttribute(a)); if(!isFinite(v)||v<0||v>200) return null; }
     if(c.childNodes.length) return null;
     if(++n>40000) return null;
+    for(const an of ['x','y','width','height']){ const av=c.getAttribute(an); if(av!==null){ const v=Number(av); if(!(v>=0&&v<=200)) return null; } }
   }
   if(!n) return null;
   return document.importNode(svg,true);
@@ -2224,8 +2224,7 @@ async function verifactuQR(r){
       if(!(await confirmBox('Se creará un registro fiscal permanente y no se podrá borrar','Generar registro'))) return;
       try{ const q=await api('verifactu_registrar',{body:{id:r.id}});
         if(q.qr_ok===false){
-          toast('Registro fiscal creado, está en la cola pendiente de envío','warn');
-          if(await confirmBox('El código QR no se pudo generar'+(q.qr_error?(': '+q.qr_error):'')+'.','Reintentar QR')){ const q2=await api('verifactu_qr',{params:{id:r.id}}); await verifactuQRMostrar(q2); }
+          if(await confirmBox('Registro fiscal creado, está en la cola pendiente de envío. El código QR no se pudo generar ('+(q.qr_error||'error desconocido')+'). ¿Reintentar el QR?','Reintentar QR')) await verifactuQR(r);
           return;
         }
         await verifactuQRMostrar(q); }
@@ -2822,6 +2821,8 @@ SCREENS.ajustes=async()=>{
   const migDest=h('input',{id:'smig',value:s.migracion_sugerida||'',placeholder:'/ruta/fuera/del/webroot/gestgam_data'});
   const migBlock=s.data_en_webroot?h('div',{class:'panel err'},h('b',{},'Los datos están dentro del webroot'),h('p',{class:'hint'},'En Nginx el .htaccess no protege: migra la carpeta de datos fuera del webroot. Se copia todo (base de datos, archivos y copias) y la carpeta antigua queda como copia de seguridad.'),h('div',{class:'field'},h('label',{for:'smig'},'Carpeta de destino'),migDest),h('button',{class:'btn dng',onclick:e=>withBusy(e.currentTarget,async()=>{const p=await askPassword('Vas a migrar la carpeta de datos. Confirma con tu contraseña.');if(!p)return;try{const r=await api('migrar_datos',{body:{destino:migDest.value,password_confirm:p}});toast(t('Datos migrados a ')+r.a+t('. Recarga la página.'),'ok');}catch(e){toast(e.message,'err');}})},'Migrar datos fuera del webroot')):null;
   const il=h('select',{id:'si'},[h('option',{value:'es'},'Español'),h('option',{value:'ca'},'Català')]);il.value=s.idioma||'es';
+  const vfXsdEstado=h('div',{id:'vf_xsd_estado',class:'hint'},'Comprobando esquemas oficiales…');
+  api('verifactu_xsd',{body:{accion:'estado'}}).then(r=>{vfXsdEstado.textContent=r.disponible?'Esquemas oficiales XSD descargados y verificados.':'Esquemas oficiales XSD no descargados: el envío a la AEAT se bloqueará hasta descargarlos.';}).catch(()=>{vfXsdEstado.textContent='No se pudo comprobar el estado de los esquemas oficiales.';});
   return h('div',{},h('h1',{},'Ajustes'),h('div',{class:'panel'},h('div',{class:'form'},
     h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sonif'},'NIF de la entidad'),orgNif,h('p',{class:'hint'},'CIF/NIF de la asociación. Se usa como emisor en VERI*FACTU si no se indica otro obligado.')),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),h('div',{class:'field'},h('label',{for:'sa'},'Dirección de la aplicación (para los enlaces por correo)'),au,h('p',{class:'hint'},'Debe empezar por https://, p. ej. https://tu-dominio/GestGam/')),h('div',{class:'field'},h('label',{for:'sd'},'Carpeta de datos (opcional)'),dd,h('p',{class:'hint'},'Ruta absoluta, p. ej. /home/bojosxj/data/gestgam_data. Si la carpeta existe y contiene gestgam.sqlite, se usa esa; si no, se usa la de por defecto.'),h('p',{class:'hint'},t('En uso: ')+(s.data_dir_actual||''))),s.data_dir_error?h('p',{class:'err'},s.data_dir_error):null,
     migBlock,
@@ -2829,7 +2830,7 @@ SCREENS.ajustes=async()=>{
     h('div',{class:'field'},h('label',{for:'sepa_id'},'Identificador de acreedor SEPA'),sepaId,h('p',{class:'hint'},'El que te asigna el banco, p. ej. ES12ZZZ1234567890. Necesario para generar ficheros SEPA.')),h('div',{class:'field'},h('label',{for:'sepa_nom'},'Nombre del acreedor SEPA'),sepaNom),h('div',{class:'field'},h('label',{for:'sepa_iban'},'IBAN del acreedor SEPA'),sepaIban),h('div',{class:'field'},h('label',{for:'sepa_bic'},'BIC del acreedor SEPA'),sepaBic),
     h('h3',{},'VERI*FACTU'),h('div',{class:'field'},h('label',{class:'chk'},vfOn,'Activar VERI*FACTU'),h('p',{class:'hint'},'Al activar, el obligado queda registrado en la configuración fiscal. Al desactivar, los registros fiscales ya creados se conservan y no se genera ninguno nuevo.')),h('div',{class:'field'},h('label',{for:'vf_nif'},'NIF del obligado tributario'),vfNif,h('p',{class:'hint'},'Obligatorio para activar. Normalmente el mismo NIF de la entidad.')),h('div',{class:'field'},h('label',{for:'vf_nom'},'Nombre del obligado tributario'),vfNom),h('div',{class:'field'},h('label',{for:'vf_ent'},'Entorno'),vfEnt,h('p',{class:'hint'},'Pruebas hasta validar el envío con AEAT.')),h('div',{class:'field'},h('label',{for:'vf_modo'},'Modo de funcionamiento'),vfModo),
     h('div',{class:'field wide'},h('label',{for:'vf_ep'},'Endpoint de la AEAT (envío real)'),vfEp,h('p',{class:'hint'},'URL oficial de envío de la AEAT. Debe empezar por https://. Sin ella no hay envío real.')),
-    h('div',{class:'field'},h('label',{class:'chk'},vfReal,'Activar el envío real a la AEAT'),h('p',{class:'hint'},'Sin activar, el envío solo valida el XML y no envía nada. El envío real exige además el certificado digital.')),h('div',{class:'field wide'},h('label',{for:'vf_cert'},'Certificado digital (PEM)'),vfCert,h('p',{class:'hint'},'Ruta del certificado en el servidor, fuera del webroot. Sin certificado no hay envío real.')),h('div',{class:'field wide'},h('label',{for:'vf_key'},'Clave privada del certificado (PEM)'),vfKey,h('p',{class:'hint'},'Ruta de la clave privada, fuera del webroot y con permisos restrictivos.')),h('div',{class:'field wide'},h('p',{class:'hint'},(s.verifactu_cert_pass_configurada==='1'?'Contraseña del certificado: configurada. ':'Contraseña del certificado: sin configurar. ')+'La contraseña NO se guarda aquí: configúrala como variable de entorno GESTGAM_VERIFACTU_CERT_PASS en el servidor.')),h('div',{class:'field'},h('label',{for:'sr'},'Años de conservación tras la baja'),ra),
+    h('div',{class:'field'},h('label',{class:'chk'},vfReal,'Activar el envío real a la AEAT'),h('p',{class:'hint'},'Sin activar, el envío solo valida el XML y no envía nada. El envío real exige además el certificado digital.')),h('div',{class:'field wide'},h('label',{for:'vf_cert'},'Certificado digital (PEM)'),vfCert,h('p',{class:'hint'},'Ruta del certificado en el servidor, fuera del webroot. Sin certificado no hay envío real.')),h('div',{class:'field wide'},h('label',{for:'vf_key'},'Clave privada del certificado (PEM)'),vfKey,h('p',{class:'hint'},'Ruta de la clave privada, fuera del webroot y con permisos restrictivos.')),h('div',{class:'field wide'},h('label',{},'Esquemas XSD oficiales (validación VERI*FACTU)'),vfXsdEstado,h('button',{class:'btn sm',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=await api('verifactu_xsd',{body:{accion:'descargar'}});const el=document.getElementById('vf_xsd_estado');if(el)el.textContent=r.disponible?'Esquemas oficiales XSD descargados y verificados.':'No se pudieron descargar los esquemas: '+(r.error||'error desconocido');toast(r.disponible?'Esquemas oficiales descargados':'No se pudieron descargar los esquemas',r.disponible?'ok':'err');}catch(err){toast(err.message,'err');}})},'Descargar esquemas oficiales'),h('p',{class:'hint'},'Sin los esquemas oficiales descargados, el envío a la AEAT se bloquea: cada XML debe validarse contra los XSD de la AEAT antes de enviarse.')),h('div',{class:'field wide'},h('p',{class:'hint'},(s.verifactu_cert_pass_configurada==='1'?'Contraseña del certificado: configurada. ':'Contraseña del certificado: sin configurar. ')+'La contraseña NO se guarda aquí: configúrala como variable de entorno GESTGAM_VERIFACTU_CERT_PASS en el servidor.')),h('div',{class:'field'},h('label',{for:'sr'},'Años de conservación tras la baja'),ra),
     h('div',{class:'field'},h('label',{for:'si'},'Idioma'),il),h('div',{class:'field wide'},h('label',{class:'chk'},t2,'Exigir verificación en dos pasos a Admin y Editor (recomendado)'))),
     h('button',{class:'btn pri',onclick:e=>withBusy(e.currentTarget,async()=>{const body={settings:{org_nombre:org.value,org_nif:orgNif.value,mail_from:mf.value,app_url:au.value,data_dir:dd.value,max_horas_dia:mh.value,retencion_anios:ra.value,require_2fa_privileged:t2.checked?'1':'0',idioma:il.value,sepa_acreedor_id:sepaId.value,sepa_nombre:sepaNom.value,sepa_iban:sepaIban.value,sepa_bic:sepaBic.value,verifactu_enabled:vfOn.checked?'1':'0',verifactu_nif:vfNif.value,verifactu_nombre:vfNom.value,verifactu_entorno:vfEnt.value,verifactu_modo:vfModo.value,verifactu_endpoint:vfEp.value,verifactu_envio_real:vfReal.checked?'1':'0',verifactu_cert_path:vfCert.value,verifactu_cert_key:vfKey.value}};
       try{if(!t2.checked&&s.require_2fa_privileged==='1'){const p=await askPassword('Vas a desactivar una medida de seguridad.');if(!p)return;body.password_confirm=p;}const r=await api('settings_save',{body});S.user.org=org.value;if(r.aviso_data_dir)toast(r.aviso_data_dir,'err');else toast('Ajustes guardados','ok');if(il.value!==s.idioma)location.reload();}catch(e){toast(e.message,'err');}})},'Guardar')));

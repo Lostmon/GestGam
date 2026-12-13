@@ -165,7 +165,7 @@ $vf_sql=[
   'CREATE TRIGGER IF NOT EXISTS verifactu_events_no_update BEFORE UPDATE ON verifactu_events BEGIN SELECT RAISE(ABORT,\'verifactu_events es solo de añadir\'); END',
   'CREATE TRIGGER IF NOT EXISTS verifactu_events_no_delete BEFORE DELETE ON verifactu_events BEGIN SELECT RAISE(ABORT,\'verifactu_events es solo de añadir\'); END',
   'CREATE INDEX IF NOT EXISTS idx_vf_events_taxpayer ON verifactu_events(taxpayer_id,id)',
-  'CREATE TABLE IF NOT EXISTS verifactu_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,taxpayer_id INTEGER NOT NULL REFERENCES verifactu_config(id),invoice_col TEXT NOT NULL DEFAULT \'facturas\',invoice_id INTEGER NOT NULL,operation TEXT NOT NULL CHECK(operation IN (\'alta\',\'anulacion\')),idempotency_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT \'pending\' CHECK(status IN (\'pending\',\'processing\',\'submitted\',\'accepted\',\'accepted_with_errors\',\'rejected\',\'retry\',\'manual_review\')),attempts INTEGER NOT NULL DEFAULT 0,next_attempt_at INTEGER,error_message TEXT,created_at INTEGER NOT NULL,processed_at INTEGER)',
+  'CREATE TABLE IF NOT EXISTS verifactu_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,taxpayer_id INTEGER NOT NULL REFERENCES verifactu_config(id),invoice_col TEXT NOT NULL DEFAULT \'facturas\',invoice_id INTEGER NOT NULL,operation TEXT NOT NULL CHECK(operation IN (\'alta\',\'anulacion\')),idempotency_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT \'pending\' CHECK(status IN (\'pending\',\'processing\',\'submitted\',\'accepted\',\'accepted_with_errors\',\'rejected\',\'retry\',\'manual_review\')),attempts INTEGER NOT NULL DEFAULT 0,next_attempt_at INTEGER,error_message TEXT,created_at INTEGER NOT NULL,processed_at INTEGER,lease_owner TEXT,lease_expires_at INTEGER)',
   'CREATE INDEX IF NOT EXISTS idx_vf_queue_status ON verifactu_queue(status,next_attempt_at)',
   'CREATE INDEX IF NOT EXISTS idx_vf_queue_invoice ON verifactu_queue(invoice_col,invoice_id)',
 ];
@@ -199,6 +199,12 @@ function migrate():void{
      verifactu_envios.soap_enviado, junto al XML (xml_enviado). Así se
      puede reconstruir exactamente qué se transmitió. */
   if(!in_array('soap_enviado',$cols,true)) $db->exec('ALTER TABLE verifactu_envios ADD COLUMN soap_enviado TEXT');
+  /* 2.4.6 rev 6: lease de envío en la cola (propietario + vencimiento).
+     Sin estas columnas, la reclamación no puede distinguir una petición
+     activa de una abandonada. */
+  $qcols=array_column(qa('PRAGMA table_info(verifactu_queue)'),'name');
+  if(!in_array('lease_owner',$qcols,true)) $db->exec('ALTER TABLE verifactu_queue ADD COLUMN lease_owner TEXT');
+  if(!in_array('lease_expires_at',$qcols,true)) $db->exec('ALTER TABLE verifactu_queue ADD COLUMN lease_expires_at INTEGER');
   $db->exec('PRAGMA user_version=4');
 }
 
@@ -1199,8 +1205,11 @@ function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):str
      se rellena (el desglose ya lleva la diferencia). Registros
      antiguos sin clase usan la equivalencia histórica R2→S, resto→I. */
   if(!empty($pay['factura_rectificada'])){
+    /* Sin clase explícita no se genera: R2 no significa necesariamente
+       S (rev 6). La clase se asigna una vez en la ficha de la factura
+       (rectificativas antiguas) o con Rectificar (nuevas). */
     $clase=(string)($pay['clase_rectificativa']??'');
-    if(!in_array($clase,['S','I'],true)) $clase=(($pay['tipo_factura']??'')==='R2')?'S':'I';
+    if(!in_array($clase,['S','I'],true)) fail('La rectificativa no tiene clase (S sustitutiva / I por diferencias): asígnala en la ficha de la factura antes de generar o enviar el registro. En rectificativas antiguas sin clase se puede fijar una vez.',422);
     verifactu_xml_el($d,$a,'TipoRectificativa',$clase);
     $frs=verifactu_xml_el($d,$a,'FacturasRectificadas');
     $fr1=verifactu_xml_el($d,$frs,'IDFacturaRectificada');
@@ -1537,7 +1546,13 @@ function verifactu_soap_envelope(string $xml):string{
    validación no toca la red: todo lo externo se resuelve a un fichero
    local (fail-closed: una referencia desconocida da un flujo vacío y
    la validación falla en vez de salir a internet). */
-function verifactu_xsd_dir():string{ return __DIR__.'/xsd'; }
+function verifactu_xsd_dir():string{
+  /* En tests, GG_XSD_DIR_OVERRIDE apunta a un xsd/ temporal: así el
+     test valida contra sus copias y puede manipularlas sin tocar la
+     instalación real. Igual que GG_DATA_DIR_OVERRIDE para los datos. */
+  if(!empty($GLOBALS['GG_XSD_DIR_OVERRIDE'])) return (string)$GLOBALS['GG_XSD_DIR_OVERRIDE'];
+  return __DIR__.'/xsd';
+}
 function verifactu_xsd_archivos():array{
   return [
     ['nombre'=>'SuministroLR.xsd','url'=>'https://prewww2.aeat.es/static_files/common/internet/dep/aplicaciones/es/aeat/tikeV1.0/cont/ws/SuministroLR.xsd'],
@@ -1577,9 +1592,42 @@ function verifactu_xsd_verificar_dir(string $dir):array{
   }
   return ['ok'=>$ok,'archivos'=>$archivos,'errores'=>$errores];
 }
+/* Manifiesto de instalación de los XSD (rev 6): la primera descarga es
+   confianza en la fuente (TOFU): se descarga por HTTPS desde las URLs
+   oficiales de la AEAT con verificación TLS y se registran las huellas
+   SHA-256, el origen y la fecha. A partir de ahí, cualquier fichero
+   cuya huella no coincida con el manifiesto se considera manipulado:
+   la comprobación estructural sola no basta, porque un fichero
+   manipulado puede conservar targetNamespace e imports. Sin manifiesto
+   (esquemas instalados antes de la rev 6 o copiados a mano) solo se
+   aplica la comprobación estructural y el estado lo indica. */
+function verifactu_xsd_manifiesto():?array{
+  $m=setting('verifactu_xsd_manifiesto','');
+  if($m==='') return null;
+  $d=jd($m); return is_array($d)?$d:null;
+}
+function verifactu_xsd_guardar_manifiesto(string $dir,array $origen):void{
+  $hashes=[]; foreach(verifactu_xsd_archivos() as $a){ $f=$dir.'/'.$a['nombre']; if(is_file($f)) $hashes[$a['nombre']]=hash_file('sha256',$f); }
+  set_setting('verifactu_xsd_manifiesto',je(['instalado_en'=>time(),'origen'=>$origen,'sha256'=>$hashes]));
+}
+function verifactu_rrmdir(string $dir):void{
+  if(!is_dir($dir)) return;
+  foreach(scandir($dir) as $f){ if($f==='.'||$f==='..') continue; $p=$dir.'/'.$f; is_dir($p)?verifactu_rrmdir($p):@unlink($p); }
+  @rmdir($dir);
+}
 function verifactu_xsd_estado():array{
   $v=verifactu_xsd_verificar_dir(verifactu_xsd_dir());
-  return ['disponible'=>$v['ok'],'dir'=>verifactu_xsd_dir(),'archivos'=>$v['archivos'],'errores'=>$v['errores']];
+  $man=verifactu_xsd_manifiesto();
+  $errores=$v['errores'];
+  if($man!==null&&$v['ok']){
+    foreach($v['archivos'] as $o){
+      $esperado=$man['sha256'][$o['nombre']]??'';
+      if($esperado!==''&&($o['sha256']??'')!==''&&$o['sha256']!==$esperado)
+        $errores[]=$o['nombre'].': su huella SHA-256 no coincide con la registrada al descargar los esquemas: el fichero puede haber sido manipulado. Vuelve a descargar los esquemas oficiales.';
+    }
+  }
+  return ['disponible'=>$v['ok']&&empty($errores),'dir'=>verifactu_xsd_dir(),'archivos'=>$v['archivos'],'errores'=>$errores,
+    'manifiesto'=>$man===null?'sin_registrar':'registrado','origen'=>$man['origen']??[]];
 }
 
 
@@ -1589,7 +1637,7 @@ function verifactu_validar_xsd(string $xml):array{
     $faltan=[]; $corruptos=[];
     foreach($est['archivos'] as $o){ if(!$o['existe']) $faltan[]=$o['nombre']; elseif(empty($o['verificado'])) $corruptos[]=$o['nombre'].($o['error']!==''?' ('.$o['error'].')':''); }
     if($faltan) return ['disponible'=>false,'ok'=>false,'motivo'=>'sin_xsd','errores'=>['Esquemas oficiales XSD no descargados: '.implode(', ',$faltan).'. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales.']];
-    return ['disponible'=>false,'ok'=>false,'motivo'=>'error_validacion','errores'=>['Los esquemas oficiales XSD están presentes pero no verifican: '.implode(', ',$corruptos).'. Vuelve a descargarlos en Ajustes > VERI*FACTU.']];
+    return ['disponible'=>false,'ok'=>false,'motivo'=>'error_validacion','errores'=>['Los esquemas oficiales XSD están presentes pero no verifican: '.implode(', ',$est['errores']).'. Vuelve a descargarlos en Ajustes > VERI*FACTU.']];
   }
   $dir=verifactu_xsd_dir(); $lr=$dir.'/SuministroLR.xsd';
   $map=[]; foreach(verifactu_xsd_archivos() as $a) $map[$a['nombre']]=$dir.'/'.$a['nombre'];
@@ -1630,14 +1678,15 @@ function a_verifactu_xsd(array $in,array $u){
   $accion=(string)($in['accion']??'estado');
   if($accion==='descargar'){
     if(!function_exists('curl_init')) fail('Descarga no disponible: este servidor no tiene cURL.',501);
-    $dir=verifactu_xsd_dir(); if(!is_dir($dir)&&!@mkdir($dir,0770,true)) fail('No se pudo crear la carpeta xsd/.',500);
-    /* Descarga atómica todo-o-nada: los tres ficheros se descargan y
-       verifican en una carpeta temporal; solo cuando el conjunto
-       completo supera las comprobaciones se sustituyen los anteriores
-       (con copias de seguridad por si un rename falla). Un fallo a
-       mitad deja los esquemas anteriores intactos: nunca queda una
+    $dir=verifactu_xsd_dir();
+    /* Descarga atómica todo-o-nada (rev 6): los tres ficheros se
+       descargan y verifican en una carpeta temporal HERMANA de xsd/
+       (misma partición, para que el intercambio sea un rename atómico);
+       solo cuando el conjunto completo supera las comprobaciones se
+       intercambia la carpeta entera por la anterior. Un fallo a mitad
+       deja los esquemas anteriores intactos: nunca queda una
        combinación de versiones a medias. */
-    $tmp=sys_get_temp_dir().'/gg_xsd_'.uniqid('',true);
+    $tmp=$dir.'.tmp-'.uniqid('',true);
     if(!@mkdir($tmp,0770,true)) fail('No se pudo crear la carpeta temporal de descarga.',500);
     $descargados=[]; $fallo='';
     try{
@@ -1650,6 +1699,10 @@ function a_verifactu_xsd(array $in,array $u){
         curl_setopt($ch,CURLOPT_FOLLOWLOCATION,false);
         curl_setopt($ch,CURLOPT_MAXREDIRS,0);
         if(defined('CURLPROTO_HTTPS')) curl_setopt($ch,CURLOPT_PROTOCOLS,CURLPROTO_HTTPS);
+        /* La fuente se autentica por TLS: solo HTTPS con el certificado
+           del servidor verificado, contra las URLs oficiales. */
+        curl_setopt($ch,CURLOPT_SSL_VERIFYPEER,true);
+        curl_setopt($ch,CURLOPT_SSL_VERIFYHOST,2);
         $body=curl_exec($ch); $http=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); $err=curl_error($ch); curl_close($ch);
         if($body===false||$http<200||$http>=300) throw new Exception('No se pudo descargar '.$a['nombre'].' (HTTP '.$http.')'.($err?': '.$err:''));
         if(strpos($body,'<xs:schema')===false&&strpos($body,'<xsd:schema')===false&&strpos($body,'targetNamespace')===false) throw new Exception('El fichero descargado no parece un XSD: '.$a['nombre']);
@@ -1659,28 +1712,41 @@ function a_verifactu_xsd(array $in,array $u){
       }
       $ver=verifactu_xsd_verificar_dir($tmp);
       if(!$ver['ok']) throw new Exception('Los esquemas descargados no verifican: '.implode(' ',array_slice($ver['errores'],0,3)));
-      $baks=[];
-      foreach(verifactu_xsd_archivos() as $a){
-        $dest=$dir.'/'.$a['nombre'];
-        if(is_file($dest)){ $bak=$dir.'/.bak-'.$a['nombre']; if(!@copy($dest,$bak)) throw new Exception('No se pudo hacer copia de seguridad de '.$a['nombre']); $baks[]=$bak; }
-        if(!@copy($tmp.'/'.$a['nombre'],$dir.'/.tmp-'.$a['nombre'])) throw new Exception('No se pudo preparar '.$a['nombre']);
+      /* Intercambio de carpetas: la nueva completa sustituye a la
+         anterior con dos rename atómicos. Los ficheros que no son XSD
+         (p. ej. xsd/README.txt) se conservan copiándolos a la carpeta
+         nueva antes del intercambio. Si la verificación posterior
+         falla, se intercambia de vuelta y se informa si la
+         restauración tampoco verifica. */
+      if(is_dir($dir)) foreach(scandir($dir) as $f){
+        if($f==='.'||$f==='..') continue;
+        if(in_array($f,array_column(verifactu_xsd_archivos(),'nombre'),true)) continue;
+        if(is_file($dir.'/'.$f)&&!@copy($dir.'/'.$f,$tmp.'/'.$f)) throw new Exception('No se pudo conservar '.$f.' en la carpeta nueva');
       }
-      foreach(verifactu_xsd_archivos() as $a){
-        if(!@rename($dir.'/.tmp-'.$a['nombre'],$dir.'/'.$a['nombre'])){
-          foreach($baks as $bak){ @copy($bak,$dir.'/'.substr(basename($bak),5)); }
-          throw new Exception('No se pudo instalar '.$a['nombre']);
-        }
+      $bak=$dir.'.bak-'.uniqid('',true);
+      if(is_dir($dir)&&!@rename($dir,$bak)) throw new Exception('No se pudo apartar la carpeta xsd/ anterior');
+      if(!@rename($tmp,$dir)){
+        if(is_dir($bak)) @rename($bak,$dir);
+        throw new Exception('No se pudo instalar la carpeta xsd/ nueva');
       }
-      /* Verificación posterior a la instalación: si el conjunto
-         instalado no verifica (p. ej. el disco lo corrompió entre la
-         verificación y el rename), se restauran las copias de
-         seguridad y la descarga falla sin dejar nada a medias. */
       $verPost=verifactu_xsd_verificar_dir($dir);
       if(!$verPost['ok']){
-        foreach($baks as $bak){ @copy($bak,$dir.'/'.substr(basename($bak),5)); }
-        throw new Exception('La instalación no verifica: '.implode(' ',array_slice($verPost['errores'],0,3)));
+        $bad=$dir.'.bad-'.uniqid('',true);
+        $apartado=@rename($dir,$bad);
+        $restaurado=is_dir($bak)&&@rename($bak,$dir);
+        if($apartado&&$restaurado){
+          verifactu_rrmdir($bad);
+          $verBack=verifactu_xsd_verificar_dir($dir);
+          throw new Exception('La instalación no verifica: '.implode(' ',array_slice($verPost['errores'],0,3)).'. Se restauró la versión anterior.'.($verBack['ok']?'':' ¡La restauración tampoco verifica! Revisa la carpeta xsd/ manualmente.'));
+        }
+        throw new Exception('La instalación no verifica y NO se pudo restaurar la versión anterior: la carpeta xsd/ está en estado inconsistente (nueva en '.($apartado?$bad:'sin apartar').'). Revisa manualmente.');
       }
-      foreach($baks as $bak) @unlink($bak);
+      verifactu_rrmdir($bak);
+      /* Manifiesto: a partir de ahora, cualquier fichero cuya huella
+         no coincida con esta se considera manipulado. Si el guardado
+         falla, los XSD quedan instalados pero sin manifiesto (el estado
+         lo indica y la próxima descarga lo regenera). */
+      try{ verifactu_xsd_guardar_manifiesto($dir,array_column(verifactu_xsd_archivos(),'url')); }catch(Throwable $e){}
     }catch(Throwable $e){ $fallo=$e->getMessage(); }
     finally{
       foreach(verifactu_xsd_archivos() as $a){ @unlink($tmp.'/'.$a['nombre']); @unlink($dir.'/.tmp-'.$a['nombre']); }
@@ -1693,6 +1759,35 @@ function a_verifactu_xsd(array $in,array $u){
   return ['ok'=>true]+verifactu_xsd_estado();
 }
 
+/* Reclamación de la cola con lease (rev 6). Devuelve 'ok' si esta
+   petición se queda con el registro, 'processing' si otra petición lo
+   tiene con un lease vigente, 'accepted' si ya fue aceptado y
+   'processed' en cualquier otro estado final. El lease (propietario +
+   vencimiento) sustituye al timeout fijo de 10 minutos: un lease
+   vencido significa que la petición anterior ya no puede estar
+   transmitiendo, porque el lease (120 s) supera el tiempo máximo de
+   una transmisión (timeout cURL 60 s + margen). Si no hay fila en la
+   cola, se crea en processing con el lease: la clave única impide
+   que dos peticiones la creen a la vez. Un lease sin vencimiento
+   (filas de antes de la rev 6) se trata como vencido para poder
+   recuperarlas. */
+function verifactu_reclamar_cola(array $rec,string $owner,int $ttl=120):string{
+  $op=$rec['record_type']; $fid=(int)$rec['invoice_id']; $tid=(int)($rec['taxpayer_id']??0);
+  $qrow=q1('SELECT * FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=?',['facturas',$fid,$op]);
+  $venc=time()+$ttl;
+  if(!$qrow){
+    try{ q('INSERT INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,idempotency_key,status,attempts,created_at,processed_at,lease_owner,lease_expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[$tid,'facturas',$fid,$op,$op.'-facturas-'.$fid,'processing',1,time(),time(),$owner,$venc]); return 'ok'; }
+    catch(PDOException $e){ if(stripos($e->getMessage(),'UNIQUE')!==false) return 'processing'; throw $e; }
+  }
+  $st=q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=NULL,processed_at=?,lease_owner=?,lease_expires_at=? WHERE id=? AND (status IN (?,?,?) OR (status=? AND (lease_expires_at IS NULL OR lease_expires_at<?)))',['processing',time(),$owner,$venc,(int)$qrow['id'],'pending','rejected','retry','processing',time()]);
+  if($st->rowCount()===0){
+    $stQ=(string)($qrow['status']??'');
+    if($stQ==='processing') return 'processing';
+    if(in_array($stQ,['accepted','accepted_with_errors'],true)) return 'accepted';
+    return 'processed';
+  }
+  return 'ok';
+}
 function a_verifactu_enviar(array $in,array $u){
   need($u,['Admin']);
   $rid=(int)($in['id']??0); if(!$rid) fail('Registro no indicado',422);
@@ -1712,11 +1807,16 @@ function a_verifactu_enviar(array $in,array $u){
   $modo=setting('verifactu_modo','verifactu');
   /* Marca la cola con el estado fiscal real de la respuesta: la cola
      es lo que ve el usuario como "pendiente / aceptado / rechazado". */
-  $cola=function(string $estadoFiscal,?string $msg) use($rec){
+  /* Propietario del lease: token aleatorio por petición. $cola solo
+     libera el estado si el lease sigue siendo nuestro: si otra
+     petición reclamó el registro tras vencer nuestro lease, no
+     sobrescribimos su estado. */
+  $owner=bin2hex(random_bytes(16));
+  $cola=function(string $estadoFiscal,?string $msg) use($rec,$owner){
     $map=['aceptado'=>'accepted','aceptado con errores'=>'accepted_with_errors','rechazado'=>'rejected','respuesta recibida'=>'manual_review','error'=>'retry'];
     $nuevo=$map[$estadoFiscal]??'retry';
-    if($nuevo==='retry') q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=?,next_attempt_at=?,processed_at=? WHERE invoice_col=? AND invoice_id=? AND operation=?',[$nuevo,$msg,time()+300,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type']]);
-    else q('UPDATE verifactu_queue SET status=?,error_message=?,processed_at=? WHERE invoice_col=? AND invoice_id=? AND operation=?',[$nuevo,null,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type']]);
+    if($nuevo==='retry') q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=?,next_attempt_at=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND lease_owner=?',[$nuevo,$msg,time()+300,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$owner]);
+    else q('UPDATE verifactu_queue SET status=?,error_message=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND lease_owner=?',[$nuevo,null,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$owner]);
   };
   $valXsd=verifactu_validar_xsd($xml);
   if($dry){
@@ -1738,28 +1838,10 @@ function a_verifactu_enviar(array $in,array $u){
   if($valXsd['motivo']==='sin_xsd') fail('No se puede enviar: los esquemas oficiales XSD no están descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales y vuelve a intentarlo.',422);
   if($valXsd['motivo']==='error_validacion') fail('No se puede enviar: los esquemas oficiales XSD están presentes pero no verifican. Vuelve a descargarlos en Ajustes > VERI*FACTU y vuelve a intentarlo.',422);
   if(!$valXsd['ok']) fail('El XML no valida contra los XSD oficiales: '.implode(' ',array_slice($valXsd['errores'],0,3)),422);
-  /* Bloqueo concurrente: reclamar la cola atómicamente (pending →
-     processing) antes de transmitir. Solo una petición gana: el
-     UPDATE con la condición de estado y la comprobación de filas
-     afectadas hacen la reclamación atómica. Un registro aceptado no
-     se vuelve a enviar; uno en processing más de 10 minutos se
-     considera abandonado (el proceso murió) y se puede reclamar. Si
-     no hay fila en la cola, se crea en processing: la clave única
-     impide que dos peticiones la creen a la vez. */
-  $opEnv=$rec['record_type']; $fidEnv=(int)$rec['invoice_id']; $tidEnv=(int)($rec['taxpayer_id']??0);
-  $qrow=q1('SELECT * FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=?',['facturas',$fidEnv,$opEnv]);
-  if(!$qrow){
-    try{ q('INSERT INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,idempotency_key,status,attempts,created_at,processed_at) VALUES(?,?,?,?,?,?,?,?,?)',[$tidEnv,'facturas',$fidEnv,$opEnv,$opEnv.'-facturas-'.$fidEnv,'processing',1,time(),time()]); }
-    catch(PDOException $e){ if(stripos($e->getMessage(),'UNIQUE')!==false) fail('El registro ya está en envío (otra petición lo reclamó). Espera y consulta el estado.',409); throw $e; }
-  }else{
-    $st=q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=NULL,processed_at=? WHERE id=? AND (status IN (?,?,?) OR (status=? AND processed_at<?))',['processing',time(),(int)$qrow['id'],'pending','rejected','retry','processing',time()-600]);
-    if($st->rowCount()===0){
-      $stQ=(string)($qrow['status']??'');
-      if($stQ==='processing') fail('El registro ya está en envío (otra petición lo está transmitiendo). Espera y consulta el estado.',409);
-      if(in_array($stQ,['accepted','accepted_with_errors'],true)) fail('El registro ya fue aceptado por la AEAT y no se vuelve a enviar.',409);
-      fail('El registro ya fue procesado (estado '.$stQ.') y no se puede volver a enviar desde aquí.',409);
-    }
-  }
+  /* Checks previos al envío, ANTES de reclamar la cola (rev 6): ninguna
+     comprobación que no requiere exclusión mutua debe dejar la fila en
+     processing. Si algo de esto falla, la cola queda intacta y no hay
+     que esperar al vencimiento del lease. */
   if(!vf_esquema_ok()) fail('El esquema fiscal está incompleto (faltan tablas VERI*FACTU). Revisa Copias y estado antes de enviar.',500);
   if(setting('verifactu_envio_real','0')!=='1') fail('El envío real está desactivado. Actívalo en Ajustes y vuelve a intentarlo.',422);
   $endpoint=setting('verifactu_endpoint','');
@@ -1767,6 +1849,20 @@ function a_verifactu_enviar(array $in,array $u){
   if(!function_exists('curl_init')) fail('Envío real no disponible: este servidor no tiene cURL.',501);
   $cert=setting('verifactu_cert_path','');
   if($cert===''||!is_file($cert)) fail('Envío real no disponible: configura el certificado digital (PEM) en Ajustes.',422);
+  /* Reclamación con lease: solo se reclama cuando todo lo anterior
+     está en orden y el envío va a iniciarse de verdad. */
+  $reclamado=verifactu_reclamar_cola($rec,$owner);
+  if($reclamado==='processing') fail('El registro ya está en envío (otra petición lo está transmitiendo). Espera y consulta el estado.',409);
+  if($reclamado==='accepted') fail('El registro ya fue aceptado por la AEAT y no se vuelve a enviar.',409);
+  if($reclamado==='processed'){
+    $q2=q1('SELECT status FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=?',['facturas',(int)$rec['invoice_id'],$rec['record_type']]);
+    fail('El registro ya fue procesado (estado '.(string)($q2['status']??'?').') y no se puede volver a enviar desde aquí.',409);
+  }
+  /* A partir de aquí el envío está reclamado: cualquier excepción
+     inesperada libera el lease con $cola('error') antes de propagarse.
+     Los caminos normales ya llaman a $cola; la segunda llamada es
+     inofensiva porque la condición de lease ya no coincide. */
+  try{
   $sobre=verifactu_soap_envelope($xml);
   $ch=curl_init($endpoint);
   curl_setopt($ch,CURLOPT_POST,true);
@@ -1780,6 +1876,10 @@ function a_verifactu_enviar(array $in,array $u){
   curl_setopt($ch,CURLOPT_FOLLOWLOCATION,false);
   curl_setopt($ch,CURLOPT_MAXREDIRS,0);
   if(defined('CURLPROTO_HTTPS')) curl_setopt($ch,CURLOPT_PROTOCOLS,CURLPROTO_HTTPS);
+  /* Verificación TLS explícita: el envío solo va al endpoint oficial
+     por HTTPS con certificado del servidor verificado. */
+  curl_setopt($ch,CURLOPT_SSL_VERIFYPEER,true);
+  curl_setopt($ch,CURLOPT_SSL_VERIFYHOST,2);
   curl_setopt($ch,CURLOPT_SSLCERT,$cert);
   $key=setting('verifactu_cert_key','');
   if($key!==''&&is_file($key)) curl_setopt($ch,CURLOPT_SSLKEY,$key);
@@ -1802,6 +1902,7 @@ function a_verifactu_enviar(array $in,array $u){
   $cola($estado,$interp['interpretacion']);
   audit('verifactu_enviar','verifactu_records',$rid,['http'=>$http,'estado_fiscal'=>$estado],$u);
   return ['ok'=>true,'estado'=>$estado,'interpretacion'=>$interp['interpretacion'],'nivel'=>$interp['nivel'],'http'=>$http,'aviso'=>$interp['interpretacion']];
+  }catch(Throwable $e){ $cola('error',$e->getMessage()); throw $e; }
 }
 
 
@@ -2049,7 +2150,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
     break;
   case 'facturas':
      /* ERP Fase 1: numeración correlativa por serie y año; totales calculados. */
-     if($op==='update'&&$old&&($old['estado']??'')==='Pagada'){ foreach(['tipo','serie','base','iva_pct','cuenta_id','estado','fecha','rectifica_id','tipo_rectificativa','clase_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('La factura está pagada: no se puede cambiar su importe, su cuenta, su estado ni su fecha',422); }
+     if($op==='update'&&$old&&($old['estado']??'')==='Pagada'){ foreach(['tipo','serie','base','iva_pct','cuenta_id','estado','fecha','rectifica_id','tipo_rectificativa','clase_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)&&!($k==='clase_rectificativa'&&($old[$k]??'')==='')) fail('La factura está pagada: no se puede cambiar su importe, su cuenta, su estado ni su fecha',422); }
       /* Factura sustituida por una R2: solo se puede anular (vía de
          escape). Editarla reabriría una factura que ya no existe
          fiscalmente: la sustituta la reemplazó por completo. */
@@ -2067,7 +2168,10 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
         convirtiera una factura ordinaria en rectificativa conservaría su
         número y saltaría la lógica R2 y el registro fiscal de
         rectificativa: bloqueado. La única vía es Rectificar. */
-     if($op==='update'&&$old) foreach(['rectifica_id','tipo_rectificativa','clase_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('Las rectificativas solo se crean con Rectificar: no se puede convertir una factura en rectificativa con una edición genérica',422);
+     /* Rev 6: la clase se puede fijar UNA vez en rectificativas antiguas
+       sin clase (pendientes de revisión). Una vez asignada es inmutable
+       como el resto de campos de rectificativa. */
+     if($op==='update'&&$old) foreach(['rectifica_id','tipo_rectificativa','clase_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)&&!($k==='clase_rectificativa'&&($old[$k]??'')==='')) fail('Las rectificativas solo se crean con Rectificar: no se puede convertir una factura en rectificativa con una edición genérica',422);
      /* Auditoría 2.4.2: sustituida_por está en ro y rec_write ya no la
         toca, pero un cambio aquí sería una sustitución falsa: bloqueado
         también en el hook. */

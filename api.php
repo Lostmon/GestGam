@@ -1074,8 +1074,15 @@ function a_verifactu_registrar(array $in,array $u){
   if(!empty($reg['existente'])) tx(function() use($fid,$reg,$u){ audit('verifactu_registrar','facturas',$fid,['registro_id'=>$reg['registro_id'],'existente'=>true],$u); });
   $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404);
   $url=verifactu_qr_url($f['data']);
-  $qr=vf_qr_svg($url);
-  return ['ok'=>true,'registro_id'=>$reg['registro_id'],'hash'=>$reg['hash'],'url'=>$url,'svg'=>$qr['svg'],'modulos'=>$qr['modulos']];
+  /* Auditoría 2.4.6: el alta ya está creada y es permanente; si la
+     generación del QR falla (p. ej. capacidad del generador), el
+     registro queda creado y en cola. La respuesta lo dice con
+     qr_ok=false para que el frontend no presente toda la operación
+     como fallida ni el usuario la repita a ciegas: el QR se puede
+     pedir después con verifactu_qr, que ya encontrará el registro. */
+  try{ $qr=vf_qr_svg($url); }
+  catch(Throwable $e){ return ['ok'=>true,'registro_id'=>$reg['registro_id'],'hash'=>$reg['hash'],'url'=>$url,'qr_ok'=>false,'qr_error'=>$e->getMessage()]; }
+  return ['ok'=>true,'registro_id'=>$reg['registro_id'],'hash'=>$reg['hash'],'url'=>$url,'qr_ok'=>true,'svg'=>$qr['svg'],'modulos'=>$qr['modulos']];
 }
 function a_verifactu_qr(array $in,array $u){
   need($u,['Admin']);
@@ -1410,6 +1417,15 @@ function verifactu_interpretar_respuesta(string $resp):array{
   $dry=!empty($in['dry_run']);
   $rec=q1('SELECT * FROM verifactu_records WHERE id=?',[$rid]);
   if(!$rec) fail('Registro fiscal no encontrado',404);
+  /* Auditoría 2.4.6: la cola se escribía al crear el registro pero
+     nunca se leía ni se actualizaba: las filas quedaban en 'pending'
+     para siempre aunque el registro ya se hubiera enviado. Enviar
+     marca ahora el resultado en la cola del registro (la fila se
+     busca por factura y operación; si no existe, el UPDATE no hace
+     nada: registros antiguos sin fila de cola no rompen el envío). */
+  $cola=function(string $estado,?string $err) use($rec){
+    tx(function() use($rec,$estado,$err){ q('UPDATE verifactu_queue SET status=?,error_message=?,processed_at=? WHERE invoice_col=? AND invoice_id=? AND operation=?',[$estado,$err,time(),$rec['invoice_col'],$rec['invoice_id'],$rec['record_type']]); });
+  };
   $xml=!empty($rec['xml_payload'])?(string)$rec['xml_payload']:verifactu_xml_de_registro($rec);
   $doc=new DOMDocument(); if(!@$doc->loadXML($xml)) fail('El XML del registro no es válido',422);
   $entorno=setting('verifactu_entorno','test');
@@ -1449,12 +1465,13 @@ function verifactu_interpretar_respuesta(string $resp):array{
   $http=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
   $err=$resp===false?(string)curl_error($ch):'';
   curl_close($ch);
-  if($resp===false){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',0,substr($err,0,2000),time()]); fail('Envío a AEAT fallido: '.$err,502); }
-  if($http<200||$http>=300){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',$http,substr((string)$resp,0,2000),time()]); fail('La AEAT respondió con HTTP '.$http,502); }
+  if($resp===false){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',0,substr($err,0,2000),time()]); $cola('retry',substr($err,0,2000)); fail('Envío a AEAT fallido: '.$err,502); }
+  if($http<200||$http>=300){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',$http,substr((string)$resp,0,2000),time()]); $cola('retry','HTTP '.$http); fail('La AEAT respondió con HTTP '.$http,502); }
   /* HTTP 2xx no es aceptación fiscal: se interpreta el contenido y se guarda el estado fiscal real (aceptado / aceptado con errores / rechazado / respuesta recibida). El estado 'enviado' ya no se usa: presentaba como aceptado lo que solo se había transmitido. */
   $interp=verifactu_interpretar_respuesta((string)$resp);
   $estado=$interp['estado'];
   q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,$estado,$http,substr((string)$resp,0,2000),time()]);
+  $cola(['aceptado'=>'accepted','aceptado con errores'=>'accepted_with_errors','rechazado'=>'rejected','respuesta recibida'=>'manual_review'][$estado]??'manual_review',null);
   audit('verifactu_enviar','verifactu_records',$rid,['http'=>$http,'estado_fiscal'=>$estado],$u);
   return ['ok'=>true,'estado'=>$estado,'interpretacion'=>$interp['interpretacion'],'nivel'=>$interp['nivel'],'http'=>$http,'aviso'=>$interp['interpretacion']];
 }

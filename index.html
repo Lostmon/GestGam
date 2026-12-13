@@ -2170,8 +2170,13 @@ async function facturaPrint(d){
    permitidos (x, y, width, height, fill hexadecimal, viewBox, xmlns,
    role, aria-label). Cualquier otra cosa (scripts, on*, href, otros
    elementos) rechaza el QR: se muestra un error en lugar del código. */
+/* Auditoría 2.4.6: límites de defensa. El QR más grande (versión 40)
+   tiene 177 módulos + 8 de zona de silencio = 185, así que ningún
+   valor numérico puede superar 200; un QR completo tiene como mucho
+   177×177+1 rectángulos, así que el tope de 40000 deja margen y
+   frena un SVG anómalo. El SVG real más grande ronda 1 MB. */
 function verifactuQRSvg(txt){
-  if(typeof txt!=='string'||!txt) return null;
+  if(typeof txt!=='string'||!txt||txt.length>2000000) return null;
   const doc=new DOMParser().parseFromString(txt,'image/svg+xml');
   const svg=doc.documentElement;
   if(!svg||svg.tagName.toLowerCase()!=='svg') return null;
@@ -2179,13 +2184,16 @@ function verifactuQRSvg(txt){
   const NUM=/^-?\d+(\.\d+)?$/;
   const HEX=/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?([0-9a-fA-F]{2})?$/;
   const VIEWBOX=/^-?\d+(\.\d+)?(\s+-?\d+(\.\d+)?){3}$/;
+  const MAX_COORD=200;
+  const numOk=v=>NUM.test(v)&&Number.isFinite(Number(v))&&Math.abs(Number(v))<=MAX_COORD;
+  const viewBoxOk=v=>{ if(!VIEWBOX.test(v)) return false; return v.trim().split(/\s+/).every(p=>Number(p)>=0&&Number(p)<=MAX_COORD); };
   const OK=['x','y','width','height','fill','viewBox','xmlns','role','aria-label'];
   const attrOk=e=>{
     for(const a of e.attributes){
       if(!OK.includes(a.name)) return false;
-      if(['x','y','width','height'].includes(a.name)&&!NUM.test(a.value)) return false;
+      if(['x','y','width','height'].includes(a.name)&&!numOk(a.value)) return false;
       if(a.name==='fill'&&!HEX.test(a.value)) return false;
-      if(a.name==='viewBox'&&!VIEWBOX.test(a.value)) return false;
+      if(a.name==='viewBox'&&!viewBoxOk(a.value)) return false;
       if(a.name==='xmlns'&&a.value!=='http://www.w3.org/2000/svg') return false;
     }
     return true;
@@ -2199,7 +2207,7 @@ function verifactuQRSvg(txt){
     if(c.childNodes.length) return null;
     n++;
   }
-  if(!n) return null;
+  if(!n||n>40000) return null;
   return document.importNode(svg,true);
 }
 async function verifactuQRMostrar(q){
@@ -2220,7 +2228,16 @@ async function verifactuQR(r){
   }catch(err){
     if(err.code==='sin_registro'){
       if(!(await confirmBox('Se creará un registro fiscal permanente y no se podrá borrar','Generar registro'))) return;
-      try{ const q=await api('verifactu_registrar',{body:{id:r.id}}); await verifactuQRMostrar(q); }
+      try{
+        const q=await api('verifactu_registrar',{body:{id:r.id}});
+        /* Auditoría 2.4.6: el alta y el QR son dos éxitos distintos.
+           Si el registro se creó pero el QR falló, se dice tal cual:
+           el registro ya existe y está en cola; el QR se puede pedir
+           después con «Reintentar QR» (la lectura ya lo encontrará). */
+        if(q.qr_ok===false){
+          await modal('Registro creado',h('div',{},h('p',{},'Registro fiscal creado (n.º '+q.registro_id+'). Está en la cola VERI*FACTU pendiente de envío.'),h('p',{},'El código QR no se pudo generar: '+q.qr_error)),[{label:'Cerrar',value:true},{label:'Reintentar QR',cls:'pri',value:'retry'}]).then(v=>{ if(v==='retry') verifactuQR(r); });
+        }else await verifactuQRMostrar(q);
+      }
       catch(err2){ toast(err2.message,'err'); }
     }else toast(err.message,'err');
   }

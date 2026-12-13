@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.4.2 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.4.3 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.4.2';
+const GG_VERSION='2.4.3';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -2132,7 +2132,17 @@ function rec_delete(string $col,int $id,array $u):void{
          se elimina (la R2 seguiría apuntando a un registro en papelera),
          y una R2 que sustituye a otra tampoco (la original quedaría
          bloqueada para siempre por un sustituida_por huérfano). */
-      if($col==='facturas'&&!empty($row['data']['sustituida_por'])){ $r2=rec_get('facturas',(int)$row['data']['sustituida_por']); if($r2&&($r2['data']['estado']??'')!=='Anulada') fail('La factura fue sustituida por la rectificativa R2 nº '.($row['data']['sustituida_por']??'').' y no se puede eliminar. Anula la R2 o la original con el procedimiento fiscal.',422); }
+      /* Auditoría 2.4.3 (P1): ninguna factura con relación de
+         rectificación se elimina, aunque la R2 esté anulada. La
+         anulación fiscal no borra la trazabilidad documental:
+         si se eliminara la original con la R2 anulada, la R2
+         quedaría huérfana (rectifica_id sin destino); si se
+         eliminara la R2, la original quedaría bloqueada por un
+         sustituida_por huérfano. Por eso el bloqueo ya no mira
+         el estado de la R2 (2.4.2 permitía borrar la original
+         si la R2 estaba Anulada). */
+      if($col==='facturas'&&!empty($row['data']['sustituida_por'])) fail('La factura fue sustituida por la rectificativa R2 nº '.($row['data']['sustituida_por']??'').' y no se puede eliminar, aunque la R2 esté anulada: la relación de sustitución se conserva para siempre.',422);
+      if($col==='facturas'&&(!empty($row['data']['tipo_rectificativa'])||!empty($row['data']['rectifica_id']))) fail('La factura es una rectificativa y no se puede eliminar, aunque esté anulada: la trazabilidad fiscal se conserva para siempre.',422);
       if($col==='facturas'){ foreach(rec_all('facturas') as $r){ if((int)($r['data']['sustituida_por']??0)===$id) fail('Esta rectificativa R2 sustituye a la factura '.($r['data']['serie']??'').'/'.($r['data']['numero']??'').' y no se puede eliminar: anúlala con el procedimiento fiscal.',422); } }
     $changes=[]; $seen=[];
     q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),$col,$id]);
@@ -2942,6 +2952,14 @@ function a_factura_rectificar(array $in,array $u){
   if($motivo==='') fail('Indica el motivo de la rectificación',422);
   $base=(float)($in['base']??0);
   if($base===0.0) fail('Indica la base de la rectificativa (puede ser negativa)',422);
+  /* Auditoría 2.4.3 (atomicidad): toda la operación R2 (crear la
+     rectificativa con rec_write, marcar la original con
+     sustituida_por y registrar la auditoría) corre en esta única
+     tx(). El rec_write() interior llama a tx(), pero tx() anida
+     con el contador $GLOBALS['gg_tx'] y no emite un segundo
+     BEGIN (es el único sitio con exec('BEGIN')): si falla
+     cualquier paso, el ROLLBACK deshace todo y no queda una
+     rectificativa sin relación ni auditoría. */
   return tx(function() use($fid,$tipo,$motivo,$base,$u){
     $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404);
     $d=$f['data'];

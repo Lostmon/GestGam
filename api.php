@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.4.3 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.4.4 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.4.3';
+const GG_VERSION='2.4.4';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -2143,7 +2143,15 @@ function rec_delete(string $col,int $id,array $u):void{
          si la R2 estaba Anulada). */
       if($col==='facturas'&&!empty($row['data']['sustituida_por'])) fail('La factura fue sustituida por la rectificativa R2 nº '.($row['data']['sustituida_por']??'').' y no se puede eliminar, aunque la R2 esté anulada: la relación de sustitución se conserva para siempre.',422);
       if($col==='facturas'&&(!empty($row['data']['tipo_rectificativa'])||!empty($row['data']['rectifica_id']))) fail('La factura es una rectificativa y no se puede eliminar, aunque esté anulada: la trazabilidad fiscal se conserva para siempre.',422);
-      if($col==='facturas'){ foreach(rec_all('facturas') as $r){ if((int)($r['data']['sustituida_por']??0)===$id) fail('Esta rectificativa R2 sustituye a la factura '.($r['data']['serie']??'').'/'.($r['data']['numero']??'').' y no se puede eliminar: anúlala con el procedimiento fiscal.',422); } }
+      if($col==='facturas'){ foreach(rec_all('facturas') as $r){ if((int)($r['data']['sustituida_por']??0)===$id) fail('Esta rectificativa R2 sustituye a la factura '.($r['data']['serie']??'').'/'.($r['data']['numero']??'').' y no se puede eliminar: anúlala con el procedimiento fiscal.',422);
+        /* Auditoría 2.4.4 (P1): la comprobación inversa solo miraba
+           sustituida_por, que solo se establece para R2. Las
+           rectificativas R1/R3/R4/R5 tienen rectifica_id pero no
+           sustituida_por: sin esta comprobación, en modo
+           no_verifactu (sin registros fiscales que bloqueen el
+           borrado) la original podía acabar en papelera y la
+           rectificativa quedaba huérfana. */
+        if((int)($r['data']['rectifica_id']??0)===$id) fail('La factura está rectificada por la rectificativa '.($r['data']['tipo_rectificativa']??'').' nº '.($r['data']['numero']??'').' y no se puede eliminar: la trazabilidad fiscal se conserva para siempre.',422); } }
     $changes=[]; $seen=[];
     q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),$col,$id]);
     /* Pertenencias ANTES de refs_scrub: refs_scrub anula socio_id/grupo_id y pertenencias_finalizar ya no encontraría las Activas. */

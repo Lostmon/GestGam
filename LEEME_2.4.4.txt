@@ -1,0 +1,53 @@
+BojosXtu GestGam 2.4.4 — LEEME
+==============================
+Parche sobre la 2.4.3 (commit f7a75f0). Aplica la auditoría de ese
+commit: referencia inversa rectifica_id en el borrado.
+
+QUÉ CAMBIA (resumen)
+---------------------
+1. La comprobación inversa de borrado de facturas también mira
+   rectifica_id, no solo sustituida_por. a_factura_rectificar()
+   asigna rectifica_id para todos los tipos R1-R5, mientras que
+   sustituida_por solo se establece para R2. Sin esta comprobación,
+   en modo no_verifactu (sin registros fiscales VERI*FACTU que
+   bloquearan el borrado), la factura original de una rectificativa
+   R1/R3/R4/R5 podía acabar en papelera y la rectificativa quedaba
+   huérfana. Ahora el borrado se bloquea cuando cualquier
+   rectificativa tiene rectifica_id igual al ID que se quiere
+   borrar, independientemente del tipo. Con esto, ninguna factura
+   con relación de rectificación (R1-R5, en ambos sentidos) se
+   puede eliminar.
+2. Sin cambios en el resto: P1 de 2.4.3 (ninguna factura con
+   rectificación se elimina aunque la R2 esté anulada) y la
+   atomicidad R2 (una sola transacción) quedan intactos.
+3. Pendiente como evolución (NO en esta versión): probar las
+   cinco modalidades R1-R5 con y sin VERI*FACTU (anulaciones,
+   papelera, restauraciones, movimientos económicos) y la
+   acción de conciliación económica R2.
+
+VERIFICACIÓN (en el servidor, antes de borrar los scripts)
+----------------------------------------------------------
+Los scripts de verificación VIAJAN EN EL PAQUETE y hay que
+incluirlos en el commit. En los commits b4e0741 (2.4.2) y
+f7a75f0 (2.4.3) los scripts de test NO entraron (solo 4 archivos
+en cada commit) aunque los mensajes los citaban. Esta vez:
+  git add verificar.php test_auditoria_241.php test_auditoria_242.php test_auditoria_243.php test_auditoria_244.php
+  git commit -m "GestGam 2.4.4"
+1) Sube verificar.php y ábrelo: todo en verde. Bórralo al terminar.
+2) Sube test_auditoria_244.php y ábrelo: todo en verde.
+   Bórralo al terminar.
+3) Prueba manual (2 minutos, modo no_verifactu):
+   - Factura Emitida → Rectificar R1 con base negativa: creada.
+   - Trata de borrar la factura original: rechazado (antes se
+     permitía: la R1 quedaba huérfana).
+   - Trata de borrar la R1: rechazado.
+   - Repite con R3, R4 y R5: el borrado de la original siempre
+     rechazado.
+
+ACTUALIZAR DESDE LA 2.4.3
+-------------------------
+Sustituye api.php, index.html, manual.html e install.php (borra
+install.php tras instalar) y sube verificar.php + los test_* solo
+para verificar y borrarlos después. No hay cambios de esquema:
+la base de datos existente se conserva. Si vienes de una versión
+anterior a la 2.4.3, lee primero el LEEME_2.4.3.txt.

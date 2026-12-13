@@ -195,6 +195,10 @@ function migrate():void{
      nunca se reescribe). */
   $cols=array_column(qa('PRAGMA table_info(verifactu_envios)'),'name');
   if(!in_array('xml_enviado',$cols,true)) $db->exec('ALTER TABLE verifactu_envios ADD COLUMN xml_enviado TEXT');
+  /* 2.4.6 rev 4: el sobre SOAP exacto transmitido queda en
+     verifactu_envios.soap_enviado, junto al XML (xml_enviado). Así se
+     puede reconstruir exactamente qué se transmitió. */
+  if(!in_array('soap_enviado',$cols,true)) $db->exec('ALTER TABLE verifactu_envios ADD COLUMN soap_enviado TEXT');
   $db->exec('PRAGMA user_version=4');
 }
 
@@ -563,10 +567,11 @@ function schema():array{
       'fecha'=>$d('Fecha de emisión',1),'vencimiento'=>$d('Vencimiento'),
       'proveedor_id'=>$ref('Proveedor','proveedores'),'socio_id'=>$ref('Socio','socios'),'cuenta_id'=>$ref('Cuenta','cuentas'),
       'cliente_nombre'=>$s('Cliente / razón social',150),'cliente_dni'=>$nif('DNI/NIF del cliente'),
+      'cliente_pais'=>$s('País del cliente (código ISO, p. ej. ES)',2),'cliente_id_otro_tipo'=>$en('Tipo de identificación extranjera (IDOtro: 02 NIF-IVA, 03 Pasaporte, 04 Doc. oficial, 05 Cert. residencia, 06 Otro, 07 No censado)',['02','03','04','05','06','07']),'cliente_id_otro'=>$s('Identificador extranjero (IDOtro)',50),
       'concepto'=>$s('Concepto',200,1),'base'=>$n('Base imponible (€)',-10000000,10000000,1),
       'iva_pct'=>$n('IVA (%)',0,100,1),'iva'=>$n('Cuota IVA (€)',-10000000,10000000),'total'=>$n('Total (€)',-10000000,10000000),
       'estado'=>$en('Estado',['Pendiente','Pagada','Vencida','Anulada'],'Pendiente',1),
-      'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA'),       'rectifica_id'=>$ref('Factura original','facturas'),'sustituida_por'=>$ref('Rectificativa por sustitución (R2)','facturas'),'tipo_rectificativa'=>$en('Tipo de rectificativa',['R1','R2','R3','R4','R5']),'motivo_rectificativa'=>$x('Motivo de la rectificación',500),'conciliacion_r2'=>$s('Conciliación R2',80)],
+      'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA'),       'rectifica_id'=>$ref('Factura original','facturas'),'sustituida_por'=>$ref('Rectificativa por sustitución (R2)','facturas'),'tipo_rectificativa'=>$en('Tipo de rectificativa',['R1','R2','R3','R4','R5']),'clase_rectificativa'=>$en('Clase de rectificativa (S sustitutiva / I por diferencias)',['S','I']),'motivo_rectificativa'=>$x('Motivo de la rectificación',500),'conciliacion_r2'=>$s('Conciliación R2',80)],
       'ro'=>['numero','iva','total','economia_id','sepa_fichero','sepa_fecha','sustituida_por','conciliacion_r2'], /* 2.4.5: conciliacion_r2 solo la escribe a_factura_conciliar_r2() con UPDATE directo; en 'f' para que build_data() no la borre en un update genérico, en 'ro' para que el CRUD no la toque. */ /* Auditoría 2.4.2: sustituida_por solo la escribe a_factura_rectificar() con UPDATE directo (bypass rec_write); el CRUD genérico ya no puede fijar una sustitución falsa. */
       'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
       'cf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','cuenta_id','archivo','notas'],
@@ -1128,7 +1133,10 @@ function verifactu_xml_sistema(DOMDocument $d,DOMElement $p,array $ob):void{
   verifactu_xml_el($d,$s,'NombreRazon',(string)($ob['taxpayer_name']??''));
   verifactu_xml_el($d,$s,'NIF',(string)($ob['taxpayer_nif']??''));
   verifactu_xml_el($d,$s,'NombreSistemaInformatico','GestGam');
-  verifactu_xml_el($d,$s,'IdSistemaInformatico','GestGam');
+  /* IdSistemaInformatico: el XSD oficial lo limita a 2 caracteres
+     (maxLength 2). 'GG' es el identificador del sistema; no confundir
+     con NombreSistemaInformatico, que sí puede contener 'GestGam'. */
+  verifactu_xml_el($d,$s,'IdSistemaInformatico','GG');
   verifactu_xml_el($d,$s,'Version',GG_VERSION);
   verifactu_xml_el($d,$s,'NumeroInstalacion','1');
   verifactu_xml_el($d,$s,'TipoUsoPosibleSoloVerifactu','S');
@@ -1147,6 +1155,22 @@ function verifactu_xml_encadenamiento(DOMDocument $d,DOMElement $p,string $prevH
   verifactu_xml_el($d,$r,'NumSerieFactura',(string)($prevPay['num_serie']??''));
   verifactu_xml_el($d,$r,'FechaExpedicionFactura',(string)($prevPay['fecha_expedicion_fiscal']??''));
   verifactu_xml_el($d,$r,'Huella',$prevHash);
+}
+/* IDOtro: identificación extranjera del destinatario (AEAT).
+   Devuelve '' si es válido (o si no hay IDOtro) o el mensaje de
+   error. Reglas AEAT: NIF e IDOtro son excluyentes; si IDType es
+   distinto de 02 (NIF-IVA), CodigoPais es obligatorio; con
+   CodigoPais ES, IDType debe ser 03 (Pasaporte) o 07 (No censado);
+   IDType 07 exige CodigoPais ES. */
+function verifactu_idotro_error(string $pais,string $tipo,string $id):string{
+  $pais=strtoupper(trim($pais)); $tipo=trim($tipo); $id=trim($id);
+  if($id==='') return '';
+  if(!in_array($tipo,['02','03','04','05','06','07'],true)) return 'Tipo de identificación extranjera (IDOtro) no válido: debe ser 02 (NIF-IVA), 03 (Pasaporte), 04 (Documento oficial), 05 (Certificado de residencia), 06 (Otro) o 07 (No censado).';
+  if($pais!==''&&!preg_match('/^[A-Z]{2}$/',$pais)) return 'El código de país (IDOtro) debe tener 2 letras (ISO, p. ej. ES, FR).';
+  if($tipo!=='02'&&$pais==='') return 'CodigoPais es obligatorio cuando el tipo de identificación extranjera (IDOtro) es distinto de 02 (NIF-IVA).';
+  if($pais==='ES'&&!in_array($tipo,['03','07'],true)) return 'Con CodigoPais ES, el tipo de identificación extranjera (IDOtro) debe ser 03 (Pasaporte) o 07 (No censado).';
+  if($tipo==='07'&&$pais!=='ES') return 'El tipo de identificación extranjera 07 (No censado) exige CodigoPais ES.';
+  return '';
 }
 function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):string{
   $d=verifactu_xml_doc();
@@ -1168,23 +1192,48 @@ function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):str
   verifactu_xml_el($d,$a,'TipoFactura',(string)($pay['tipo_factura']??'F1'));
   /* Rectificativa: TipoRectificativa ANTES de FacturasRectificadas;
      cada IDFacturaRectificada lleva IDEmisorFactura (emisor de la
-     factura original, de la instantánea), NumSerie y Fecha. */
+     factura original, de la instantánea), NumSerie y Fecha.
+     TipoRectificativa es independiente de R1-R5: S = por sustitución,
+     I = por diferencias. Para S se informa ImporteRectificacion con
+     la base y la cuota de la factura original sustituida; para I no
+     se rellena (el desglose ya lleva la diferencia). Registros
+     antiguos sin clase usan la equivalencia histórica R2→S, resto→I. */
   if(!empty($pay['factura_rectificada'])){
-    verifactu_xml_el($d,$a,'TipoRectificativa',($pay['tipo_factura']??'')==='R2'?'S':'I');
+    $clase=(string)($pay['clase_rectificativa']??'');
+    if(!in_array($clase,['S','I'],true)) $clase=(($pay['tipo_factura']??'')==='R2')?'S':'I';
+    verifactu_xml_el($d,$a,'TipoRectificativa',$clase);
     $frs=verifactu_xml_el($d,$a,'FacturasRectificadas');
     $fr1=verifactu_xml_el($d,$frs,'IDFacturaRectificada');
     verifactu_xml_el($d,$fr1,'IDEmisorFactura',(string)($pay['factura_rectificada']['emisor']??($ob['taxpayer_nif']??'')));
     verifactu_xml_el($d,$fr1,'NumSerieFactura',(string)($pay['factura_rectificada']['num_serie']??''));
     verifactu_xml_el($d,$fr1,'FechaExpedicionFactura',(string)($pay['factura_rectificada']['fecha']??''));
+    if($clase==='S'&&!empty($pay['factura_rectificada']['base_rectificada'])){
+      $ir=verifactu_xml_el($d,$a,'ImporteRectificacion');
+      verifactu_xml_el($d,$ir,'BaseRectificada',(string)$pay['factura_rectificada']['base_rectificada']);
+      verifactu_xml_el($d,$ir,'CuotaRectificada',(string)$pay['factura_rectificada']['cuota_rectificada']);
+    }
   }
   $desc=(string)($pay['concepto']??''); if($desc==='') $desc='Factura emitida';
   verifactu_xml_el($d,$a,'DescripcionOperacion',mb_substr($desc,0,500));
+  /* Destinatarios: NIF e IDOtro son excluyentes (AEAT). Nunca se emite
+     un NIF vacío: el XSD exige exactamente 9 caracteres. Si hay nombre
+     pero ni NIF válido ni IDOtro, el constructor del payload ya habría
+     fallado; aquí no se emite identificación. */
   $destNombre=(string)($pay['destinatario_nombre']??''); $destNif=(string)($pay['destinatario_nif']??'');
+  $destPais=(string)($pay['destinatario_pais']??''); $destIdTipo=(string)($pay['destinatario_id_otro_tipo']??''); $destIdOtro=(string)($pay['destinatario_id_otro']??'');
   if(in_array($pay['tipo_factura']??'F1',['F1','R1','R2','R3','R4','R5'],true)&&$destNombre!==''){
     $dests=verifactu_xml_el($d,$a,'Destinatarios');
     $dest=verifactu_xml_el($d,$dests,'IDDestinatario');
     verifactu_xml_el($d,$dest,'NombreRazon',$destNombre);
-    verifactu_xml_el($d,$dest,'NIF',$destNif);
+    if($destNif!==''&&nif_ok($destNif)) verifactu_xml_el($d,$dest,'NIF',$destNif);
+    elseif($destIdOtro!==''){
+      $errIdo=verifactu_idotro_error($destPais,$destIdTipo,$destIdOtro);
+      if($errIdo!=='') fail($errIdo,422);
+      $otro=verifactu_xml_el($d,$dest,'IDOtro');
+      if($destPais!=='') verifactu_xml_el($d,$otro,'CodigoPais',strtoupper($destPais));
+      verifactu_xml_el($d,$otro,'IDType',$destIdTipo);
+      verifactu_xml_el($d,$otro,'ID',$destIdOtro);
+    }
   }
   /* ClaveRegimen y CalificacionOperacion van dentro de
      DetalleDesglose, no en el alta. */
@@ -1272,18 +1321,41 @@ function verifactu_crear_registro_alta(int $fid,?array $u=null):array{
     $tipo=(!empty($d['socio_id'])||!empty($d['cliente_nombre']))?'F1':'F2';
     /* Rectificativa: el alta sale con el tipo R1-R5 y referencia la
        factura original. */
-    $rect=null;
+    /* Rectificativa: el alta sale con el tipo R1-R5 y referencia la
+       factura original. Para la clase S (sustitutiva) se guardan la
+       base y la cuota de la original: el XML las emite como
+       ImporteRectificacion. */
+    $rect=null; $origTieneDest=false;
     if(!empty($d['tipo_rectificativa'])){
       $tipo=(string)$d['tipo_rectificativa'];
       $orig=rec_get('facturas',(int)($d['rectifica_id']??0));
       if(!$orig) fail('La factura rectificada no existe',422);
       $od=$orig['data'];
-      $rect=['emisor'=>$ob['taxpayer_nif'],'num_serie'=>(string)($od['serie']??'A').'/'.(string)($od['numero']??''),'fecha'=>verifactu_fecha((string)($od['fecha']??''))];
+      $origTieneDest=!empty($od['cliente_nombre'])||!empty($od['socio_id']);
+      $rect=['emisor'=>$ob['taxpayer_nif'],'num_serie'=>(string)($od['serie']??'A').'/'.(string)($od['numero']??''),'fecha'=>verifactu_fecha((string)($od['fecha']??'')),'base_rectificada'=>verifactu_importe($od['base']??0),'cuota_rectificada'=>verifactu_importe($od['iva']??0)];
     }
+    /* Destinatario: si la factura no trae cliente_nombre pero sí
+       socio_id, se usa el socio (nombre + apellidos y NIF). Sin
+       destinatario identificado, una F1 (o la rectificativa de una
+       factura con destinatario) no puede registrarse: la AEAT exige
+       NIF o IDOtro. Una F2 (o la rectificativa de una F2) no lleva
+       Destinatarios. */
+    $destNombre=(string)($d['cliente_nombre']??''); $destNif=(string)($d['cliente_dni']??'');
+    if($destNombre===''&&!empty($d['socio_id'])){
+      $soc=rec_get('socios',(int)$d['socio_id']);
+      if($soc){ $sd=$soc['data']; $destNombre=trim((string)($sd['nombre']??'').' '.(string)($sd['apellidos']??'')); $destNif=(string)($sd['dni']??''); }
+    }
+    $destPais=(string)($d['cliente_pais']??''); $destIdTipo=(string)($d['cliente_id_otro_tipo']??''); $destIdOtro=(string)($d['cliente_id_otro']??'');
+    $errIdo=verifactu_idotro_error($destPais,$destIdTipo,$destIdOtro);
+    if($errIdo!=='') fail($errIdo,422);
+    $exigeDest=($tipo==='F1')||(!empty($d['tipo_rectificativa'])&&$origTieneDest);
+    $tieneNif=$destNif!==''&&nif_ok($destNif);
+    if($exigeDest&&$destNombre==='') fail('La factura '.$tipo.' exige destinatario identificado: indica el cliente (o el socio) con su NIF o su identificación extranjera (IDOtro).',422);
+    if($exigeDest&&!$tieneNif&&$destIdOtro==='') fail('El destinatario de la factura '.$tipo.' no tiene identificación válida: indica su NIF o su identificación extranjera (IDOtro: país, tipo e identificador).',422);
     $ts=date('Y-m-d\TH:i:sP');
     $datos=['nif'=>$ob['taxpayer_nif'],'num_serie'=>$num_serie,'fecha'=>$fecha,'tipo'=>$tipo,'cuota'=>verifactu_importe($d['iva']??0),'total'=>verifactu_importe($d['total']??0),'prev'=>$prev,'ts'=>$ts];
     $hash=verifactu_hash_alta($datos);
-    $payload=['emisor_nif'=>$ob['taxpayer_nif'],'obligado'=>['nombre'=>(string)($ob['taxpayer_name']??''),'nif'=>$ob['taxpayer_nif']],'num_serie'=>$num_serie,'fecha_expedicion'=>(string)($d['fecha']??''),'fecha_expedicion_fiscal'=>$fecha,'tipo_factura'=>$tipo,'factura_rectificada'=>$rect,'motivo_rectificativa'=>(string)($d['motivo_rectificativa']??''),'destinatario_nombre'=>(string)($d['cliente_nombre']??''),'destinatario_nif'=>(string)($d['cliente_dni']??''),'socio_id'=>(int)($d['socio_id']??0),'concepto'=>(string)($d['concepto']??''),'base'=>verifactu_importe($d['base']??0),'iva_pct'=>(string)($d['iva_pct']??''),'cuota_total'=>$datos['cuota'],'importe_total'=>$datos['total'],'huella_anterior'=>$prev,'fecha_hora_generacion'=>$ts];
+    $payload=['emisor_nif'=>$ob['taxpayer_nif'],'obligado'=>['nombre'=>(string)($ob['taxpayer_name']??''),'nif'=>$ob['taxpayer_nif']],'num_serie'=>$num_serie,'fecha_expedicion'=>(string)($d['fecha']??''),'fecha_expedicion_fiscal'=>$fecha,'tipo_factura'=>$tipo,'factura_rectificada'=>$rect,'clase_rectificativa'=>(string)($d['clase_rectificativa']??''),'motivo_rectificativa'=>(string)($d['motivo_rectificativa']??''),'destinatario_nombre'=>$destNombre,'destinatario_nif'=>$destNif,'destinatario_pais'=>$destPais,'destinatario_id_otro_tipo'=>$destIdTipo,'destinatario_id_otro'=>$destIdOtro,'socio_id'=>(int)($d['socio_id']??0),'concepto'=>(string)($d['concepto']??''),'base'=>verifactu_importe($d['base']??0),'iva_pct'=>(string)($d['iva_pct']??''),'cuota_total'=>$datos['cuota'],'importe_total'=>$datos['total'],'huella_anterior'=>$prev,'fecha_hora_generacion'=>$ts];
     $prevPay=null; if($prev_id){ $pr=q1('SELECT * FROM verifactu_records WHERE id=?',[$prev_id]); if($pr){ $prevPay=jd((string)($pr['payload']??'{}')); if(!is_array($prevPay)) $prevPay=null; } }
     $xml=verifactu_xml_alta(['previous_hash'=>$prev,'record_timestamp'=>$ts,'current_hash'=>$hash],$payload,$ob,$prevPay);
     q("INSERT INTO verifactu_records(taxpayer_id,invoice_col,invoice_id,record_type,record_timestamp,payload,previous_record_id,previous_hash,current_hash,xml_payload,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'alta',$ts,je($payload),$prev_id,$prev,$hash,$xml,time()]);
@@ -1473,53 +1545,148 @@ function verifactu_xsd_archivos():array{
     ['nombre'=>'xmldsig-core-schema.xsd','url'=>'https://www.w3.org/TR/2002/REC-xmldsig-core-20020212/xmldsig-core-schema.xsd'],
   ];
 }
-function verifactu_xsd_estado():array{
-  $dir=verifactu_xsd_dir(); $out=[];
-  foreach(verifactu_xsd_archivos() as $a){ $f=$dir.'/'.$a['nombre']; $out[]=['nombre'=>$a['nombre'],'existe'=>is_file($f),'sha256'=>is_file($f)?hash_file('sha256',$f):'','tamano'=>is_file($f)?filesize($f):0]; }
-  $disp=true; foreach($out as $o) if(!$o['existe']) $disp=false;
-  return ['disponible'=>$disp,'dir'=>$dir,'archivos'=>$out];
+/* Verifica un directorio de esquemas: cada fichero debe existir, ser
+   XML bien formado, tener la raíz xs:schema con el targetNamespace
+   esperado y declarar la dependencia que le corresponde (LR importa
+   Info; Info importa xmldsig). Así "descargados y verificados" es una
+   verificación real, no una comprobación de existencia. */
+function verifactu_xsd_verificar_dir(string $dir):array{
+  $esperados=['SuministroLR.xsd'=>VERIFACTU_NS_LR,'SuministroInformacion.xsd'=>VERIFACTU_NS_INFO,'xmldsig-core-schema.xsd'=>'http://www.w3.org/2000/09/xmldsig#'];
+  $archivos=[]; $errores=[]; $ok=true;
+  foreach(verifactu_xsd_archivos() as $a){
+    $f=$dir.'/'.$a['nombre']; $existe=is_file($f);
+    $verificado=false; $error=''; $sha=$existe?hash_file('sha256',$f):''; $tam=$existe?filesize($f):0;
+    if(!$existe) $error='No descargado.';
+    else{
+      $doc=new DOMDocument(); $prev=libxml_use_internal_errors(true);
+      $bien=@$doc->load($f); $errs=libxml_get_errors(); libxml_clear_errors(); libxml_use_internal_errors($prev);
+      if(!$bien) $error='No es XML bien formado.';
+      elseif(!$doc->documentElement||$doc->documentElement->localName!=='schema') $error='La raíz no es xs:schema.';
+      elseif($doc->documentElement->getAttribute('targetNamespace')!==$esperados[$a['nombre']]) $error='targetNamespace inesperado: '.$doc->documentElement->getAttribute('targetNamespace').' (esperado '.$esperados[$a['nombre']].').';
+      else{
+        $xp=new DOMXPath($doc); $imports=$xp->query("//*[local-name()='import']");
+        $importados=[]; if($imports) foreach($imports as $imp) $importados[]=$imp->getAttribute('namespace');
+        if($a['nombre']==='SuministroLR.xsd'&&!in_array(VERIFACTU_NS_INFO,$importados,true)) $error='No importa SuministroInformacion.xsd.';
+        elseif($a['nombre']==='SuministroInformacion.xsd'&&!in_array('http://www.w3.org/2000/09/xmldsig#',$importados,true)) $error='No importa el esquema de firmas xmldsig.';
+        else $verificado=true;
+      }
+    }
+    if(!$verificado) $ok=false;
+    if($error!=='') $errores[]=$a['nombre'].': '.$error;
+    $archivos[]=['nombre'=>$a['nombre'],'existe'=>$existe,'verificado'=>$verificado,'error'=>$error,'sha256'=>$sha,'tamano'=>$tam];
+  }
+  return ['ok'=>$ok,'archivos'=>$archivos,'errores'=>$errores];
 }
+function verifactu_xsd_estado():array{
+  $v=verifactu_xsd_verificar_dir(verifactu_xsd_dir());
+  return ['disponible'=>$v['ok'],'dir'=>verifactu_xsd_dir(),'archivos'=>$v['archivos'],'errores'=>$v['errores']];
+}
+
+
 function verifactu_validar_xsd(string $xml):array{
   $est=verifactu_xsd_estado();
-  if(!$est['disponible']) return ['disponible'=>false,'ok'=>false,'errores'=>['Esquemas oficiales XSD no descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales.']];
+  if(!$est['disponible']){
+    $faltan=[]; $corruptos=[];
+    foreach($est['archivos'] as $o){ if(!$o['existe']) $faltan[]=$o['nombre']; elseif(empty($o['verificado'])) $corruptos[]=$o['nombre'].($o['error']!==''?' ('.$o['error'].')':''); }
+    if($faltan) return ['disponible'=>false,'ok'=>false,'motivo'=>'sin_xsd','errores'=>['Esquemas oficiales XSD no descargados: '.implode(', ',$faltan).'. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales.']];
+    return ['disponible'=>false,'ok'=>false,'motivo'=>'error_validacion','errores'=>['Los esquemas oficiales XSD están presentes pero no verifican: '.implode(', ',$corruptos).'. Vuelve a descargarlos en Ajustes > VERI*FACTU.']];
+  }
   $dir=verifactu_xsd_dir(); $lr=$dir.'/SuministroLR.xsd';
   $map=[]; foreach(verifactu_xsd_archivos() as $a) $map[$a['nombre']]=$dir.'/'.$a['nombre'];
-  $prevLoader=libxml_set_external_entity_loader(function($public,$system,$context) use($map){
-    foreach($map as $nombre=>$local){ if(str_contains((string)$system,$nombre)) return fopen($local,'r'); }
-    return fopen('php://memory','r');
-  });
+  /* libxml_set_external_entity_loader() devuelve true, NO el cargador
+     anterior: no sirve para restaurarlo. El anterior se obtiene con
+     libxml_get_external_entity_loader() (PHP 8.2+; en 8.1 no existe y
+     se restaura el cargador por defecto pasando null). Todo se
+     restaura en finally, incluso si la validación lanza una excepción:
+     ni el cargador ni el modo de errores internos quedan alterados
+     para el resto del proceso. */
+  $prevLoader=function_exists('libxml_get_external_entity_loader')?libxml_get_external_entity_loader():null;
   $prevErr=libxml_use_internal_errors(true);
-  $doc=new DOMDocument(); $ok=false; $errs=[];
-  if(@$doc->loadXML($xml)) $ok=@$doc->schemaValidate($lr);
-  foreach(libxml_get_errors() as $e) $errs[]=trim((string)($e->message));
-  libxml_clear_errors();
-  libxml_use_internal_errors($prevErr);
-  libxml_set_external_entity_loader($prevLoader);
+  $doc=new DOMDocument(); $ok=false; $errs=[]; $errorValidacion=false;
+  try{
+    libxml_set_external_entity_loader(function($public,$system,$context) use($map){
+      foreach($map as $nombre=>$local){ if(str_contains((string)$system,$nombre)) return fopen($local,'r'); }
+      return fopen('php://memory','r');
+    });
+    if(@$doc->loadXML($xml)) $ok=@$doc->schemaValidate($lr);
+    else $errs[]='El XML no es un documento XML bien formado.';
+    foreach(libxml_get_errors() as $e) $errs[]=trim((string)($e->message));
+  }catch(Throwable $e){
+    $errorValidacion=true; $errs[]='Error al validar contra los XSD: '.$e->getMessage(); $ok=false;
+  }finally{
+    libxml_clear_errors();
+    libxml_use_internal_errors($prevErr);
+    libxml_set_external_entity_loader($prevLoader);
+  }
   $errs=array_values(array_unique(array_filter($errs)));
-  return ['disponible'=>true,'ok'=>(bool)$ok,'errores'=>$errs];
+  if($ok) return ['disponible'=>true,'ok'=>true,'motivo'=>'ok','errores'=>[]];
+  if($errorValidacion) return ['disponible'=>true,'ok'=>false,'motivo'=>'error_validacion','errores'=>$errs];
+  return ['disponible'=>true,'ok'=>false,'motivo'=>'xml_no_valido','errores'=>$errs];
 }
+
+
 function a_verifactu_xsd(array $in,array $u){
   need($u,['Admin']);
   $accion=(string)($in['accion']??'estado');
   if($accion==='descargar'){
     if(!function_exists('curl_init')) fail('Descarga no disponible: este servidor no tiene cURL.',501);
     $dir=verifactu_xsd_dir(); if(!is_dir($dir)&&!@mkdir($dir,0770,true)) fail('No se pudo crear la carpeta xsd/.',500);
-    $descargados=[];
-    foreach(verifactu_xsd_archivos() as $a){
-      $host=parse_url($a['url'],PHP_URL_HOST);
-      if(!in_array($host,['prewww2.aeat.es','www.w3.org'],true)) fail('Origen de esquema no permitido: '.$host,422);
-      $ch=curl_init($a['url']);
-      curl_setopt($ch,CURLOPT_RETURNTRANSFER,true);
-      curl_setopt($ch,CURLOPT_TIMEOUT,30);
-      curl_setopt($ch,CURLOPT_FOLLOWLOCATION,false);
-      curl_setopt($ch,CURLOPT_MAXREDIRS,0);
-      if(defined('CURLPROTO_HTTPS')) curl_setopt($ch,CURLOPT_PROTOCOLS,CURLPROTO_HTTPS);
-      $body=curl_exec($ch); $http=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); $err=curl_error($ch); curl_close($ch);
-      if($body===false||$http<200||$http>=300) fail('No se pudo descargar '.$a['nombre'].' (HTTP '.$http.')'.($err?': '.$err:''),502);
-      if(strpos($body,'<xs:schema')===false&&strpos($body,'<xsd:schema')===false&&strpos($body,'targetNamespace')===false) fail('El fichero descargado no parece un XSD: '.$a['nombre'],502);
-      file_put_contents($dir.'/'.$a['nombre'],$body);
-      $descargados[]=$a['nombre'];
+    /* Descarga atómica todo-o-nada: los tres ficheros se descargan y
+       verifican en una carpeta temporal; solo cuando el conjunto
+       completo supera las comprobaciones se sustituyen los anteriores
+       (con copias de seguridad por si un rename falla). Un fallo a
+       mitad deja los esquemas anteriores intactos: nunca queda una
+       combinación de versiones a medias. */
+    $tmp=sys_get_temp_dir().'/gg_xsd_'.uniqid('',true);
+    if(!@mkdir($tmp,0770,true)) fail('No se pudo crear la carpeta temporal de descarga.',500);
+    $descargados=[]; $fallo='';
+    try{
+      foreach(verifactu_xsd_archivos() as $a){
+        $host=parse_url($a['url'],PHP_URL_HOST);
+        if(!in_array($host,['prewww2.aeat.es','www.w3.org'],true)) throw new Exception('Origen de esquema no permitido: '.$host);
+        $ch=curl_init($a['url']);
+        curl_setopt($ch,CURLOPT_RETURNTRANSFER,true);
+        curl_setopt($ch,CURLOPT_TIMEOUT,30);
+        curl_setopt($ch,CURLOPT_FOLLOWLOCATION,false);
+        curl_setopt($ch,CURLOPT_MAXREDIRS,0);
+        if(defined('CURLPROTO_HTTPS')) curl_setopt($ch,CURLOPT_PROTOCOLS,CURLPROTO_HTTPS);
+        $body=curl_exec($ch); $http=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE); $err=curl_error($ch); curl_close($ch);
+        if($body===false||$http<200||$http>=300) throw new Exception('No se pudo descargar '.$a['nombre'].' (HTTP '.$http.')'.($err?': '.$err:''));
+        if(strpos($body,'<xs:schema')===false&&strpos($body,'<xsd:schema')===false&&strpos($body,'targetNamespace')===false) throw new Exception('El fichero descargado no parece un XSD: '.$a['nombre']);
+        $n=file_put_contents($tmp.'/'.$a['nombre'],$body);
+        if($n===false||$n!==strlen($body)) throw new Exception('No se pudo escribir el fichero temporal: '.$a['nombre']);
+        $descargados[]=$a['nombre'];
+      }
+      $ver=verifactu_xsd_verificar_dir($tmp);
+      if(!$ver['ok']) throw new Exception('Los esquemas descargados no verifican: '.implode(' ',array_slice($ver['errores'],0,3)));
+      $baks=[];
+      foreach(verifactu_xsd_archivos() as $a){
+        $dest=$dir.'/'.$a['nombre'];
+        if(is_file($dest)){ $bak=$dir.'/.bak-'.$a['nombre']; if(!@copy($dest,$bak)) throw new Exception('No se pudo hacer copia de seguridad de '.$a['nombre']); $baks[]=$bak; }
+        if(!@copy($tmp.'/'.$a['nombre'],$dir.'/.tmp-'.$a['nombre'])) throw new Exception('No se pudo preparar '.$a['nombre']);
+      }
+      foreach(verifactu_xsd_archivos() as $a){
+        if(!@rename($dir.'/.tmp-'.$a['nombre'],$dir.'/'.$a['nombre'])){
+          foreach($baks as $bak){ @copy($bak,$dir.'/'.substr(basename($bak),5)); }
+          throw new Exception('No se pudo instalar '.$a['nombre']);
+        }
+      }
+      /* Verificación posterior a la instalación: si el conjunto
+         instalado no verifica (p. ej. el disco lo corrompió entre la
+         verificación y el rename), se restauran las copias de
+         seguridad y la descarga falla sin dejar nada a medias. */
+      $verPost=verifactu_xsd_verificar_dir($dir);
+      if(!$verPost['ok']){
+        foreach($baks as $bak){ @copy($bak,$dir.'/'.substr(basename($bak),5)); }
+        throw new Exception('La instalación no verifica: '.implode(' ',array_slice($verPost['errores'],0,3)));
+      }
+      foreach($baks as $bak) @unlink($bak);
+    }catch(Throwable $e){ $fallo=$e->getMessage(); }
+    finally{
+      foreach(verifactu_xsd_archivos() as $a){ @unlink($tmp.'/'.$a['nombre']); @unlink($dir.'/.tmp-'.$a['nombre']); }
+      @rmdir($tmp);
     }
+    if($fallo!=='') fail($fallo,502);
     audit('verifactu_xsd_descargar','verifactu_config',null,['archivos'=>$descargados],$u);
     return ['ok'=>true,'descargados'=>$descargados]+verifactu_xsd_estado();
   }
@@ -1536,7 +1703,8 @@ function a_verifactu_enviar(array $in,array $u){
      artefacto histórico de la creación (inmutable). NUNCA se reescribe
      verifactu_records: su trigger verifactu_records_no_update rechaza
      cualquier UPDATE. La versión transmitida queda en
-     verifactu_envios.xml_enviado. */
+     verifactu_envios.xml_enviado (el XML) y verifactu_envios.soap_enviado
+     (el sobre SOAP exacto que se transmitió). */
   $xml=verifactu_xml_de_registro($rec);
   $doc=new DOMDocument(); if(!@$doc->loadXML($xml)) fail('El XML del registro no es válido',422);
   if($doc->documentElement->localName!=='RegFactuSistemaFacturacion'||$doc->documentElement->namespaceURI!==VERIFACTU_NS_LR) fail('El XML del registro no cumple el esquema VERI*FACTU (raíz o namespace incorrectos)',422);
@@ -1552,18 +1720,46 @@ function a_verifactu_enviar(array $in,array $u){
   };
   $valXsd=verifactu_validar_xsd($xml);
   if($dry){
-    /* dry_run: valida sin enviar. Si faltan los XSD, lo dice en el
-       aviso en vez de afirmar una validación que no se hizo. */
-    $okXsd=$valXsd['disponible']&&$valXsd['ok'];
-    $msgXsd=$okXsd?'Validación local del XML contra los XSD oficiales: correcto.':'Validación local parcial (sin XSD oficiales): '.implode(' ',array_slice($valXsd['errores'],0,3)).' ';
-    q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,'',$okXsd?'validado':'validado_sin_xsd',null,$msgXsd.'No se ha enviado nada a la AEAT.',null,time()]);
-    return ['ok'=>true,'estado'=>$okXsd?'validado':'validado_sin_xsd','aviso'=>($okXsd?'Validación local: el XML es correcto según los XSD oficiales. ':'Validación local parcial (sin XSD oficiales): '.implode(' ',array_slice($valXsd['errores'],0,3)).' ').'NO se ha enviado nada a la AEAT.'];
+    /* dry_run: cuatro resultados distintos. Solo validado_xsd es un
+       éxito; los demás devuelven ok:false para que el frontend no
+       los presente como una validación superada. Un XML que no valida
+       NO es "validación parcial por ausencia de XSD". */
+    $estadoDry=$valXsd['motivo']==='ok'?'validado_xsd':($valXsd['motivo']==='sin_xsd'?'xsd_no_disponible':($valXsd['motivo']==='error_validacion'?'error_validacion':'xml_no_valido'));
+    $avisoDry=$valXsd['motivo']==='ok'?'Validación local: el XML es correcto según los XSD oficiales. NO se ha enviado nada a la AEAT.'
+      :($valXsd['motivo']==='sin_xsd'?'No se pudo validar: los esquemas oficiales XSD no están descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales. NO se ha enviado nada a la AEAT.'
+      :($valXsd['motivo']==='error_validacion'?'No se pudo validar: los esquemas oficiales XSD están presentes pero no verifican. Vuelve a descargarlos en Ajustes > VERI*FACTU. NO se ha enviado nada a la AEAT.'
+      :'El XML NO valida contra los XSD oficiales: '.implode(' ',array_slice($valXsd['errores'],0,3)).' NO se ha enviado nada a la AEAT.'));
+    q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,'',$estadoDry,null,$avisoDry,null,null,time()]);
+    return ['ok'=>$valXsd['motivo']==='ok','estado'=>$estadoDry,'aviso'=>$avisoDry];
   }
-  /* Envío real: sin XSD oficiales o sin validar contra ellos, no se
-     envía nada. Enviar un XML sin validar contra el XSD es enviar
-     a ciegas. */
-  if(!$valXsd['disponible']) fail('No se puede enviar: los esquemas oficiales XSD no están descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales y vuelve a intentarlo.',422);
+  /* Envío real: sin XSD oficiales, con XSD corruptos o sin validar
+     contra ellos, no se envía nada. Enviar un XML sin validar contra
+     el XSD es enviar a ciegas. */
+  if($valXsd['motivo']==='sin_xsd') fail('No se puede enviar: los esquemas oficiales XSD no están descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales y vuelve a intentarlo.',422);
+  if($valXsd['motivo']==='error_validacion') fail('No se puede enviar: los esquemas oficiales XSD están presentes pero no verifican. Vuelve a descargarlos en Ajustes > VERI*FACTU y vuelve a intentarlo.',422);
   if(!$valXsd['ok']) fail('El XML no valida contra los XSD oficiales: '.implode(' ',array_slice($valXsd['errores'],0,3)),422);
+  /* Bloqueo concurrente: reclamar la cola atómicamente (pending →
+     processing) antes de transmitir. Solo una petición gana: el
+     UPDATE con la condición de estado y la comprobación de filas
+     afectadas hacen la reclamación atómica. Un registro aceptado no
+     se vuelve a enviar; uno en processing más de 10 minutos se
+     considera abandonado (el proceso murió) y se puede reclamar. Si
+     no hay fila en la cola, se crea en processing: la clave única
+     impide que dos peticiones la creen a la vez. */
+  $opEnv=$rec['record_type']; $fidEnv=(int)$rec['invoice_id']; $tidEnv=(int)($rec['taxpayer_id']??0);
+  $qrow=q1('SELECT * FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=?',['facturas',$fidEnv,$opEnv]);
+  if(!$qrow){
+    try{ q('INSERT INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,idempotency_key,status,attempts,created_at,processed_at) VALUES(?,?,?,?,?,?,?,?,?)',[$tidEnv,'facturas',$fidEnv,$opEnv,$opEnv.'-facturas-'.$fidEnv,'processing',1,time(),time()]); }
+    catch(PDOException $e){ if(stripos($e->getMessage(),'UNIQUE')!==false) fail('El registro ya está en envío (otra petición lo reclamó). Espera y consulta el estado.',409); throw $e; }
+  }else{
+    $st=q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=NULL,processed_at=? WHERE id=? AND (status IN (?,?,?) OR (status=? AND processed_at<?))',['processing',time(),(int)$qrow['id'],'pending','rejected','retry','processing',time()-600]);
+    if($st->rowCount()===0){
+      $stQ=(string)($qrow['status']??'');
+      if($stQ==='processing') fail('El registro ya está en envío (otra petición lo está transmitiendo). Espera y consulta el estado.',409);
+      if(in_array($stQ,['accepted','accepted_with_errors'],true)) fail('El registro ya fue aceptado por la AEAT y no se vuelve a enviar.',409);
+      fail('El registro ya fue procesado (estado '.$stQ.') y no se puede volver a enviar desde aquí.',409);
+    }
+  }
   if(!vf_esquema_ok()) fail('El esquema fiscal está incompleto (faltan tablas VERI*FACTU). Revisa Copias y estado antes de enviar.',500);
   if(setting('verifactu_envio_real','0')!=='1') fail('El envío real está desactivado. Actívalo en Ajustes y vuelve a intentarlo.',422);
   $endpoint=setting('verifactu_endpoint','');
@@ -1597,12 +1793,12 @@ function a_verifactu_enviar(array $in,array $u){
   $http=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
   $err=$resp===false?(string)curl_error($ch):'';
   curl_close($ch);
-  if($resp===false){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',0,substr($err,0,2000),$xml,time()]); $cola('error',$err); fail('Envío a AEAT fallido: '.$err,502); }
-  if($http<200||$http>=300){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',$http,substr((string)$resp,0,2000),$xml,time()]); $cola('error','La AEAT respondió con HTTP '.$http); fail('La AEAT respondió con HTTP '.$http,502); }
+  if($resp===false){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',0,$err,$xml,$sobre,time()]); $cola('error',$err); fail('Envío a AEAT fallido: '.$err,502); }
+  if($http<200||$http>=300){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',$http,(string)$resp,$xml,$sobre,time()]); $cola('error','La AEAT respondió con HTTP '.$http); fail('La AEAT respondió con HTTP '.$http,502); }
   /* HTTP 2xx no es aceptación fiscal: se interpreta el contenido y se guarda el estado fiscal real (aceptado / aceptado con errores / rechazado / respuesta recibida). El estado 'enviado' ya no se usa: presentaba como aceptado lo que solo se había transmitido. */
   $interp=verifactu_interpretar_respuesta((string)$resp);
   $estado=$interp['estado'];
-  q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,$estado,$http,substr((string)$resp,0,2000),$xml,time()]);
+  q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,$estado,$http,(string)$resp,$xml,$sobre,time()]);
   $cola($estado,$interp['interpretacion']);
   audit('verifactu_enviar','verifactu_records',$rid,['http'=>$http,'estado_fiscal'=>$estado],$u);
   return ['ok'=>true,'estado'=>$estado,'interpretacion'=>$interp['interpretacion'],'nivel'=>$interp['nivel'],'http'=>$http,'aviso'=>$interp['interpretacion']];
@@ -1853,7 +2049,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
     break;
   case 'facturas':
      /* ERP Fase 1: numeración correlativa por serie y año; totales calculados. */
-     if($op==='update'&&$old&&($old['estado']??'')==='Pagada'){ foreach(['tipo','serie','base','iva_pct','cuenta_id','estado','fecha','rectifica_id','tipo_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('La factura está pagada: no se puede cambiar su importe, su cuenta, su estado ni su fecha',422); }
+     if($op==='update'&&$old&&($old['estado']??'')==='Pagada'){ foreach(['tipo','serie','base','iva_pct','cuenta_id','estado','fecha','rectifica_id','tipo_rectificativa','clase_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('La factura está pagada: no se puede cambiar su importe, su cuenta, su estado ni su fecha',422); }
       /* Factura sustituida por una R2: solo se puede anular (vía de
          escape). Editarla reabriría una factura que ya no existe
          fiscalmente: la sustituta la reemplazó por completo. */
@@ -1871,7 +2067,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
         convirtiera una factura ordinaria en rectificativa conservaría su
         número y saltaría la lógica R2 y el registro fiscal de
         rectificativa: bloqueado. La única vía es Rectificar. */
-     if($op==='update'&&$old) foreach(['rectifica_id','tipo_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('Las rectificativas solo se crean con Rectificar: no se puede convertir una factura en rectificativa con una edición genérica',422);
+     if($op==='update'&&$old) foreach(['rectifica_id','tipo_rectificativa','clase_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('Las rectificativas solo se crean con Rectificar: no se puede convertir una factura en rectificativa con una edición genérica',422);
      /* Auditoría 2.4.2: sustituida_por está en ro y rec_write ya no la
         toca, pero un cambio aquí sería una sustitución falsa: bloqueado
         también en el hook. */
@@ -1902,12 +2098,25 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
         if(empty($d['rectifica_id'])) fail('La factura rectificativa necesita la factura original',422);
         if(empty(trim((string)($d['motivo_rectificativa']??'')))) fail('La factura rectificativa necesita el motivo',422);
         if($d['tipo_rectificativa']==='R2'&&$op==='create'){ foreach(rec_all('facturas') as $ex){ if((int)($ex['data']['rectifica_id']??0)===(int)($d['rectifica_id']??0)&&($ex['data']['tipo_rectificativa']??'')==='R2') fail('Ya existe una rectificativa por sustitución (R2) para esta factura',422); } }
+        /* Clase S/I: independiente de R1-R5. Es obligatoria al crear
+           la rectificativa (la fija Rectificar); en ediciones de
+           rectificativas antiguas sin clase no se exige, y el XML usa
+           la equivalencia histórica R2→S, resto→I. */
+        if(!empty($d['clase_rectificativa'])&&!in_array($d['clase_rectificativa'],['S','I'],true)) fail('Clase de rectificativa no válida (S sustitutiva / I por diferencias)',422);
+        if($op==='create'&&empty($d['clase_rectificativa'])) fail('La factura rectificativa necesita la clase (S sustitutiva / I por diferencias)',422);
         /* Auditoría 2.4.2: una creación genérica con campos de rectificativa
         saltaría a_factura_rectificar() (sin marcar la original, sin validar
         R2, sin auditoría de rectificativa). Solo la creación interna de
         Rectificar (flag GG_RECTIFICAR_INTERNO) puede traerlos. */
-     if($op==='create'&&(!empty($d['rectifica_id'])||!empty($d['tipo_rectificativa'])||!empty($d['motivo_rectificativa']))&&empty($GLOBALS['GG_RECTIFICAR_INTERNO'])) fail('Las rectificativas solo se crean con Rectificar: no se puede crear una rectificativa con un alta genérica',422);
+     if($op==='create'&&(!empty($d['rectifica_id'])||!empty($d['tipo_rectificativa'])||!empty($d['clase_rectificativa'])||!empty($d['motivo_rectificativa']))&&empty($GLOBALS['GG_RECTIFICAR_INTERNO'])) fail('Las rectificativas solo se crean con Rectificar: no se puede crear una rectificativa con un alta genérica',422);
      if($op==='create'&&!empty($d['rectifica_id'])){ $orig=rec_get('facturas',(int)$d['rectifica_id']); if($orig&&!empty($orig['data']['sustituida_por'])) fail('La factura original ya fue sustituida por la rectificativa R2 nº '.($orig['data']['sustituida_por']??'').': rectifica la sustituta, no la original',422); }
+      }
+      /* IDOtro: si se informa identificación extranjera, debe cumplir
+         las reglas AEAT (CodigoPais obligatorio salvo IDType 02, etc.).
+         Solo se valida cuando hay IDOtro: las facturas sin él no cambian. */
+      if(!empty($d['cliente_id_otro'])){
+        $errIdo=verifactu_idotro_error((string)($d['cliente_pais']??''),(string)($d['cliente_id_otro_tipo']??''),(string)$d['cliente_id_otro']);
+        if($errIdo!=='') fail($errIdo,422);
       }
       if($base<0&&empty($d['tipo_rectificativa'])) fail('Una base negativa exige una factura rectificativa (R1-R5)',422);
      /* Auditoría 2.4.1: iva/total admiten negativos en el esquema porque
@@ -3156,6 +3365,9 @@ function a_factura_rectificar(array $in,array $u){
   if(!in_array($tipo,['R1','R2','R3','R4','R5'],true)) fail('Tipo de rectificativa no válido (R1-R5)',422);
   $motivo=trim((string)($in['motivo']??''));
   if($motivo==='') fail('Indica el motivo de la rectificación',422);
+  /* Clase S/I: independiente de R1-R5. La elige quien rectifica. */
+  $clase=(string)($in['clase_rectificativa']??'');
+  if(!in_array($clase,['S','I'],true)) fail('Indica la clase de rectificativa: S por sustitución o I por diferencias',422);
   $base=(float)($in['base']??0);
   if($base===0.0) fail('Indica la base de la rectificativa (puede ser negativa)',422);
   /* Auditoría 2.4.3 (atomicidad): toda la operación R2 (crear la
@@ -3166,7 +3378,7 @@ function a_factura_rectificar(array $in,array $u){
      BEGIN (es el único sitio con exec('BEGIN')): si falla
      cualquier paso, el ROLLBACK deshace todo y no queda una
      rectificativa sin relación ni auditoría. */
-  return tx(function() use($fid,$tipo,$motivo,$base,$u){
+  return tx(function() use($fid,$tipo,$motivo,$base,$clase,$u){
     $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404);
     $d=$f['data'];
     if(($d['tipo']??'')!=='Emitida') fail('Solo se pueden rectificar facturas emitidas',422);
@@ -3183,7 +3395,7 @@ function a_factura_rectificar(array $in,array $u){
     $ivaNuevo=round($base*$pctOrig/100,2); $totalNuevo=round($base+$ivaNuevo,2);
     $deltaTotal=round($totalNuevo-$totalOrig,2);
     $notasR2=$tipo==='R2'?'Sustituye a '.($d['serie']??'A').'/'.($d['numero']??'').'. Total original: '.number_format($totalOrig,2,',','.').' €. Total corregido: '.number_format($totalNuevo,2,',','.').' €. Diferencia: '.($deltaTotal>=0?'+':'').number_format($deltaTotal,2,',','.').' €.':'';
-    $nuevo=['tipo'=>'Emitida','serie'=>$d['serie']??'A','fecha'=>date('Y-m-d'),'proveedor_id'=>null,'socio_id'=>(int)($d['socio_id']??0),'cuenta_id'=>(int)($d['cuenta_id']??0),'cliente_nombre'=>(string)($d['cliente_nombre']??''),'cliente_dni'=>(string)($d['cliente_dni']??''),'concepto'=>'Rectificativa de '.($d['serie']??'A').'/'.($d['numero']??'').': '.$motivo,'base'=>$base,'iva_pct'=>(float)($d['iva_pct']??21),'estado'=>'Pendiente','notas'=>$notasR2,'rectifica_id'=>$fid,'tipo_rectificativa'=>$tipo,'motivo_rectificativa'=>$motivo];
+    $nuevo=['tipo'=>'Emitida','serie'=>$d['serie']??'A','fecha'=>date('Y-m-d'),'proveedor_id'=>null,'socio_id'=>(int)($d['socio_id']??0),'cuenta_id'=>(int)($d['cuenta_id']??0),'cliente_nombre'=>(string)($d['cliente_nombre']??''),'cliente_dni'=>(string)($d['cliente_dni']??''),'concepto'=>'Rectificativa de '.($d['serie']??'A').'/'.($d['numero']??'').': '.$motivo,'base'=>$base,'iva_pct'=>(float)($d['iva_pct']??21),'estado'=>'Pendiente','notas'=>$notasR2,'rectifica_id'=>$fid,'tipo_rectificativa'=>$tipo,'clase_rectificativa'=>$clase,'motivo_rectificativa'=>$motivo];
     /* P0 auditoría: la rectificativa se crea por rec_write(), el mismo flujo que cualquier factura: hook() asigna número correlativo y totales, factura_sincronizar_movimiento() crea el movimiento económico y, si VERI*FACTU está activo, se genera el registro fiscal en la misma transacción. insert_rec() directo saltaba todo eso (factura sin número, sin movimiento y sin registro fiscal). */
     $GLOBALS['GG_RECTIFICAR_INTERNO']=true;
       try{ $creado=rec_write('facturas','create',null,$nuevo,$u); }
@@ -3197,7 +3409,7 @@ function a_factura_rectificar(array $in,array $u){
        como Pagada duplicaría el ingreso: los dos ids quedan en la
        auditoría para la conciliación. */
     $nueva=rec_get('facturas',$nid);
-    audit('factura_rectificar','facturas',$nid,['original'=>$fid,'tipo'=>$tipo,'base'=>$base,'total_original'=>$totalOrig,'total_nuevo'=>$totalNuevo,'diferencia_total'=>$deltaTotal,'original_pagada'=>($d['estado']??'')==='Pagada','economia_id_original'=>(int)($d['economia_id']??0),'economia_id_rectificativa'=>(int)($nueva['data']['economia_id']??0)],$u);
+    audit('factura_rectificar','facturas',$nid,['original'=>$fid,'tipo'=>$tipo,'clase'=>$clase,'base'=>$base,'total_original'=>$totalOrig,'total_nuevo'=>$totalNuevo,'diferencia_total'=>$deltaTotal,'original_pagada'=>($d['estado']??'')==='Pagada','economia_id_original'=>(int)($d['economia_id']??0),'economia_id_rectificativa'=>(int)($nueva['data']['economia_id']??0)],$u);
     /* Si la original está Pagada, la sustituta queda Pendiente: se avisa
        para que se revise el cobro y no se duplique el ingreso. */
     $aviso=(($d['estado']??'')==='Pagada')?'La factura original está Pagada: la sustituta queda Pendiente y crea su propio movimiento económico Previsto. Concilia el movimiento de la original (id '.(int)($d['economia_id']??0).'): elimínalo o ajústalo; si marcas la sustituta como Pagada sin conciliar, el ingreso se duplicará.':'';

@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.4.1 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.4.2 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.4.1';
+const GG_VERSION='2.4.2';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -562,7 +562,7 @@ function schema():array{
       'iva_pct'=>$n('IVA (%)',0,100,1),'iva'=>$n('Cuota IVA (€)',-10000000,10000000),'total'=>$n('Total (€)',-10000000,10000000),
       'estado'=>$en('Estado',['Pendiente','Pagada','Vencida','Anulada'],'Pendiente',1),
       'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA'),       'rectifica_id'=>$ref('Factura original','facturas'),'sustituida_por'=>$ref('Rectificativa por sustitución (R2)','facturas'),'tipo_rectificativa'=>$en('Tipo de rectificativa',['R1','R2','R3','R4','R5']),'motivo_rectificativa'=>$x('Motivo de la rectificación',500)],
-      'ro'=>['numero','iva','total','economia_id','sepa_fichero','sepa_fecha'],
+      'ro'=>['numero','iva','total','economia_id','sepa_fichero','sepa_fecha','sustituida_por'], /* Auditoría 2.4.2: sustituida_por solo la escribe a_factura_rectificar() con UPDATE directo (bypass rec_write); el CRUD genérico ya no puede fijar una sustitución falsa. */
       'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
       'cf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','cuenta_id','archivo','notas'],
       'uf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','cuenta_id','archivo','notas']], /* Auditoría 2.4.1: rectifica_id/tipo/motivo fuera de uf: la única vía para crear rectificativas es a_factura_rectificar(). */
@@ -1365,6 +1365,22 @@ function verifactu_interpretar_respuesta(string $resp):array{
     if($base==='rechazado') return ['estado'=>'rechazado','interpretacion'=>'La AEAT rechazó el envío (Incorrecto).'.$detalle.$detReg,'nivel'=>'err'];
     return ['estado'=>'respuesta recibida','interpretacion'=>'La AEAT respondió con el estado «'.$estado.'» (no reconocido).'.$detalle,'nivel'=>'warn'];
   }
+  /* Auditoría 2.4.2: lista blanca de endpoints oficiales de la AEAT.
+     Un endpoint libre permitía apuntar el envío a cualquier servidor
+     HTTPS (SSRF con certificado y contraseña del cliente). Hosts
+     oficiales: www1/www2.agenciatributaria.gob.es (producción) y
+     prewww1/prewww2.aeat.es (pruebas/preproducción); ruta exacta del
+     servicio SistemaFacturacion. */
+  function vf_endpoint_ok(string $url):bool{
+    $p=parse_url($url); if($p===false) return false;
+    if(($p['scheme']??'')!=='https') return false;
+    $host=strtolower((string)($p['host']??''));
+    if(!in_array($host,['www1.agenciatributaria.gob.es','www2.agenciatributaria.gob.es','prewww1.aeat.es','prewww2.aeat.es'],true)) return false;
+    if(($p['path']??'')!=='/wlpl/TIKE-CONT/ws/SistemaFacturacion/VerifactuSOAP') return false;
+    if(isset($p['port'])&&(int)$p['port']!==443) return false;
+    if(isset($p['user'])||isset($p['pass'])) return false;
+    return true;
+  }
   function a_verifactu_enviar(array $in,array $u){
   need($u,['Admin']);
   $rid=(int)($in['id']??0); if(!$rid) fail('Registro no indicado',422);
@@ -1382,7 +1398,7 @@ function verifactu_interpretar_respuesta(string $resp):array{
   if(!vf_esquema_ok()) fail('El esquema fiscal está incompleto (faltan tablas VERI*FACTU). Revisa Copias y estado antes de enviar.',500);
   if(setting('verifactu_envio_real','0')!=='1') fail('El envío real está desactivado. Actívalo en Ajustes y vuelve a intentarlo.',422);
   $endpoint=setting('verifactu_endpoint','');
-  if($endpoint===''||stripos($endpoint,'https://')!==0) fail('Configura el endpoint oficial de la AEAT en Ajustes (https).',422);
+  if($endpoint===''||!vf_endpoint_ok($endpoint)) fail('Configura el endpoint oficial de la AEAT en Ajustes (lista blanca: www1/www2.agenciatributaria.gob.es o prewww1/prewww2.aeat.es).',422);
   if(!function_exists('curl_init')) fail('Envío real no disponible: este servidor no tiene cURL.',501);
   $cert=setting('verifactu_cert_path','');
   if($cert===''||!is_file($cert)) fail('Envío real no disponible: configura el certificado digital (PEM) en Ajustes.',422);
@@ -1392,6 +1408,11 @@ function verifactu_interpretar_respuesta(string $resp):array{
   curl_setopt($ch,CURLOPT_HTTPHEADER,['Content-Type: application/xml; charset=utf-8']);
   curl_setopt($ch,CURLOPT_RETURNTRANSFER,true);
   curl_setopt($ch,CURLOPT_TIMEOUT,60);
+  /* Auditoría 2.4.2: sin redirecciones (el envío debe ir al endpoint
+     de la lista blanca, no a donde apunte un 302) y solo HTTPS. */
+  curl_setopt($ch,CURLOPT_FOLLOWLOCATION,false);
+  curl_setopt($ch,CURLOPT_MAXREDIRS,0);
+  if(defined('CURLPROTO_HTTPS')) curl_setopt($ch,CURLOPT_PROTOCOLS,CURLPROTO_HTTPS);
   curl_setopt($ch,CURLOPT_SSLCERT,$cert);
   $key=setting('verifactu_cert_key','');
   if($key!==''&&is_file($key)) curl_setopt($ch,CURLOPT_SSLKEY,$key);
@@ -1653,6 +1674,10 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
         número y saltaría la lógica R2 y el registro fiscal de
         rectificativa: bloqueado. La única vía es Rectificar. */
      if($op==='update'&&$old) foreach(['rectifica_id','tipo_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('Las rectificativas solo se crean con Rectificar: no se puede convertir una factura en rectificativa con una edición genérica',422);
+     /* Auditoría 2.4.2: sustituida_por está en ro y rec_write ya no la
+        toca, pero un cambio aquí sería una sustitución falsa: bloqueado
+        también en el hook. */
+     if($op==='update'&&$old&&array_key_exists('sustituida_por',$d)&&$d['sustituida_por']!==($old['sustituida_por']??null)) fail('La marca de sustitución (sustituida_por) solo la escribe Rectificar (R2): no se puede fijar con una edición genérica',422);
      if($op==='update'&&$old){ $d['numero']=$old['numero']??($d['numero']??null); $d['serie']=$old['serie']??($d['serie']??'A'); }
      if(empty($d['serie'])) $d['serie']='A';
      if($op==='create'&&empty($d['numero'])){
@@ -1679,7 +1704,12 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
         if(empty($d['rectifica_id'])) fail('La factura rectificativa necesita la factura original',422);
         if(empty(trim((string)($d['motivo_rectificativa']??'')))) fail('La factura rectificativa necesita el motivo',422);
         if($d['tipo_rectificativa']==='R2'&&$op==='create'){ foreach(rec_all('facturas') as $ex){ if((int)($ex['data']['rectifica_id']??0)===(int)($d['rectifica_id']??0)&&($ex['data']['tipo_rectificativa']??'')==='R2') fail('Ya existe una rectificativa por sustitución (R2) para esta factura',422); } }
-        if($op==='create'&&!empty($d['rectifica_id'])){ $orig=rec_get('facturas',(int)$d['rectifica_id']); if($orig&&!empty($orig['data']['sustituida_por'])) fail('La factura original ya fue sustituida por la rectificativa R2 nº '.($orig['data']['sustituida_por']??'').': rectifica la sustituta, no la original',422); }
+        /* Auditoría 2.4.2: una creación genérica con campos de rectificativa
+        saltaría a_factura_rectificar() (sin marcar la original, sin validar
+        R2, sin auditoría de rectificativa). Solo la creación interna de
+        Rectificar (flag GG_RECTIFICAR_INTERNO) puede traerlos. */
+     if($op==='create'&&(!empty($d['rectifica_id'])||!empty($d['tipo_rectificativa'])||!empty($d['motivo_rectificativa']))&&empty($GLOBALS['GG_RECTIFICAR_INTERNO'])) fail('Las rectificativas solo se crean con Rectificar: no se puede crear una rectificativa con un alta genérica',422);
+     if($op==='create'&&!empty($d['rectifica_id'])){ $orig=rec_get('facturas',(int)$d['rectifica_id']); if($orig&&!empty($orig['data']['sustituida_por'])) fail('La factura original ya fue sustituida por la rectificativa R2 nº '.($orig['data']['sustituida_por']??'').': rectifica la sustituta, no la original',422); }
       }
       if($base<0&&empty($d['tipo_rectificativa'])) fail('Una base negativa exige una factura rectificativa (R1-R5)',422);
      /* Auditoría 2.4.1: iva/total admiten negativos en el esquema porque
@@ -2097,6 +2127,13 @@ function rec_delete(string $col,int $id,array $u):void{
     if(!role_in($u,$S['d']??[])||(!is_priv($u)&&!is_own($col,$row,$u))) fail('No puedes eliminar este registro',403);
     if($col==='horas'&&!is_priv($u)&&($row['data']['estado']??'')!=='Pendiente') fail('Solo puedes eliminar horas pendientes',403);
     if($col==='facturas'&&(int)qv("SELECT COUNT(*) FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=?",[$id])>0) fail('La factura tiene registros fiscales VERI*FACTU y no se puede eliminar. Anúlala con el procedimiento fiscal.',422);
+      /* Auditoría 2.4.2: sin VERI*FACTU, el borrado podía dejar
+         referencias colgando. Una factura sustituida con R2 activa no
+         se elimina (la R2 seguiría apuntando a un registro en papelera),
+         y una R2 que sustituye a otra tampoco (la original quedaría
+         bloqueada para siempre por un sustituida_por huérfano). */
+      if($col==='facturas'&&!empty($row['data']['sustituida_por'])){ $r2=rec_get('facturas',(int)$row['data']['sustituida_por']); if($r2&&($r2['data']['estado']??'')!=='Anulada') fail('La factura fue sustituida por la rectificativa R2 nº '.($row['data']['sustituida_por']??'').' y no se puede eliminar. Anula la R2 o la original con el procedimiento fiscal.',422); }
+      if($col==='facturas'){ foreach(rec_all('facturas') as $r){ if((int)($r['data']['sustituida_por']??0)===$id) fail('Esta rectificativa R2 sustituye a la factura '.($r['data']['serie']??'').'/'.($r['data']['numero']??'').' y no se puede eliminar: anúlala con el procedimiento fiscal.',422); } }
     $changes=[]; $seen=[];
     q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),$col,$id]);
     /* Pertenencias ANTES de refs_scrub: refs_scrub anula socio_id/grupo_id y pertenencias_finalizar ya no encontraría las Activas. */
@@ -2924,14 +2961,22 @@ function a_factura_rectificar(array $in,array $u){
     $notasR2=$tipo==='R2'?'Sustituye a '.($d['serie']??'A').'/'.($d['numero']??'').'. Total original: '.number_format($totalOrig,2,',','.').' €. Total corregido: '.number_format($totalNuevo,2,',','.').' €. Diferencia: '.($deltaTotal>=0?'+':'').number_format($deltaTotal,2,',','.').' €.':'';
     $nuevo=['tipo'=>'Emitida','serie'=>$d['serie']??'A','fecha'=>date('Y-m-d'),'proveedor_id'=>null,'socio_id'=>(int)($d['socio_id']??0),'cuenta_id'=>(int)($d['cuenta_id']??0),'cliente_nombre'=>(string)($d['cliente_nombre']??''),'cliente_dni'=>(string)($d['cliente_dni']??''),'concepto'=>'Rectificativa de '.($d['serie']??'A').'/'.($d['numero']??'').': '.$motivo,'base'=>$base,'iva_pct'=>(float)($d['iva_pct']??21),'estado'=>'Pendiente','notas'=>$notasR2,'rectifica_id'=>$fid,'tipo_rectificativa'=>$tipo,'motivo_rectificativa'=>$motivo];
     /* P0 auditoría: la rectificativa se crea por rec_write(), el mismo flujo que cualquier factura: hook() asigna número correlativo y totales, factura_sincronizar_movimiento() crea el movimiento económico y, si VERI*FACTU está activo, se genera el registro fiscal en la misma transacción. insert_rec() directo saltaba todo eso (factura sin número, sin movimiento y sin registro fiscal). */
-    $creado=rec_write('facturas','create',null,$nuevo,$u);
+    $GLOBALS['GG_RECTIFICAR_INTERNO']=true;
+      try{ $creado=rec_write('facturas','create',null,$nuevo,$u); }
+      finally{ unset($GLOBALS['GG_RECTIFICAR_INTERNO']); }
     $nid=(int)$creado['id'];
     /* R2: la original queda marcada como sustituida por esta rectificativa. */
     if($tipo==='R2'){ $d2=$d; $d2['sustituida_por']=$nid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d2),time(),'facturas',$fid]); }
-    audit('factura_rectificar','facturas',$nid,['original'=>$fid,'tipo'=>$tipo,'base'=>$base,'total_original'=>$totalOrig,'total_nuevo'=>$totalNuevo,'diferencia_total'=>$deltaTotal,'original_pagada'=>($d['estado']??'')==='Pagada'],$u);
+    /* Auditoría 2.4.2: trazabilidad económica de la sustitución. La
+       rectificativa crea su propio movimiento Previsto; el de la
+       original sigue Confirmado. Sin conciliar, marcar la sustituta
+       como Pagada duplicaría el ingreso: los dos ids quedan en la
+       auditoría para la conciliación. */
+    $nueva=rec_get('facturas',$nid);
+    audit('factura_rectificar','facturas',$nid,['original'=>$fid,'tipo'=>$tipo,'base'=>$base,'total_original'=>$totalOrig,'total_nuevo'=>$totalNuevo,'diferencia_total'=>$deltaTotal,'original_pagada'=>($d['estado']??'')==='Pagada','economia_id_original'=>(int)($d['economia_id']??0),'economia_id_rectificativa'=>(int)($nueva['data']['economia_id']??0)],$u);
     /* Si la original está Pagada, la sustituta queda Pendiente: se avisa
        para que se revise el cobro y no se duplique el ingreso. */
-    $aviso=(($d['estado']??'')==='Pagada')?'La factura original está Pagada: la sustituta queda Pendiente; revisa el cobro para no duplicar el ingreso.':'';
+    $aviso=(($d['estado']??'')==='Pagada')?'La factura original está Pagada: la sustituta queda Pendiente y crea su propio movimiento económico Previsto. Concilia el movimiento de la original (id '.(int)($d['economia_id']??0).'): elimínalo o ajústalo; si marcas la sustituta como Pagada sin conciliar, el ingreso se duplicará.':'';
     return ['ok'=>true,'factura_id'=>$nid,'aviso'=>$aviso];
   });
 }
@@ -4076,7 +4121,7 @@ function a_settings_save(array $in,array $u){
   /* VERI*FACTU: endpoint oficial de la AEAT. Sin URL por defecto: la
      publica la AEAT y puede cambiar. Debe ser https. */
   $new['verifactu_endpoint']=trim((string)($s['verifactu_endpoint']??''));
-  if($new['verifactu_endpoint']!==''&&stripos($new['verifactu_endpoint'],'https://')!==0) fail('El endpoint VERI*FACTU debe empezar por https://',422);
+  if($new['verifactu_endpoint']!==''&&!vf_endpoint_ok($new['verifactu_endpoint'])) fail('El endpoint VERI*FACTU debe ser uno de los oficiales de la AEAT: www1/www2.agenciatributaria.gob.es o prewww1/prewww2.aeat.es, ruta /wlpl/TIKE-CONT/ws/SistemaFacturacion/VerifactuSOAP',422);
   $new['verifactu_envio_real']=(!empty($s['verifactu_envio_real'])&&$s['verifactu_envio_real']!=='0')?'1':'0'; /* Idioma ES/CA: lo lee me_payload y el esquema */
     /* Certificado digital: solo rutas (nunca la contraseña). La ruta debe
        ser un fichero fuera del webroot: un certificado dentro del webroot
@@ -4212,7 +4257,7 @@ function dump_payload():array{
     $files[]=$row;
   }
   $T=['records'=>qa('SELECT col,id,data,owner_id,version,created_at,updated_at,deleted_at FROM records'),'seq'=>qa('SELECT col,n FROM seq'),
-      'settings'=>qa('SELECT k,v FROM settings WHERE k<>\'dummy_hash\''),'users'=>qa('SELECT id,email,nombre,roles,estado,socio_id,created_at FROM users'),'verifactu'=>vf_dump_tablas()];
+      'settings'=>qa('SELECT k,v FROM settings WHERE k NOT IN (\'dummy_hash\',\'verifactu_cert_pass\')') /* Auditoría 2.4.2: la contraseña heredada del certificado nunca sale en la copia (la restauración ya la ignoraba; el volcado la exponía). */,'users'=>qa('SELECT id,email,nombre,roles,estado,socio_id,created_at FROM users'),'verifactu'=>vf_dump_tablas()];
   return ['json'=>je(['format'=>'gg-backup','v'=>3,'created'=>date('c'),'app'=>GG_VERSION,'files_omitted'=>!empty($omitidos),'files_omitted_names'=>$omitidos,'tables'=>$T,'files'=>$files]),'omitidos'=>$omitidos];
 }
 function make_backup(string $pass):array{

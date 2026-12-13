@@ -149,7 +149,7 @@ function next_id(string $col):int{
 }
 $vf_sql=[
   'CREATE TABLE IF NOT EXISTS verifactu_config(id INTEGER PRIMARY KEY AUTOINCREMENT,taxpayer_nif TEXT NOT NULL UNIQUE,taxpayer_name TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 0,environment TEXT NOT NULL DEFAULT \'test\' CHECK(environment IN (\'test\',\'prod\')),operating_mode TEXT NOT NULL DEFAULT \'verifactu\' CHECK(operating_mode IN (\'verifactu\',\'no_verifactu\')),certificate_reference TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS verifactu_records(id INTEGER PRIMARY KEY AUTOINCREMENT,taxpayer_id INTEGER NOT NULL REFERENCES verifactu_config(id),invoice_col TEXT NOT NULL DEFAULT \'facturas\',invoice_id INTEGER NOT NULL,record_type TEXT NOT NULL CHECK(record_type IN (\'alta\',\'anulacion\')),record_timestamp TEXT NOT NULL,payload TEXT NOT NULL,previous_record_id INTEGER REFERENCES verifactu_records(id),previous_hash TEXT NOT NULL DEFAULT \'\',current_hash TEXT NOT NULL UNIQUE,xml_payload TEXT,created_at INTEGER NOT NULL,UNIQUE(taxpayer_id,invoice_col,invoice_id,record_type))',
+  'CREATE TABLE IF NOT EXISTS verifactu_records(id INTEGER PRIMARY KEY AUTOINCREMENT,taxpayer_id INTEGER NOT NULL REFERENCES verifactu_config(id),invoice_col TEXT NOT NULL DEFAULT \'facturas\',invoice_id INTEGER NOT NULL,record_type TEXT NOT NULL CHECK(record_type IN (\'alta\',\'anulacion\')),intento INTEGER NOT NULL DEFAULT 1,record_timestamp TEXT NOT NULL,payload TEXT NOT NULL,previous_record_id INTEGER REFERENCES verifactu_records(id),previous_hash TEXT NOT NULL DEFAULT \'\',current_hash TEXT NOT NULL UNIQUE,xml_payload TEXT,created_at INTEGER NOT NULL,UNIQUE(taxpayer_id,invoice_col,invoice_id,record_type,intento))',
   'CREATE TRIGGER IF NOT EXISTS verifactu_records_no_update BEFORE UPDATE ON verifactu_records BEGIN SELECT RAISE(ABORT,\'verifactu_records es solo de añadir\'); END',
   'CREATE TRIGGER IF NOT EXISTS verifactu_records_no_delete BEFORE DELETE ON verifactu_records BEGIN SELECT RAISE(ABORT,\'verifactu_records es solo de añadir\'); END',
   'CREATE INDEX IF NOT EXISTS idx_vf_records_taxpayer ON verifactu_records(taxpayer_id,id)',
@@ -165,7 +165,7 @@ $vf_sql=[
   'CREATE TRIGGER IF NOT EXISTS verifactu_events_no_update BEFORE UPDATE ON verifactu_events BEGIN SELECT RAISE(ABORT,\'verifactu_events es solo de añadir\'); END',
   'CREATE TRIGGER IF NOT EXISTS verifactu_events_no_delete BEFORE DELETE ON verifactu_events BEGIN SELECT RAISE(ABORT,\'verifactu_events es solo de añadir\'); END',
   'CREATE INDEX IF NOT EXISTS idx_vf_events_taxpayer ON verifactu_events(taxpayer_id,id)',
-  'CREATE TABLE IF NOT EXISTS verifactu_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,taxpayer_id INTEGER NOT NULL REFERENCES verifactu_config(id),invoice_col TEXT NOT NULL DEFAULT \'facturas\',invoice_id INTEGER NOT NULL,operation TEXT NOT NULL CHECK(operation IN (\'alta\',\'anulacion\')),idempotency_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT \'pending\' CHECK(status IN (\'pending\',\'processing\',\'submitted\',\'accepted\',\'accepted_with_errors\',\'rejected\',\'retry\',\'manual_review\')),attempts INTEGER NOT NULL DEFAULT 0,next_attempt_at INTEGER,error_message TEXT,created_at INTEGER NOT NULL,processed_at INTEGER,lease_owner TEXT,lease_expires_at INTEGER)',
+  'CREATE TABLE IF NOT EXISTS verifactu_queue(id INTEGER PRIMARY KEY AUTOINCREMENT,taxpayer_id INTEGER NOT NULL REFERENCES verifactu_config(id),invoice_col TEXT NOT NULL DEFAULT \'facturas\',invoice_id INTEGER NOT NULL,operation TEXT NOT NULL CHECK(operation IN (\'alta\',\'anulacion\')),idempotency_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT \'pending\' CHECK(status IN (\'pending\',\'processing\',\'submitted\',\'accepted\',\'accepted_with_errors\',\'rejected\',\'retry\',\'manual_review\')),attempts INTEGER NOT NULL DEFAULT 0,next_attempt_at INTEGER,error_message TEXT,created_at INTEGER NOT NULL,processed_at INTEGER,lease_owner TEXT,lease_expires_at INTEGER,intento INTEGER NOT NULL DEFAULT 1)',
   'CREATE INDEX IF NOT EXISTS idx_vf_queue_status ON verifactu_queue(status,next_attempt_at)',
   'CREATE INDEX IF NOT EXISTS idx_vf_queue_invoice ON verifactu_queue(invoice_col,invoice_id)',
 ];
@@ -205,6 +205,28 @@ function migrate():void{
   $qcols=array_column(qa('PRAGMA table_info(verifactu_queue)'),'name');
   if(!in_array('lease_owner',$qcols,true)) $db->exec('ALTER TABLE verifactu_queue ADD COLUMN lease_owner TEXT');
   if(!in_array('lease_expires_at',$qcols,true)) $db->exec('ALTER TABLE verifactu_queue ADD COLUMN lease_expires_at INTEGER');
+  if(!in_array('intento',$qcols,true)) $db->exec('ALTER TABLE verifactu_queue ADD COLUMN intento INTEGER NOT NULL DEFAULT 1');
+  /* 2.4.6 rev 7: intentos de alta (subsanación). Una alta rechazada
+     por la AEAT no se puede reenviar (mismo XML) ni borrar (registros
+     solo de añadir): la subsanación es un nuevo intento. La tabla se
+     recrea con la columna intento y la unicidad por intento. La
+     recreación es transaccional y verifica el recuento de filas. */
+  $rcols=array_column(qa('PRAGMA table_info(verifactu_records)'),'name');
+  if(!in_array('intento',$rcols,true)){
+    $nAntes=(int)qv('SELECT COUNT(*) FROM verifactu_records');
+    $yaTx=$db->inTransaction(); if(!$yaTx) $db->beginTransaction();
+    try{
+      $db->exec("CREATE TABLE verifactu_records_new(id INTEGER PRIMARY KEY AUTOINCREMENT,taxpayer_id INTEGER NOT NULL REFERENCES verifactu_config(id),invoice_col TEXT NOT NULL DEFAULT 'facturas',invoice_id INTEGER NOT NULL,record_type TEXT NOT NULL CHECK(record_type IN ('alta','anulacion')),intento INTEGER NOT NULL DEFAULT 1,record_timestamp TEXT NOT NULL,payload TEXT NOT NULL,previous_record_id INTEGER REFERENCES verifactu_records(id),previous_hash TEXT NOT NULL DEFAULT '',current_hash TEXT NOT NULL UNIQUE,xml_payload TEXT,created_at INTEGER NOT NULL,UNIQUE(taxpayer_id,invoice_col,invoice_id,record_type,intento))");
+      $db->exec('INSERT INTO verifactu_records_new(id,taxpayer_id,invoice_col,invoice_id,record_type,intento,record_timestamp,payload,previous_record_id,previous_hash,current_hash,xml_payload,created_at) SELECT id,taxpayer_id,invoice_col,invoice_id,record_type,1,record_timestamp,payload,previous_record_id,previous_hash,current_hash,xml_payload,created_at FROM verifactu_records');
+      $db->exec('DROP TABLE verifactu_records');
+      $db->exec('ALTER TABLE verifactu_records_new RENAME TO verifactu_records');
+      $db->exec("CREATE TRIGGER IF NOT EXISTS verifactu_records_no_update BEFORE UPDATE ON verifactu_records BEGIN SELECT RAISE(ABORT,'verifactu_records es solo de añadir'); END");
+      $db->exec("CREATE TRIGGER IF NOT EXISTS verifactu_records_no_delete BEFORE DELETE ON verifactu_records BEGIN SELECT RAISE(ABORT,'verifactu_records es solo de añadir'); END");
+      $nDespues=(int)qv('SELECT COUNT(*) FROM verifactu_records');
+      if($nDespues!==$nAntes) throw new Exception('Migración verifactu_records: recuento incoherente ('.$nAntes.' -> '.$nDespues.')');
+      if(!$yaTx) $db->commit();
+    }catch(Throwable $e){ if(!$yaTx&&$db->inTransaction()) $db->rollBack(); throw $e; }
+  }
   $db->exec('PRAGMA user_version=4');
 }
 
@@ -1316,10 +1338,20 @@ function verifactu_obligado_activo():array{
   if(!$row) fail('No hay ningun obligado tributario VERI*FACTU configurado',422);
   return $row;
 }
-function verifactu_crear_registro_alta(int $fid,?array $u=null):array{
-  return tx(function() use($fid,$u){
-    $ex=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='alta'",[$fid]);
-    if($ex) return ['registro_id'=>(int)$ex['id'],'hash'=>$ex['current_hash'],'existente'=>true];
+/* Alta VERI*FACTU con intentos (rev 7): $intento=0 devuelve el último
+   intento existente o crea el 1; $intento>0 (subsanación) crea ese
+   intento concreto. La unicidad es por intento: una factura puede
+   tener varios intentos de alta, pero cada intento es único. */
+function verifactu_crear_registro_alta(int $fid,?array $u=null,int $intento=0):array{
+  return tx(function() use($fid,$u,$intento){
+    if($intento>0){
+      $ex=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='alta' AND intento=?",[$fid,$intento]);
+      if($ex) return ['registro_id'=>(int)$ex['id'],'hash'=>$ex['current_hash'],'existente'=>true];
+    }else{
+      $ex=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='alta' ORDER BY intento DESC LIMIT 1",[$fid]);
+      if($ex) return ['registro_id'=>(int)$ex['id'],'hash'=>$ex['current_hash'],'existente'=>true];
+      $intento=1;
+    }
     $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404); $d=$f['data'];
     if(($d['tipo']??'')!=='Emitida') fail('VERI*FACTU solo registra facturas emitidas',422);
     $ob=verifactu_obligado_activo(); $tid=(int)$ob['id'];
@@ -1367,19 +1399,41 @@ function verifactu_crear_registro_alta(int $fid,?array $u=null):array{
     $payload=['emisor_nif'=>$ob['taxpayer_nif'],'obligado'=>['nombre'=>(string)($ob['taxpayer_name']??''),'nif'=>$ob['taxpayer_nif']],'num_serie'=>$num_serie,'fecha_expedicion'=>(string)($d['fecha']??''),'fecha_expedicion_fiscal'=>$fecha,'tipo_factura'=>$tipo,'factura_rectificada'=>$rect,'clase_rectificativa'=>(string)($d['clase_rectificativa']??''),'motivo_rectificativa'=>(string)($d['motivo_rectificativa']??''),'destinatario_nombre'=>$destNombre,'destinatario_nif'=>$destNif,'destinatario_pais'=>$destPais,'destinatario_id_otro_tipo'=>$destIdTipo,'destinatario_id_otro'=>$destIdOtro,'socio_id'=>(int)($d['socio_id']??0),'concepto'=>(string)($d['concepto']??''),'base'=>verifactu_importe($d['base']??0),'iva_pct'=>(string)($d['iva_pct']??''),'cuota_total'=>$datos['cuota'],'importe_total'=>$datos['total'],'huella_anterior'=>$prev,'fecha_hora_generacion'=>$ts];
     $prevPay=null; if($prev_id){ $pr=q1('SELECT * FROM verifactu_records WHERE id=?',[$prev_id]); if($pr){ $prevPay=jd((string)($pr['payload']??'{}')); if(!is_array($prevPay)) $prevPay=null; } }
     $xml=verifactu_xml_alta(['previous_hash'=>$prev,'record_timestamp'=>$ts,'current_hash'=>$hash],$payload,$ob,$prevPay);
-    q("INSERT INTO verifactu_records(taxpayer_id,invoice_col,invoice_id,record_type,record_timestamp,payload,previous_record_id,previous_hash,current_hash,xml_payload,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'alta',$ts,je($payload),$prev_id,$prev,$hash,$xml,time()]);
+    q("INSERT INTO verifactu_records(taxpayer_id,invoice_col,invoice_id,record_type,intento,record_timestamp,payload,previous_record_id,previous_hash,current_hash,xml_payload,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'alta',$intento,$ts,je($payload),$prev_id,$prev,$hash,$xml,time()]);
     $rid=(int)db()->lastInsertId();
     q('INSERT INTO verifactu_chain(taxpayer_id,last_record_id,last_hash,updated_at) VALUES(?,?,?,?) ON CONFLICT(taxpayer_id) DO UPDATE SET last_record_id=excluded.last_record_id,last_hash=excluded.last_hash,updated_at=excluded.updated_at',[$tid,$rid,$hash,time()]);
-    q("INSERT OR IGNORE INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,idempotency_key,status,created_at) VALUES(?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'alta','alta-facturas-'.$fid,'pending',time()]);
-    audit('verifactu_alta','facturas',$fid,['registro_id'=>$rid,'hash'=>$hash,'num_serie'=>$num_serie],$u);
-    return ['registro_id'=>$rid,'hash'=>$hash,'existente'=>false];
+    q("INSERT OR IGNORE INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,intento,idempotency_key,status,created_at) VALUES(?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'alta',$intento,'alta-facturas-'.$fid.($intento>1?'-intento-'.$intento:''),'pending',time()]);
+    audit('verifactu_alta','facturas',$fid,['registro_id'=>$rid,'hash'=>$hash,'num_serie'=>$num_serie,'intento'=>$intento],$u);
+    return ['registro_id'=>$rid,'hash'=>$hash,'existente'=>false,'intento'=>$intento];
+  });
+}
+/* Subsanación (rev 7): un alta rechazada por la AEAT no se reenvía.
+   Se corrigen los datos en la factura (p. ej. el NIF del destinatario,
+   que sí es editable en facturas pagadas) y se genera un NUEVO intento
+   de alta con los datos corregidos. El intento enlaza con la cabeza
+   actual de la cadena, como cualquier alta. El registro rechazado
+   queda como historia: los registros son solo de añadir. */
+function verifactu_crear_subsanacion(int $fid,?array $u=null):array{
+  return tx(function() use($fid,$u){
+    $alta=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='alta' ORDER BY intento DESC LIMIT 1",[$fid]);
+    if(!$alta) fail('La factura no tiene registro de alta VERI*FACTU',422);
+    $qrow=q1('SELECT * FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=?',['facturas',$fid,'alta',(int)$alta['intento']]);
+    if(!$qrow||($qrow['status']??'')!=='rejected') fail('La subsanación solo procede si el último intento de alta fue rechazado por la AEAT (estado actual: '.($qrow['status']??'sin cola').'). Si el envío quedó ambiguo, usa "Marcar como revisado".',422);
+    $max=(int)qv('SELECT MAX(intento) FROM verifactu_records WHERE invoice_col=? AND invoice_id=? AND record_type=?',['facturas',$fid,'alta']);
+    try{ $res=verifactu_crear_registro_alta($fid,$u,$max+1); }
+    catch(PDOException $e){ if(stripos($e->getMessage(),'UNIQUE')!==false) fail('Otra subsanación se creó a la vez; vuelve a intentarlo.',409); throw $e; }
+    audit('verifactu_subsanar','facturas',$fid,['registro_id'=>$res['registro_id'],'intento'=>$max+1,'anterior_rechazado'=>(int)$alta['id']],$u);
+    return $res;
   });
 }
 function verifactu_crear_registro_anulacion(int $fid,?array $u=null):array{
   return tx(function() use($fid,$u){
     $ex=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='anulacion'",[$fid]);
     if($ex) return ['registro_id'=>(int)$ex['id'],'hash'=>$ex['current_hash'],'existente'=>true];
-    $alta=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='alta'",[$fid]);
+    /* La anulación referencia el ÚLTIMO intento de alta (rev 7): si
+       hubo una subsanación, el alta vigente es la última, no la
+       rechazada. */
+    $alta=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='alta' ORDER BY intento DESC LIMIT 1",[$fid]);
     if(!$alta) fail('La factura no tiene registro de alta VERI*FACTU',422);
     $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404); $d=$f['data'];
     if(($d['estado']??'')!=='Anulada') fail('Para el registro de anulacion la factura debe estar en estado Anulada',422);
@@ -1432,7 +1486,7 @@ function verifactu_verificar_cadena(int $tid):array{
 }
 function a_verifactu_generar(array $in,array $u){ need($u,['Admin']); $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422); return ($in['tipo']??'alta')==='anulacion'?verifactu_crear_registro_anulacion($fid,$u):verifactu_crear_registro_alta($fid,$u); }
 function a_verifactu_verificar(array $in,array $u){ need($u,['Admin']); $ob=verifactu_obligado_activo(); return verifactu_verificar_cadena((int)$ob['id']); }
-function a_verifactu_registros(array $in,array $u){ need($u,['Admin']); $ob=verifactu_obligado_activo(); $rows=qa('SELECT * FROM verifactu_records WHERE taxpayer_id=? ORDER BY id DESC LIMIT 200',[(int)$ob['id']]); return ['registros'=>array_map(fn($r)=>['id'=>(int)$r['id'],'factura_id'=>(int)$r['invoice_id'],'tipo'=>$r['record_type'],'hash'=>$r['current_hash'],'prev'=>$r['previous_hash'],'ts'=>$r['record_timestamp'],'xml'=>!empty($r['xml_payload'])],$rows)];
+function a_verifactu_registros(array $in,array $u){ need($u,['Admin']); $ob=verifactu_obligado_activo(); $rows=qa('SELECT * FROM verifactu_records WHERE taxpayer_id=? ORDER BY id DESC LIMIT 200',[(int)$ob['id']]); return ['registros'=>array_map(fn($r)=>['id'=>(int)$r['id'],'factura_id'=>(int)$r['invoice_id'],'tipo'=>$r['record_type'],'intento'=>(int)($r['intento']??1),'hash'=>$r['current_hash'],'prev'=>$r['previous_hash'],'ts'=>$r['record_timestamp'],'xml'=>!empty($r['xml_payload'])],$rows)];
 }
 function a_verifactu_xml(array $in,array $u){ need($u,['Admin']);
   $rec=null;
@@ -1604,11 +1658,30 @@ function verifactu_xsd_verificar_dir(string $dir):array{
 function verifactu_xsd_manifiesto():?array{
   $m=setting('verifactu_xsd_manifiesto','');
   if($m==='') return null;
-  $d=jd($m); return is_array($d)?$d:null;
+  $d=jd($m); if(!is_array($d)) return ['invalido'=>true];
+  /* HMAC con la clave de la aplicación (app.key, fuera de la BD): si
+     alguien modifica el manifiesto sin conocer la clave, la
+     verificación falla. Los manifiestos de antes de la rev 7 no
+     tienen HMAC (se aceptan, solo se comparan las huellas); sin clave
+     disponible, se omite el HMAC y no se bloquea la validación por
+     falta de app.key. */
+  try{
+    if(array_key_exists('hmac',$d)){
+      $hmac=$d['hmac']; unset($d['hmac']);
+      if(!is_string($hmac)||$hmac===''||!hash_equals(hash_hmac('sha256',je($d),app_key('verifactu_xsd_manifiesto')),$hmac)) return ['invalido'=>true];
+    }
+  }catch(Throwable $e){}
+  return $d;
 }
 function verifactu_xsd_guardar_manifiesto(string $dir,array $origen):void{
   $hashes=[]; foreach(verifactu_xsd_archivos() as $a){ $f=$dir.'/'.$a['nombre']; if(is_file($f)) $hashes[$a['nombre']]=hash_file('sha256',$f); }
-  set_setting('verifactu_xsd_manifiesto',je(['instalado_en'=>time(),'origen'=>$origen,'sha256'=>$hashes]));
+  /* Las tres huellas son obligatorias: un manifiesto incompleto no
+     protege nada (un fichero sin huella registrada no se detectaría
+     como manipulado). */
+  if(count($hashes)!==3) throw new Exception('No se pudieron calcular las huellas SHA-256 de los tres esquemas.');
+  $man=['instalado_en'=>time(),'origen'=>$origen,'sha256'=>$hashes];
+  try{ $man['hmac']=hash_hmac('sha256',je($man),app_key('verifactu_xsd_manifiesto')); }catch(Throwable $e){}
+  set_setting('verifactu_xsd_manifiesto',je($man));
 }
 function verifactu_rrmdir(string $dir):void{
   if(!is_dir($dir)) return;
@@ -1619,11 +1692,26 @@ function verifactu_xsd_estado():array{
   $v=verifactu_xsd_verificar_dir(verifactu_xsd_dir());
   $man=verifactu_xsd_manifiesto();
   $errores=$v['errores'];
-  if($man!==null&&$v['ok']){
-    foreach($v['archivos'] as $o){
-      $esperado=$man['sha256'][$o['nombre']]??'';
-      if($esperado!==''&&($o['sha256']??'')!==''&&$o['sha256']!==$esperado)
-        $errores[]=$o['nombre'].': su huella SHA-256 no coincide con la registrada al descargar los esquemas: el fichero puede haber sido manipulado. Vuelve a descargar los esquemas oficiales.';
+  if($man!==null){
+    if(!empty($man['invalido'])) $errores[]='El manifiesto de instalación de los esquemas no verifica (puede haber sido modificado): vuelve a descargar los esquemas oficiales.';
+    else{
+      /* Manifiesto completo y con formato válido: los tres esquemas,
+         cada uno con una huella SHA-256. Un hash ausente o con formato
+         no válido bloquea la validación: sin huella registrada, un
+         fichero manipulado pasaría desapercibido. */
+      $esperados=array_column(verifactu_xsd_archivos(),'nombre');
+      $hashes=is_array($man['sha256']??null)?$man['sha256']:[];
+      if(count($hashes)!==3||count(array_diff($esperados,array_keys($hashes)))>0) $errores[]='El manifiesto de instalación está incompleto (faltan huellas de los tres esquemas): vuelve a descargar los esquemas oficiales.';
+      else{
+        foreach($hashes as $nombre=>$h){ if(!is_string($h)||!preg_match('/^[0-9a-f]{64}$/',$h)) $errores[]='El manifiesto tiene una huella no válida para '.$nombre.': vuelve a descargar los esquemas oficiales.'; }
+        if($v['ok']&&empty($errores)){
+          foreach($v['archivos'] as $o){
+            $esperado=$hashes[$o['nombre']]??'';
+            if($esperado!==''&&($o['sha256']??'')!==''&&$o['sha256']!==$esperado)
+              $errores[]=$o['nombre'].': su huella SHA-256 no coincide con la registrada al descargar los esquemas: el fichero puede haber sido manipulado. Vuelve a descargar los esquemas oficiales.';
+          }
+        }
+      }
     }
   }
   return ['disponible'=>$v['ok']&&empty($errores),'dir'=>verifactu_xsd_dir(),'archivos'=>$v['archivos'],'errores'=>$errores,
@@ -1689,6 +1777,17 @@ function a_verifactu_xsd(array $in,array $u){
     $tmp=$dir.'.tmp-'.uniqid('',true);
     if(!@mkdir($tmp,0770,true)) fail('No se pudo crear la carpeta temporal de descarga.',500);
     $descargados=[]; $fallo='';
+    /* Bloqueo exclusivo de descarga/instalación (rev 7): dos descargas
+       simultáneas no pueden ejecutar el intercambio al mismo tiempo.
+       El bloqueo cubre toda la operación, desde la descarga hasta el
+       intercambio. Si está ocupado, 409: el llamador reintenta después.
+       El intervalo entre los dos rename() (microsegundos, xsd/ no
+       existe) no se puede eliminar en PHP (renameat2(RENAME_EXCHANGE)
+       no está disponible): los lectores fallan cerrados (sin_xsd),
+       nunca leen una mezcla de versiones. */
+    $lockPath=$dir.'.descarga.lock';
+    $lock=@fopen($lockPath,'c');
+    if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){ if($lock) @fclose($lock); fail('Otra descarga de esquemas está en curso. Espera a que termine y vuelve a intentarlo.',409); }
     try{
       foreach(verifactu_xsd_archivos() as $a){
         $host=parse_url($a['url'],PHP_URL_HOST);
@@ -1751,6 +1850,7 @@ function a_verifactu_xsd(array $in,array $u){
     finally{
       foreach(verifactu_xsd_archivos() as $a){ @unlink($tmp.'/'.$a['nombre']); @unlink($dir.'/.tmp-'.$a['nombre']); }
       @rmdir($tmp);
+      if(isset($lock)&&is_resource($lock)){ flock($lock,LOCK_UN); @fclose($lock); }
     }
     if($fallo!=='') fail($fallo,502);
     audit('verifactu_xsd_descargar','verifactu_config',null,['archivos'=>$descargados],$u);
@@ -1771,22 +1871,51 @@ function a_verifactu_xsd(array $in,array $u){
    que dos peticiones la creen a la vez. Un lease sin vencimiento
    (filas de antes de la rev 6) se trata como vencido para poder
    recuperarlas. */
+/* Reclamación de la cola con lease (rev 6) y máquina de estados (rev 7).
+   Devuelve 'ok' si esta petición se queda con el registro, 'processing'
+   si otra petición lo tiene con un lease vigente, 'accepted' si ya fue
+   aceptado, 'rejected' si la AEAT lo rechazó (terminal para ese intento:
+   no se reenvía el mismo XML, procede la subsanación), 'manual_review'
+   si un envío anterior quedó ambiguo (primero hay que resolverlo con
+   "Marcar como revisado") y 'processed' en cualquier otro estado final.
+   Un rechazo fiscal NO es reclamable: reenviar el mismo XML sería
+   repetir el error. Un envío ambiguo tampoco: primero hay que revisar. */
 function verifactu_reclamar_cola(array $rec,string $owner,int $ttl=120):string{
-  $op=$rec['record_type']; $fid=(int)$rec['invoice_id']; $tid=(int)($rec['taxpayer_id']??0);
-  $qrow=q1('SELECT * FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=?',['facturas',$fid,$op]);
+  $op=$rec['record_type']; $fid=(int)$rec['invoice_id']; $tid=(int)($rec['taxpayer_id']??0); $intento=(int)($rec['intento']??1);
+  $qrow=q1('SELECT * FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=?',['facturas',$fid,$op,$intento]);
   $venc=time()+$ttl;
   if(!$qrow){
-    try{ q('INSERT INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,idempotency_key,status,attempts,created_at,processed_at,lease_owner,lease_expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[$tid,'facturas',$fid,$op,$op.'-facturas-'.$fid,'processing',1,time(),time(),$owner,$venc]); return 'ok'; }
+    try{ q('INSERT INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,intento,idempotency_key,status,attempts,created_at,processed_at,lease_owner,lease_expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tid,'facturas',$fid,$op,$intento,$op.'-facturas-'.$fid.($intento>1?'-intento-'.$intento:''),'processing',1,time(),time(),$owner,$venc]); return 'ok'; }
     catch(PDOException $e){ if(stripos($e->getMessage(),'UNIQUE')!==false) return 'processing'; throw $e; }
   }
-  $st=q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=NULL,processed_at=?,lease_owner=?,lease_expires_at=? WHERE id=? AND (status IN (?,?,?) OR (status=? AND (lease_expires_at IS NULL OR lease_expires_at<?)))',['processing',time(),$owner,$venc,(int)$qrow['id'],'pending','rejected','retry','processing',time()]);
+  $eraProcessing=(string)($qrow['status']??'')==='processing';
+  $st=q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=NULL,processed_at=?,lease_owner=?,lease_expires_at=? WHERE id=? AND (status IN (?,?) OR (status=? AND (lease_expires_at IS NULL OR lease_expires_at<?)))',['processing',time(),$owner,$venc,(int)$qrow['id'],'pending','retry','processing',time()]);
   if($st->rowCount()===0){
     $stQ=(string)($qrow['status']??'');
     if($stQ==='processing') return 'processing';
     if(in_array($stQ,['accepted','accepted_with_errors'],true)) return 'accepted';
+    if($stQ==='rejected') return 'rejected';
+    if($stQ==='manual_review') return 'manual_review';
     return 'processed';
   }
+  /* Reclamación tras vencer el lease de un envío en curso: la petición
+     anterior puede seguir viva (suspendida) y su envío puede haber
+     llegado a la AEAT. El vencimiento NO demuestra que no llegara:
+     se deja constancia auditable y el resultado de esta petición se
+     clasifica por la máquina de estados (ambiguo → revisión manual). */
+  if($eraProcessing) q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[(int)$rec['id'],setting('verifactu_entorno','test'),setting('verifactu_modo','verifactu'),'','reclamado',null,'Reclamación tras vencer el lease del envío anterior: la petición anterior puede seguir viva y su envío puede haber llegado a la AEAT. Si este envío también llega, puede duplicarse; revisa el estado en la AEAT si hay duda.',time()]);
   return 'ok';
+}
+/* Clasificación de un error cURL en el envío (rev 7): la diferencia
+   entre "no salió ningún byte" y "puede haber llegado" decide si el
+   reintento es seguro o si el resultado es ambiguo. Solo los errores
+   en los que la conexión nunca se estableció o el handshake TLS falló
+   garantizan que la AEAT no recibió el XML. Cualquier otro (timeout,
+   conexión cortada, error de envío/recepción) es ambiguo: la AEAT
+   puede haber recibido el registro y perdido la respuesta. Por
+   defecto, ante la duda, ambiguo. */
+function verifactu_curl_no_transmitio(int $errno):bool{
+  return in_array($errno,[1,3,6,7,35,58,59,60,77],true);
 }
 function a_verifactu_enviar(array $in,array $u){
   need($u,['Admin']);
@@ -1815,8 +1944,9 @@ function a_verifactu_enviar(array $in,array $u){
   $cola=function(string $estadoFiscal,?string $msg) use($rec,$owner){
     $map=['aceptado'=>'accepted','aceptado con errores'=>'accepted_with_errors','rechazado'=>'rejected','respuesta recibida'=>'manual_review','error'=>'retry'];
     $nuevo=$map[$estadoFiscal]??'retry';
-    if($nuevo==='retry') q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=?,next_attempt_at=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND lease_owner=?',[$nuevo,$msg,time()+300,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$owner]);
-    else q('UPDATE verifactu_queue SET status=?,error_message=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND lease_owner=?',[$nuevo,null,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$owner]);
+    $intento=(int)($rec['intento']??1);
+    if($nuevo==='retry') q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=?,next_attempt_at=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=? AND lease_owner=?',[$nuevo,$msg,time()+300,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$intento,$owner]);
+    else q('UPDATE verifactu_queue SET status=?,error_message=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=? AND lease_owner=?',[$nuevo,null,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$intento,$owner]);
   };
   $valXsd=verifactu_validar_xsd($xml);
   if($dry){
@@ -1854,14 +1984,20 @@ function a_verifactu_enviar(array $in,array $u){
   $reclamado=verifactu_reclamar_cola($rec,$owner);
   if($reclamado==='processing') fail('El registro ya está en envío (otra petición lo está transmitiendo). Espera y consulta el estado.',409);
   if($reclamado==='accepted') fail('El registro ya fue aceptado por la AEAT y no se vuelve a enviar.',409);
+  if($reclamado==='rejected') fail('El registro fue rechazado por la AEAT: no se puede reenviar el mismo XML. Corrige los datos y usa Subsanar para generar un nuevo intento.',409);
+  if($reclamado==='manual_review') fail('El envío anterior quedó ambiguo (no se pudo confirmar si la AEAT recibió el registro). Resuélvelo con "Marcar como revisado" antes de volver a enviar.',409);
   if($reclamado==='processed'){
-    $q2=q1('SELECT status FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=?',['facturas',(int)$rec['invoice_id'],$rec['record_type']]);
+    $q2=q1('SELECT status FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=?',['facturas',(int)$rec['invoice_id'],$rec['record_type'],(int)($rec['intento']??1)]);
     fail('El registro ya fue procesado (estado '.(string)($q2['status']??'?').') y no se puede volver a enviar desde aquí.',409);
   }
-  /* A partir de aquí el envío está reclamado: cualquier excepción
-     inesperada libera el lease con $cola('error') antes de propagarse.
-     Los caminos normales ya llaman a $cola; la segunda llamada es
-     inofensiva porque la condición de lease ya no coincide. */
+  /* A partir de aquí el envío está reclamado. La máquina de estados
+     (rev 7) distingue "antes de transmitir" de "transmitido": una
+     excepción inesperada ANTES de transmitir libera el lease con
+     $cola('error') (reintento seguro); DESPUÉS de transmitir, con
+     $cola('respuesta recibida') (revisión manual, nunca reintento
+     ciego). Los caminos normales ya llaman a $cola; la segunda llamada
+     es inofensiva porque la condición de lease ya no coincide. */
+  $fase='antes';
   try{
   $sobre=verifactu_soap_envelope($xml);
   $ch=curl_init($endpoint);
@@ -1889,12 +2025,51 @@ function a_verifactu_enviar(array $in,array $u){
   $envPass=getenv('GESTGAM_VERIFACTU_CERT_PASS');
   $pass=($envPass!==false&&(string)$envPass!=='')?(string)$envPass:setting('verifactu_cert_pass','');
   if($pass!=='') curl_setopt($ch,CURLOPT_SSLCERTPASSWD,$pass);
+  /* Renovación del lease durante el envío (rev 7): mientras la
+     transmisión está en curso, el lease se renueva cada 30 s. Así una
+     transmisión larga no se ve reclamada por otra petición. La
+     renovación solo aplica si el lease sigue siendo nuestro: si otra
+     petición lo tomó tras vencer, no lo renovamos. La renovación
+     reduce la ventana, pero no la elimina: un proceso suspendido no
+     renueva, y el vencimiento sigue sin demostrar que el envío no
+     llegó a la AEAT (por eso la máquina de estados es la protección
+     real). */
+  $ultimaRenovacion=time();
+  curl_setopt($ch,CURLOPT_NOPROGRESS,false);
+  curl_setopt($ch,CURLOPT_PROGRESSFUNCTION,function($ch,$dlTotal,$dlNow,$ulTotal,$ulNow) use($rec,$owner,&$ultimaRenovacion){
+    if(time()-$ultimaRenovacion>=30){
+      q('UPDATE verifactu_queue SET lease_expires_at=? WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=? AND lease_owner=?',[time()+120,'facturas',(int)$rec['invoice_id'],$rec['record_type'],(int)($rec['intento']??1),$owner]);
+      $ultimaRenovacion=time();
+    }
+    return 0;
+  });
   $resp=curl_exec($ch);
+  /* A partir de aquí la petición puede haber sido transmitida: el
+     resultado ya no es "no transmitido" sino "transmitido" (o
+     ambiguo). */
+  $fase='transmitido';
+  $errno=(int)curl_errno($ch);
   $http=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
   $err=$resp===false?(string)curl_error($ch):'';
   curl_close($ch);
-  if($resp===false){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',0,$err,$xml,$sobre,time()]); $cola('error',$err); fail('Envío a AEAT fallido: '.$err,502); }
-  if($http<200||$http>=300){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',$http,(string)$resp,$xml,$sobre,time()]); $cola('error','La AEAT respondió con HTTP '.$http); fail('La AEAT respondió con HTTP '.$http,502); }
+  if($resp===false){
+    if(verifactu_curl_no_transmitio($errno)){
+      /* Sin transmisión: ningún byte salió hacia la AEAT. Reintento
+         seguro. */
+      q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'error',0,$err,$xml,$sobre,time()]); $cola('error',$err); fail('Envío a AEAT fallido (sin transmitir): '.$err,502);
+    }
+    /* Transmisión ambigua: la AEAT puede haber recibido el XML y
+       haberse perdido la respuesta. NO se reintenta a ciegas: la cola
+       queda en revisión manual y el reenvío es una decisión explícita
+       y auditada del administrador ("Marcar como revisado"). */
+    q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'respuesta recibida',0,'Error de red tras transmitir (cURL '.$errno.'): '.$err.'. No se puede confirmar si la AEAT recibió el registro. Revisión manual.', $xml,$sobre,time()]); $cola('respuesta recibida','Error de red tras transmitir: no se puede confirmar si la AEAT recibió el registro.'); fail('Envío ambiguo (cURL '.$errno.'): la AEAT puede haber recibido el registro. No se reintenta automáticamente: resuélvelo con "Marcar como revisado".',502);
+  }
+  if($http<200||$http>=300){
+    /* Respuesta HTTP sin estado fiscal: la petición LLEGÓ a la AEAT
+       (el servidor respondió). No se reintenta automáticamente: la
+       AEAT puede haberla procesado. Revisión manual. */
+    q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'respuesta recibida',$http,(string)$resp,$xml,$sobre,time()]); $cola('respuesta recibida','La AEAT respondió con HTTP '.$http); fail('La AEAT respondió con HTTP '.$http.' sin estado fiscal: la petición llegó a la AEAT. No se reintenta automáticamente: resuélvelo con "Marcar como revisado".',502);
+  }
   /* HTTP 2xx no es aceptación fiscal: se interpreta el contenido y se guarda el estado fiscal real (aceptado / aceptado con errores / rechazado / respuesta recibida). El estado 'enviado' ya no se usa: presentaba como aceptado lo que solo se había transmitido. */
   $interp=verifactu_interpretar_respuesta((string)$resp);
   $estado=$interp['estado'];
@@ -1902,10 +2077,36 @@ function a_verifactu_enviar(array $in,array $u){
   $cola($estado,$interp['interpretacion']);
   audit('verifactu_enviar','verifactu_records',$rid,['http'=>$http,'estado_fiscal'=>$estado],$u);
   return ['ok'=>true,'estado'=>$estado,'interpretacion'=>$interp['interpretacion'],'nivel'=>$interp['nivel'],'http'=>$http,'aviso'=>$interp['interpretacion']];
-  }catch(Throwable $e){ $cola('error',$e->getMessage()); throw $e; }
+  }catch(Throwable $e){ $cola($fase==='transmitido'?'respuesta recibida':'error',$e->getMessage()); throw $e; }
 }
 
 
+/* Marcar como revisado (rev 7): tras un envío ambiguo, el
+   administrador confirma explícitamente que ha comprobado en la AEAT
+   que el registro NO fue recibido (o que ya está aceptado y no hay
+   que reenviarlo) y permite el reenvío. El reenvío tras un envío
+   ambiguo es una decisión explícita y auditada, no un reintento
+   automático. La nota queda en el historial de envíos. */
+function a_verifactu_revisar(array $in,array $u){
+  need($u,['Admin']);
+  $rid=(int)($in['id']??0); if(!$rid) fail('Registro no indicado',422);
+  $nota=trim((string)($in['nota']??''));
+  $rec=q1('SELECT * FROM verifactu_records WHERE id=?',[$rid]); if(!$rec) fail('Registro fiscal no encontrado',404);
+  $qrow=q1('SELECT * FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=?',['facturas',(int)$rec['invoice_id'],$rec['record_type'],(int)($rec['intento']??1)]);
+  if(!$qrow||($qrow['status']??'')!=='manual_review') fail('El registro no está pendiente de revisión manual (estado actual: '.($qrow['status']??'sin cola').')',422);
+  q('UPDATE verifactu_queue SET status=?,error_message=?,next_attempt_at=NULL,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE id=? AND status=?',['retry','Revisado manualmente: '.($nota!==''?$nota:'sin nota'),time(),(int)$qrow['id'],'manual_review']);
+  q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[$rid,setting('verifactu_entorno','test'),setting('verifactu_modo','verifactu'),'','revisado',null,'Revisión manual: '.($nota!==''?$nota:'sin nota'),time()]);
+  audit('verifactu_revisar','verifactu_records',$rid,['nota'=>$nota],$u);
+  return ['ok'=>true,'estado'=>'revisado','aviso'=>'Registro marcado como revisado: ya se puede volver a enviar.'];
+}
+function a_verifactu_subsanar(array $in,array $u){
+  need($u,['Admin']);
+  $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422);
+  $res=verifactu_crear_subsanacion($fid,$u);
+  $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404);
+  $url=verifactu_qr_url($f['data']); $qr=vf_qr_svg($url);
+  return ['ok'=>true,'registro_id'=>$res['registro_id'],'hash'=>$res['hash'],'intento'=>$res['intento']??null,'url'=>$url,'svg'=>$qr['svg'],'modulos'=>$qr['modulos']];
+}
 function a_verifactu_envios(array $in,array $u){
   need($u,['Admin']);
   $rows=q('SELECT * FROM verifactu_envios ORDER BY id DESC LIMIT 100');
@@ -5096,7 +5297,7 @@ function routes():array{
   'informe_categoria'=>['a_informe_categoria','GET',true],'estadisticas'=>['a_estadisticas','GET',true],'calendario'=>['a_calendario','GET',true],
   'upload'=>['a_upload','POST',true],'file'=>['a_file','GET',true],'enviar_email'=>['a_enviar_email','POST',true],
   'users_list'=>['a_users_list','GET',true],'users_pick'=>['a_users_pick','GET',true],'user_save'=>['a_user_save','POST',true],'user_invite'=>['a_user_invite','POST',true],'user_set_password'=>['a_user_set_password','POST',true],'user_logout_all'=>['a_user_logout_all','POST',true],'voluntario_materializar'=>['a_voluntario_materializar','POST',true],'voluntarios_reparar'=>['a_voluntarios_reparar','POST',true],
-  'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'verifactu_generar'=>['a_verifactu_generar','POST',true],'verifactu_verificar'=>['a_verifactu_verificar','GET',true],'verifactu_registros'=>['a_verifactu_registros','GET',true],'verifactu_xml'=>['a_verifactu_xml','GET',true],'verifactu_registrar'=>['a_verifactu_registrar','POST',true],'verifactu_qr'=>['a_verifactu_qr','GET',true],'verifactu_enviar'=>['a_verifactu_enviar','POST',true],'verifactu_envios'=>['a_verifactu_envios','GET',true],'verifactu_xsd'=>['a_verifactu_xsd','POST',true],'verifactu_evento'=>['a_verifactu_evento','POST',true],'migrar_datos'=>['a_migrar_datos','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],
+  'settings_get'=>['a_settings_get','GET',true],'settings_save'=>['a_settings_save','POST',true],'verifactu_generar'=>['a_verifactu_generar','POST',true],'verifactu_verificar'=>['a_verifactu_verificar','GET',true],'verifactu_registros'=>['a_verifactu_registros','GET',true],'verifactu_xml'=>['a_verifactu_xml','GET',true],'verifactu_registrar'=>['a_verifactu_registrar','POST',true],'verifactu_qr'=>['a_verifactu_qr','GET',true],'verifactu_enviar'=>['a_verifactu_enviar','POST',true],'verifactu_revisar'=>['a_verifactu_revisar','POST',true],'verifactu_subsanar'=>['a_verifactu_subsanar','POST',true],'verifactu_envios'=>['a_verifactu_envios','GET',true],'verifactu_xsd'=>['a_verifactu_xsd','POST',true],'verifactu_evento'=>['a_verifactu_evento','POST',true],'migrar_datos'=>['a_migrar_datos','POST',true],'audit_list'=>['a_audit_list','GET',true],'audit_verify'=>['a_audit_verify','GET',true],
   'backup'=>['a_backup','POST',true],'restore_backup'=>['a_restore_backup','POST',true],'health'=>['a_health','GET',true],
   ];
 }

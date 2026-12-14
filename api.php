@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.4.7 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.4.8 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.4.7';
+const GG_VERSION='2.4.8';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -127,22 +127,18 @@ function db():PDO{
       foreach($GLOBALS['vf_sql'] as $s) $p->exec($s);
       $p->exec('PRAGMA user_version=4');
     }
-    /* 2.4.7 rev 9 (P1): columna resolucion en verifactu_envios. La migración de la rev 8 quedó en migrate(), que solo se ejecuta al instalar: una base rev 7 (user_version=4) actualizada a rev 8 nunca la recibía y el INSERT de la revisión fallaba por columna inexistente. Esta migración corre en cada petición hasta que user_version llega a 5. BEGIN IMMEDIATE + relectura de user_version: dos peticiones simultáneas no duplican el ALTER (la segunda espera, ve user_version=5 y no hace nada). Se comprueba que la tabla existe antes del ALTER. Si la migración fiscal ($uv<4) falla, la excepción salta al catch y esta no continúa: una instalación parcialmente migrada nunca se marca como válida. */
-    if($uv<5){
+    if($uv<5&&(int)$p->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='verifactu_envios'")->fetchColumn()===1){
+      /* 2.4.8: columna resolucion en verifactu_envios (constancia de la revisión manual). La migración es transaccional: si algo falla, la columna no queda a medias. */
+      $p->exec('BEGIN IMMEDIATE');
       try{
-        $p->exec('BEGIN IMMEDIATE');
-        $uv2=(int)$p->query('PRAGMA user_version')->fetchColumn();
-        if($uv2<5&&(int)$p->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='verifactu_envios'")->fetchColumn()===1){
-          $cols5=array_column($p->query('PRAGMA table_info(verifactu_envios)')->fetchAll(PDO::FETCH_ASSOC),'name');
-          if(!in_array('resolucion',$cols5,true)) $p->exec('ALTER TABLE verifactu_envios ADD COLUMN resolucion TEXT');
-          $p->exec('PRAGMA user_version=5');
-        }
+        $cols=array_column($p->query('PRAGMA table_info(verifactu_envios)')->fetchAll(),'name');
+        if(!in_array('resolucion',$cols,true)) $p->exec('ALTER TABLE verifactu_envios ADD COLUMN resolucion TEXT');
+        $p->exec('PRAGMA user_version=5');
         $p->exec('COMMIT');
       }catch(Throwable $e){ try{ $p->exec('ROLLBACK'); }catch(Throwable $x){} throw $e; }
     }
   }catch(Throwable $e){ error_log('GestGam migración fiscal fallida: '.$e->getMessage()); $GLOBALS['vf_esquema_ok']=false; }
   /* Verificación: las tablas fiscales deben existir. Si faltan, las operaciones VERI*FACTU quedan bloqueadas (verifactu_activo / vf_esquema_ok) en vez de fallar a medias. Durante la instalación (GG_INSTALLING) las tablas aún no existen y es normal: las crea migrate(). */
-  /* 2.4.7 rev 10 (A): la verificación exige también verifactu_envios. Sin ella, una instalación con tablas fiscales incompletas pasaba la verificación de 4 tablas y fallaba después, al escribir el historial de envíos (revisar/enviar). Con 5 tablas exigidas, una instalación incompleta queda bloqueada (vf_esquema_ok=false) hasta restaurar. */
   if(!defined('GG_INSTALLING')&&($GLOBALS['vf_esquema_ok']??true)&&(int)$p->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('verifactu_records','verifactu_chain','verifactu_events','verifactu_queue','verifactu_envios')")->fetchColumn()<5){ error_log('GestGam migración fiscal: faltan tablas VERI*FACTU'); $GLOBALS['vf_esquema_ok']=false; }
   return $p;
 }
@@ -213,7 +209,7 @@ function migrate():void{
      verifactu_envios.soap_enviado, junto al XML (xml_enviado). Así se
      puede reconstruir exactamente qué se transmitió. */
   if(!in_array('soap_enviado',$cols,true)) $db->exec('ALTER TABLE verifactu_envios ADD COLUMN soap_enviado TEXT');
-  /* 2.4.7 rev 8: resolución de la revisión manual (no_recibido/aceptado) en el historial de envíos, consultable sin parsear el texto de respuesta. */
+  /* 2.4.8: constancia de la resolución de la revisión manual (no_recibido / aceptado) en cada envío revisado. */
   if(!in_array('resolucion',$cols,true)) $db->exec('ALTER TABLE verifactu_envios ADD COLUMN resolucion TEXT');
   /* 2.4.6 rev 6: lease de envío en la cola (propietario + vencimiento).
      Sin estas columnas, la reclamación no puede distinguir una petición
@@ -1495,14 +1491,17 @@ function verifactu_verificar_cadena(int $tid):array{
     $calc=$r['record_type']==='anulacion'?verifactu_hash_anulacion($datos):verifactu_hash_alta($datos);
     if($calc!==$r['current_hash']) return ['ok'=>false,'registros'=>count($rows),'error'=>'Huella incorrecta en el registro '.(int)$r['id']];
     if((string)($r['previous_hash']??'')!==$prev) return ['ok'=>false,'registros'=>count($rows),'error'=>'Encadenamiento roto en el registro '.(int)$r['id']];
-    /* 2.4.7 rev 8: el primer registro debe ser el origen de la cadena (sin registro anterior). La huella anterior ya la exige el check anterior ($prev='' al inicio); aquí se exige que tampoco tenga previous_record_id. */
-    if($prev_id===null&&(int)($r['previous_record_id']??0)!==0) return ['ok'=>false,'registros'=>count($rows),'error'=>'El primer registro debe ser el origen de la cadena (sin registro anterior) en '.(int)$r['id']];
+    if($prev_id===null&&(int)($r['previous_record_id']??0)!==0) return ['ok'=>false,'registros'=>count($rows),'error'=>'El primer registro debe ser el origen de la cadena'];
     if($prev_id!==null&&(int)($r['previous_record_id']??0)!==$prev_id) return ['ok'=>false,'registros'=>count($rows),'error'=>'Referencia al registro anterior incorrecta en '.(int)$r['id']];
     $prev=$r['current_hash']; $prev_id=(int)$r['id'];
   }
-  /* 2.4.7 (B4): el puntero de la cadena (verifactu_chain.last_hash) debe coincidir con la huella del último registro. */
-  $ch=q1('SELECT last_hash FROM verifactu_chain WHERE taxpayer_id=?',[$tid]);
-  if($ch&&$prev!==''&&($ch['last_hash']??'')!==$prev) return ['ok'=>false,'registros'=>count($rows),'error'=>'El puntero final de la cadena no coincide con la huella del último registro'];
+  /* 2.4.8: el puntero final de verifactu_chain debe coincidir con el último registro real; si no, el siguiente registro se enlazaría a un anterior incorrecto aunque todo el historial sea válido. Los cuatro casos se diagnostican por separado: falta de puntero, puntero a otro registro, huella del puntero distinta y puntero residual sin registros. */
+  $chain=q1('SELECT * FROM verifactu_chain WHERE taxpayer_id=?',[$tid]);
+  if(count($rows)>0){
+    if(!$chain) return ['ok'=>false,'registros'=>count($rows),'error'=>'Hay registros pero no existe puntero de cadena'];
+    if((int)($chain['last_record_id']??0)!==$prev_id) return ['ok'=>false,'registros'=>count($rows),'error'=>'El puntero de cadena apunta a otro registro'];
+    if((string)($chain['last_hash']??'')!==$prev) return ['ok'=>false,'registros'=>count($rows),'error'=>'El puntero final de la cadena no coincide con el último registro'];
+  }elseif($chain&&((int)($chain['last_record_id']??0)!==0||(string)($chain['last_hash']??'')!=='')){ return ['ok'=>false,'registros'=>0,'error'=>'No hay registros pero queda un puntero de cadena residual']; }
   return ['ok'=>true,'registros'=>count($rows)];
 }
 function a_verifactu_generar(array $in,array $u){ need($u,['Admin']); $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422); return ($in['tipo']??'alta')==='anulacion'?verifactu_crear_registro_anulacion($fid,$u):verifactu_crear_registro_alta($fid,$u); }
@@ -1512,10 +1511,10 @@ function a_verifactu_registros(array $in,array $u){ need($u,['Admin']); $ob=veri
 function a_verifactu_xml(array $in,array $u){ need($u,['Admin']);
   $rec=null;
   if(!empty($in['id'])) $rec=q1('SELECT * FROM verifactu_records WHERE id=?',[(int)$in['id']]);
-  elseif(!empty($in['factura_id'])){ $tipo=($in['tipo']??'alta')==='anulacion'?'anulacion':'alta'; /* 2.4.7 rev 8 (concurrencia): con varios intentos de alta, por factura se devuelve el ÚLTIMO intento (el vigente). Para un intento histórico concreto, pasa id=registro_id. */ $rec=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type=? ORDER BY intento DESC, id DESC LIMIT 1",[(int)$in['factura_id'],$tipo]); }
+  elseif(!empty($in['factura_id'])){ $tipo=($in['tipo']??'alta')==='anulacion'?'anulacion':'alta'; /* 2.4.8: por factura, el ÚLTIMO intento (subsanación), no el primero. */ $rec=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type=? ORDER BY intento DESC, id DESC LIMIT 1",[(int)$in['factura_id'],$tipo]); }
   if(!$rec) fail('Registro fiscal no encontrado',404);
   $xml=!empty($rec['xml_payload'])?(string)$rec['xml_payload']:verifactu_xml_de_registro($rec);
-  return ['registro_id'=>(int)$rec['id'],'factura_id'=>(int)$rec['invoice_id'],'tipo'=>$rec['record_type'],'intento'=>(int)($rec['intento']??1),'hash'=>$rec['current_hash'],'fichero'=>'verifactu-'.$rec['record_type'].'-'.(int)$rec['invoice_id'].'.xml','xml'=>$xml]; }
+  /* 2.4.7: xml = artefacto guardado en la creación (inmutable); xml_preparado = el que generaría el código actual desde el payload (el que se enviaría). Si el generador cambió desde la creación, pueden diferir: coinciden=false lo señala. */ $preparado=verifactu_xml_de_registro($rec); return ['registro_id'=>(int)$rec['id'],'factura_id'=>(int)$rec['invoice_id'],'tipo'=>$rec['record_type'],'hash'=>$rec['current_hash'],'fichero'=>'verifactu-'.$rec['record_type'].'-'.(int)$rec['invoice_id'].'.xml','xml'=>$xml,'xml_preparado'=>$preparado,'coinciden'=>$xml===$preparado,'intento'=>(int)($rec['intento']??1)]; }
 /* Envíos VERI*FACTU a AEAT. El XML se REGENERA desde el payload en cada
    envío (el xml_payload guardado es el artefacto histórico de la
    creación, inmutable, y puede tener el formato antiguo). Antes de
@@ -1683,18 +1682,17 @@ function verifactu_xsd_manifiesto():?array{
   /* HMAC con la clave de la aplicación (app.key, fuera de la BD): si
      alguien modifica el manifiesto sin conocer la clave, la
      verificación falla. Los manifiestos de antes de la rev 7 no
-     tienen HMAC (se aceptan, solo se comparan las huellas); sin clave
-     disponible, se omite el HMAC y no se bloquea la validación por
-     falta de app.key. */
-  /* 2.4.7 rev 9 (fail-closed): si el manifiesto trae HMAC y NO se puede verificar (p. ej. app_key() falla porque falta app.key), se considera INVÁLIDO: un fallo de verificación nunca se interpreta como válido. Sin HMAC, es un manifiesto legado: se acepta, pero se marca expresamente como no autenticado (legado_sin_hmac), no como autenticado. */
-  if(array_key_exists('hmac',$d)){
-    $hmac=$d['hmac']; unset($d['hmac']);
-    try{ $hmacOk=is_string($hmac)&&$hmac!==''&&hash_equals(hash_hmac('sha256',je($d),app_key('verifactu_xsd_manifiesto')),$hmac); }
-    catch(Throwable $e){ $hmacOk=false; }
-    if(!$hmacOk) return ['invalido'=>true];
-  }else{
-    $d['legado_sin_hmac']=true;
-  }
+     tienen HMAC: se aceptan solo por sus huellas y se marcan
+     legado_sin_hmac (el estado lo señala y la próxima descarga
+     repone el manifiesto con HMAC). Si app.key no está disponible
+     o el HMAC no verifica, el manifiesto es inválido: un fallo del
+     HMAC nunca se trata como «no pasa nada». */
+  try{
+    if(array_key_exists('hmac',$d)){
+      $hmac=$d['hmac']; unset($d['hmac']);
+      if(!is_string($hmac)||$hmac===''||!hash_equals(hash_hmac('sha256',je($d),app_key('verifactu_xsd_manifiesto')),$hmac)) return ['invalido'=>true];
+    }else $d['legado_sin_hmac']=true;
+  }catch(Throwable $e){ return ['invalido'=>true]; }
   return $d;
 }
 function verifactu_xsd_guardar_manifiesto(string $dir,array $origen):void{
@@ -1738,9 +1736,8 @@ function verifactu_xsd_estado():array{
       }
     }
   }
-  /* 2.4.7 rev 8: verificado_completo exige manifiesto registrado. Sin manifiesto, disponible=true solo dice que la comprobación estructural pasa, pero no se puede asegurar que ningún fichero haya sido manipulado. */
-  return ['disponible'=>$v['ok']&&empty($errores),'verificado_completo'=>$v['ok']&&empty($errores)&&$man!==null&&empty($man['invalido']),'dir'=>verifactu_xsd_dir(),'archivos'=>$v['archivos'],'errores'=>$errores,
-    'manifiesto'=>$man===null?'sin_registrar':'registrado','manifiesto_legado'=>!empty($man['legado_sin_hmac']),'origen'=>$man['origen']??[]];
+  return ['disponible'=>$v['ok']&&empty($errores),'dir'=>verifactu_xsd_dir(),'archivos'=>$v['archivos'],'errores'=>$errores,
+    'manifiesto'=>$man===null?'sin_registrar':'registrado','manifiesto_legado'=>!empty($man['legado_sin_hmac']),'verificado_completo'=>empty($errores)&&$man!==null&&empty($man['invalido']),'origen'=>$man['origen']??[]];
 }
 
 
@@ -1750,10 +1747,10 @@ function verifactu_validar_xsd(string $xml,bool $exigir_manifiesto=false):array{
     $faltan=[]; $corruptos=[];
     foreach($est['archivos'] as $o){ if(!$o['existe']) $faltan[]=$o['nombre']; elseif(empty($o['verificado'])) $corruptos[]=$o['nombre'].($o['error']!==''?' ('.$o['error'].')':''); }
     if($faltan) return ['disponible'=>false,'ok'=>false,'motivo'=>'sin_xsd','errores'=>['Esquemas oficiales XSD no descargados: '.implode(', ',$faltan).'. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales.']];
-  /* 2.4.7 rev 9: el envío real exige manifiesto registrado (verificado_completo). Sin manifiesto, la validación estructural puede pasar, pero no se puede asegurar que ningún fichero haya sido manipulado: el diagnóstico (dry_run) sigue disponible, el envío real no. */
-  if($exigir_manifiesto&&empty($est['verificado_completo'])) return ['disponible'=>true,'ok'=>false,'motivo'=>'sin_manifiesto','errores'=>['Los esquemas oficiales XSD no tienen manifiesto de instalación registrado: no se puede asegurar que ningún fichero haya sido manipulado. Vuelve a descargarlos en Ajustes > VERI*FACTU > Descargar esquemas oficiales. El modo diagnóstico sigue disponible.']];
     return ['disponible'=>false,'ok'=>false,'motivo'=>'error_validacion','errores'=>['Los esquemas oficiales XSD están presentes pero no verifican: '.implode(', ',$est['errores']).'. Vuelve a descargarlos en Ajustes > VERI*FACTU.']];
   }
+  /* 2.4.8: sin manifiesto registrado, los esquemas presentes no son verificables (pueden haber sido sustituidos). El envío real lo exige; el dry_run no (permite validar el XML sin tocar el manifiesto). */
+  if($exigir_manifiesto&&($est['manifiesto']??'')!=='registrado') return ['disponible'=>true,'ok'=>false,'motivo'=>'sin_manifiesto','errores'=>['Los esquemas están presentes pero no hay manifiesto de instalación registrado: vuelve a descargar los esquemas oficiales para registrar sus huellas.']];
   $dir=verifactu_xsd_dir(); $lr=$dir.'/SuministroLR.xsd';
   $map=[]; foreach(verifactu_xsd_archivos() as $a) $map[$a['nombre']]=$dir.'/'.$a['nombre'];
   /* libxml_set_external_entity_loader() devuelve true, NO el cargador
@@ -1782,7 +1779,7 @@ function verifactu_validar_xsd(string $xml,bool $exigir_manifiesto=false):array{
     libxml_set_external_entity_loader($prevLoader);
   }
   $errs=array_values(array_unique(array_filter($errs)));
-  if($ok) return ['disponible'=>true,'ok'=>true,'motivo'=>'ok','verificado_completo'=>$est['verificado_completo']??false,'errores'=>[]];
+  if($ok) return ['disponible'=>true,'ok'=>true,'motivo'=>'ok','errores'=>[],'verificado_completo'=>(bool)($est['verificado_completo']??false)];
   if($errorValidacion) return ['disponible'=>true,'ok'=>false,'motivo'=>'error_validacion','errores'=>$errs];
   return ['disponible'=>true,'ok'=>false,'motivo'=>'xml_no_valido','errores'=>$errs];
 }
@@ -1802,7 +1799,7 @@ function a_verifactu_xsd(array $in,array $u){
        deja los esquemas anteriores intactos: nunca queda una
        combinación de versiones a medias. */
     $tmp=$dir.'.tmp-'.uniqid('',true);
-    if(!@mkdir($tmp,0770,true)) fail('No se pudo crear la carpeta temporal de descarga.',500);
+    
     $descargados=[]; $fallo=''; $aviso_manifiesto='';
     /* Bloqueo exclusivo de descarga/instalación (rev 7): dos descargas
        simultáneas no pueden ejecutar el intercambio al mismo tiempo.
@@ -1814,7 +1811,7 @@ function a_verifactu_xsd(array $in,array $u){
        nunca leen una mezcla de versiones. */
     $lockPath=$dir.'.descarga.lock';
     $lock=@fopen($lockPath,'c');
-    if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){ if($lock) @fclose($lock); fail('Otra descarga de esquemas está en curso. Espera a que termine y vuelve a intentarlo.',409); }
+    if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){ if($lock) @fclose($lock); fail('Otra descarga de esquemas está en curso. Espera a que termine y vuelve a intentarlo.',409); } if(!@mkdir($tmp,0770,true)){ flock($lock,LOCK_UN); @fclose($lock); fail('No se pudo crear la carpeta temporal de descarga.',500); } /* 2.4.7: el bloqueo se coge ANTES de crear la temporal: si está ocupado se falla sin dejar una temporal huérfana. */
     try{
       foreach(verifactu_xsd_archivos() as $a){
         $host=parse_url($a['url'],PHP_URL_HOST);
@@ -1872,12 +1869,9 @@ function a_verifactu_xsd(array $in,array $u){
          no coincida con esta se considera manipulado. Si el guardado
          falla, los XSD quedan instalados pero sin manifiesto (el estado
          lo indica y la próxima descarga lo regenera). */
-      /* 2.4.7 rev 8: si el guardado del manifiesto falla, ya no se traga la excepción: los XSD quedan instalados y verificados, pero la respuesta lo indica y los esquemas no se dan por verificados del todo (sin manifiesto no se puede asegurar que ningún fichero haya sido manipulado). */
-      try{ verifactu_xsd_guardar_manifiesto($dir,array_column(verifactu_xsd_archivos(),'url')); }catch(Throwable $e){ $aviso_manifiesto=$e->getMessage(); }
+      try{ verifactu_xsd_guardar_manifiesto($dir,array_column(verifactu_xsd_archivos(),'url')); }catch(Throwable $e){ $aviso_manifiesto='El manifiesto de los esquemas no se pudo registrar con HMAC (app.key no disponible o error al guardarlo). Los esquemas se instalaron, pero su verificación no está protegida contra manipulación: revisa app.key y vuelve a descargar los esquemas.'; error_log('GestGam verifactu_xsd: manifiesto no registrado: '.$e->getMessage()); }
     }catch(Throwable $e){ $fallo=$e->getMessage(); }
-    finally{
-      foreach(verifactu_xsd_archivos() as $a){ @unlink($tmp.'/'.$a['nombre']); @unlink($dir.'/.tmp-'.$a['nombre']); }
-      @rmdir($tmp);
+    finally{ /* 2.4.7: se elimina TODA la carpeta temporal (no solo los tres XSD): la conservación de ficheros extra dejaba la temporal huérfana al fallar rmdir sobre una carpeta no vacía. */ verifactu_rrmdir($tmp); foreach(verifactu_xsd_archivos() as $a){ @unlink($dir.'/.tmp-'.$a['nombre']); }
       if(isset($lock)&&is_resource($lock)){ flock($lock,LOCK_UN); @fclose($lock); }
     }
     if($fallo!=='') fail($fallo,502);
@@ -1891,10 +1885,7 @@ function a_verifactu_xsd(array $in,array $u){
    petición se queda con el registro, 'processing' si otra petición lo
    tiene con un lease vigente, 'accepted' si ya fue aceptado y
    'processed' en cualquier otro estado final. El lease (propietario +
-   vencimiento) sustituye al timeout fijo de 10 minutos: un lease
-   vencido significa que la petición anterior ya no puede estar
-   transmitiendo, porque el lease (120 s) supera el tiempo máximo de
-   una transmisión (timeout cURL 60 s + margen). Si no hay fila en la
+   vencimiento) sustituye al timeout fijo de 10 minutos: un lease vencido de un envío en curso NO significa que no transmitiera (2.4.7: un proceso suspendido más de 120 s puede seguir vivo y enviar después): la cola pasa a revisión manual y el envío se detiene. Si no hay fila en la
    cola, se crea en processing con el lease: la clave única impide
    que dos peticiones la creen a la vez. Un lease sin vencimiento
    (filas de antes de la rev 6) se trata como vencido para poder
@@ -1916,23 +1907,23 @@ function verifactu_reclamar_cola(array $rec,string $owner,int $ttl=120):string{
     try{ q('INSERT INTO verifactu_queue(taxpayer_id,invoice_col,invoice_id,operation,intento,idempotency_key,status,attempts,created_at,processed_at,lease_owner,lease_expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[$tid,'facturas',$fid,$op,$intento,$op.'-facturas-'.$fid.($intento>1?'-intento-'.$intento:''),'processing',1,time(),time(),$owner,$venc]); return 'ok'; }
     catch(PDOException $e){ if(stripos($e->getMessage(),'UNIQUE')!==false) return 'processing'; throw $e; }
   }
-  /* 2.4.7 rev 8 (concurrencia): si la fila está en 'processing' con el lease vencido, NO se reclama: la petición anterior puede seguir viva y su envío puede haber llegado a la AEAT; reenviar podría duplicarlo. Se marca manual_review. Que el lease siga vencido se comprueba DENTRO del UPDATE: entre la lectura y la escritura el proceso activo puede haber renovado el lease; sin esta guarda, el UPDATE lo pasaría a revisión manual aunque el envío siga activo (revisión manual falsa). */
   if((string)($qrow['status']??'')==='processing'){
+    /* 2.4.7: lease vencido de un envío en curso: el vencimiento NO demuestra que la petición anterior no transmitiera (un proceso suspendido más de 120 s puede seguir vivo y enviar después). NO se reclama para transmitir: la cola pasa a revisión manual y este envío se detiene. Solo se reenvía tras resolverlo con Marcar como revisado (resolución no_recibido). */
+    $leaseVencido=empty($qrow['lease_expires_at'])||(int)$qrow['lease_expires_at']<time();
+    if(!$leaseVencido) return 'processing';
+    /* 2.4.8: la comprobación del lease va DENTRO del UPDATE (con la guarda de estado): si otra petición renovó el lease entre la lectura y el UPDATE, no se marca manual_review por error. Si el UPDATE no toca ninguna fila, se vuelve a leer el estado real y se decide según él. */
     $ahora=time();
     $up=q('UPDATE verifactu_queue SET status=?,error_message=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE id=? AND status=? AND (lease_expires_at IS NULL OR lease_expires_at < ?)',['manual_review','Lease vencido de un envío en curso: el envío anterior puede seguir vivo y haber llegado a la AEAT. No se ha retransmitido: comprueba el estado en la AEAT y resuélvelo con Marcar como revisado.',$ahora,(int)$qrow['id'],'processing',$ahora]);
     if($up->rowCount()>0){ q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,created_at) VALUES(?,?,?,?,?,?,?,?)',[(int)$rec['id'],setting('verifactu_entorno','test'),setting('verifactu_modo','verifactu'),'','reclamado',null,'Lease vencido de un envío en curso: no se ha retransmitido. La petición anterior puede seguir viva y su envío puede haber llegado a la AEAT; la cola pasa a revisión manual.',time()]); return 'manual_review'; }
-    /* Carrera: el lease se renovó entre la lectura y la escritura (o ya se resolvió): el UPDATE no tocó ninguna fila. No se escribe nada: se relee el estado real y se decide con él. */
     $act=q1('SELECT status FROM verifactu_queue WHERE id=?',[(int)$qrow['id']]);
-    $stQ=(string)($act['status']??($qrow['status']??''));
-    if($stQ==='processing') return 'processing';
-    if(in_array($stQ,['accepted','accepted_with_errors'],true)) return 'accepted';
-    if($stQ==='rejected') return 'rejected';
-    if($stQ==='manual_review') return 'manual_review';
+    $s=(string)($act['status']??'');
+    if($s==='processing') return 'processing';
+    if($s==='accepted'||$s==='accepted_with_errors') return 'accepted';
+    if($s==='manual_review') return 'manual_review';
     return 'processed';
   }
   $st=q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=NULL,processed_at=?,lease_owner=?,lease_expires_at=? WHERE id=? AND status IN (?,?)',['processing',time(),$owner,$venc,(int)$qrow['id'],'pending','retry']);
   if($st->rowCount()===0){
-    /* Otra petición tomó la fila entre la lectura y la escritura: se relee el estado real y se decide con él. */
     $act=q1('SELECT status FROM verifactu_queue WHERE id=?',[(int)$qrow['id']]);
     $stQ=(string)($act['status']??($qrow['status']??''));
     if($stQ==='processing') return 'processing';
@@ -1985,19 +1976,18 @@ function a_verifactu_enviar(array $in,array $u){
     if($nuevo==='retry') q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=?,next_attempt_at=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=? AND lease_owner=?',[$nuevo,$msg,time()+300,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$intento,$owner]);
     else q('UPDATE verifactu_queue SET status=?,error_message=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=? AND lease_owner=?',[$nuevo,null,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$intento,$owner]);
   };
-  /* 2.4.7 rev 9: el envío real exige manifiesto registrado; el diagnóstico (dry_run) no: una instalación antigua sin manifiesto puede seguir validando en local, pero no enviar. */
   $valXsd=verifactu_validar_xsd($xml,!$dry);
   if($dry){
     /* dry_run: cuatro resultados distintos. Solo validado_xsd es un
        éxito; los demás devuelven ok:false para que el frontend no
        los presente como una validación superada. Un XML que no valida
        NO es "validación parcial por ausencia de XSD". */
-    $estadoDry=$valXsd['motivo']==='ok'?'validado_xsd':($valXsd['motivo']==='sin_xsd'?'xsd_no_disponible':($valXsd['motivo']==='error_validacion'?'error_validacion':'xml_no_valido'));
+    $estadoDry=$valXsd['motivo']==='ok'?'validado_xsd':($valXsd['motivo']==='sin_xsd'?'xsd_no_disponible':($valXsd['motivo']==='sin_manifiesto'?'sin_manifiesto':($valXsd['motivo']==='error_validacion'?'error_validacion':'xml_no_valido')));
     $avisoDry=$valXsd['motivo']==='ok'?'Validación local: el XML es correcto según los XSD oficiales. NO se ha enviado nada a la AEAT.'
       :($valXsd['motivo']==='sin_xsd'?'No se pudo validar: los esquemas oficiales XSD no están descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales. NO se ha enviado nada a la AEAT.'
+      :($valXsd['motivo']==='sin_manifiesto'?'No se pudo validar: no hay manifiesto de instalación de los esquemas. Vuelve a descargar los esquemas oficiales en Ajustes > VERI*FACTU. NO se ha enviado nada a la AEAT.'
       :($valXsd['motivo']==='error_validacion'?'No se pudo validar: los esquemas oficiales XSD están presentes pero no verifican. Vuelve a descargarlos en Ajustes > VERI*FACTU. NO se ha enviado nada a la AEAT.'
-      :'El XML NO valida contra los XSD oficiales: '.implode(' ',array_slice($valXsd['errores'],0,3)).' NO se ha enviado nada a la AEAT.'));
-    if($valXsd['motivo']==='ok'&&empty($valXsd['verificado_completo'])) $avisoDry.=' Aviso: los esquemas no tienen manifiesto de instalación registrado: el envío real quedará bloqueado hasta volver a descargarlos en Ajustes > VERI*FACTU.';
+      :'El XML NO valida contra los XSD oficiales: '.implode(' ',array_slice($valXsd['errores'],0,3)).' NO se ha enviado nada a la AEAT.')));
     q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,'',$estadoDry,null,$avisoDry,null,null,time()]);
     return ['ok'=>$valXsd['motivo']==='ok','estado'=>$estadoDry,'aviso'=>$avisoDry];
   }
@@ -2006,7 +1996,7 @@ function a_verifactu_enviar(array $in,array $u){
      el XSD es enviar a ciegas. */
   if($valXsd['motivo']==='sin_xsd') fail('No se puede enviar: los esquemas oficiales XSD no están descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales y vuelve a intentarlo.',422);
   if($valXsd['motivo']==='error_validacion') fail('No se puede enviar: los esquemas oficiales XSD están presentes pero no verifican. Vuelve a descargarlos en Ajustes > VERI*FACTU y vuelve a intentarlo.',422);
-  if($valXsd['motivo']==='sin_manifiesto') fail('No se puede enviar: los esquemas oficiales XSD no tienen manifiesto de instalación registrado. Vuelve a descargarlos en Ajustes > VERI*FACTU > Descargar esquemas oficiales y vuelve a intentarlo.',422);
+  if($valXsd['motivo']==='sin_manifiesto') fail('No se puede enviar: no hay manifiesto de instalación de los esquemas registrado. Vuelve a descargar los esquemas oficiales en Ajustes > VERI*FACTU y vuelve a intentarlo.',422);
   if(!$valXsd['ok']) fail('El XML no valida contra los XSD oficiales: '.implode(' ',array_slice($valXsd['errores'],0,3)),422);
   /* Checks previos al envío, ANTES de reclamar la cola (rev 6): ninguna
      comprobación que no requiere exclusión mutua debe dejar la fila en
@@ -2131,18 +2121,25 @@ function a_verifactu_revisar(array $in,array $u){
   need($u,['Admin']); $rid=(int)($in['id']??0); if(!$rid) fail('Registro no indicado',422);
   $nota=trim((string)($in['nota']??'')); $resolucion=(string)($in['resolucion']??'');
   if(!in_array($resolucion,['no_recibido','aceptado'],true)) fail('Indica la resolución de la revisión: no_recibido (la AEAT confirma que no recibió el registro) o aceptado (la AEAT confirma que ya lo aceptó).',422);
-  /* 2.4.7 rev 8 (concurrencia): toda la resolución corre en una única transacción. Con BEGIN IMMEDIATE, el primer administrador que entra bloquea la escritura; el segundo espera y al entrar ve que ya no está en manual_review. Además, el UPDATE exige exactamente una fila: si otro resolvió primero entre la lectura y la escritura, se aborta con 409 y NO se escribe historial ni auditoría (sin dos decisiones contradictorias). */
+  /* 2.4.8: la resolución completa corre en UNA transacción: si la cola cambió entre la lectura y el UPDATE (otra petición la resolvió), el UPDATE no toca ninguna fila y se devuelve 409 en vez de escribir una constancia sobre un estado que ya no es manual_review. */
   return tx(function() use ($rid,$nota,$resolucion,$u){
     $rec=q1('SELECT * FROM verifactu_records WHERE id=?',[$rid]); if(!$rec) fail('Registro fiscal no encontrado',404);
     $qrow=q1('SELECT * FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=?',['facturas',(int)$rec['invoice_id'],$rec['record_type'],(int)($rec['intento']??1)]);
     if(!$qrow||($qrow['status']??'')!=='manual_review') fail('El registro no está pendiente de revisión manual (estado actual: '.($qrow['status']??'sin cola').')',422);
-    $nuevo=$resolucion==='aceptado'?'accepted':'retry';
-    $msg=$resolucion==='aceptado'?'Revisado manualmente: la AEAT confirma que el registro ya fue aceptado; no se reenvía.':'Revisado manualmente: la AEAT confirma que no recibió el registro; se puede reenviar.';
-    $up=q('UPDATE verifactu_queue SET status=?,error_message=?,next_attempt_at=NULL,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE id=? AND status=?',[$nuevo,$msg.($nota!==''?' Nota: '.$nota:''),time(),(int)$qrow['id'],'manual_review']);
-    if($up->rowCount()!==1) fail('Otra resolución ya se aplicó a este registro: vuelve a consultar su estado y no registres una segunda decisión.',409);
-    q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,resolucion,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[$rid,setting('verifactu_entorno','test'),setting('verifactu_modo','verifactu'),'','revisado',null,'Revisión manual: resolución '.$resolucion.' ('.($resolucion==='aceptado'?'la AEAT confirma que ya recibió y aceptó el registro; no se reenvía':'la AEAT confirma que no recibió el registro; se puede reenviar').').'.($nota!==''?' Nota: '.$nota:''),$resolucion,time()]);
-    audit('verifactu_revisar','verifactu_records',$rid,['nota'=>$nota,'resolucion'=>$resolucion],$u);
-    return ['ok'=>true,'estado'=>'revisado','resolucion'=>$resolucion,'aviso'=>$resolucion==='aceptado'?'La AEAT confirma que el registro ya fue aceptado: no se reenviará.':'Registro marcado como revisado: la AEAT confirma que no lo recibió y ya se puede volver a enviar.'];
+    $suf=($nota!==''?' Nota: '.$nota:'');
+    if($resolucion==='aceptado'){
+      /* La AEAT confirma que ya lo aceptó: NO se reenvía (un segundo envío lo duplicaría). */
+      $up=q('UPDATE verifactu_queue SET status=?,error_message=?,next_attempt_at=NULL,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE id=? AND status=?',['accepted','Revisado manualmente: la AEAT confirma que el registro ya fue aceptado; no se reenvía.'.$suf,time(),(int)$qrow['id'],'manual_review']);
+      if($up->rowCount()!==1) fail('La cola cambió mientras se resolvía la revisión (estado actual: '.(string)(q1('SELECT status FROM verifactu_queue WHERE id=?',[(int)$qrow['id']])['status']??'?').'). Vuelve a cargar y revisa de nuevo.',409);
+      q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,resolucion,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[$rid,setting('verifactu_entorno','test'),setting('verifactu_modo','verifactu'),'','revisado',null,'Revisión manual: resolución aceptado (la AEAT confirma que ya recibió y aceptó el registro; no se reenvía).'.$suf,'aceptado',time()]);
+      audit('verifactu_revisar','verifactu_records',$rid,['nota'=>$nota,'resolucion'=>'aceptado'],$u);
+      return ['ok'=>true,'estado'=>'revisado','resolucion'=>'aceptado','aviso'=>'La AEAT confirma que el registro ya fue aceptado: no se reenviará.'];
+    }
+    $up=q('UPDATE verifactu_queue SET status=?,error_message=?,next_attempt_at=NULL,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE id=? AND status=?',['retry','Revisado manualmente: la AEAT confirma que no recibió el registro; se puede reenviar.'.$suf,time(),(int)$qrow['id'],'manual_review']);
+    if($up->rowCount()!==1) fail('La cola cambió mientras se resolvía la revisión (estado actual: '.(string)(q1('SELECT status FROM verifactu_queue WHERE id=?',[(int)$qrow['id']])['status']??'?').'). Vuelve a cargar y revisa de nuevo.',409);
+    q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,resolucion,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[$rid,setting('verifactu_entorno','test'),setting('verifactu_modo','verifactu'),'','revisado',null,'Revisión manual: resolución no_recibido (la AEAT confirma que no recibió el registro; se puede reenviar).'.$suf,'no_recibido',time()]);
+    audit('verifactu_revisar','verifactu_records',$rid,['nota'=>$nota,'resolucion'=>'no_recibido'],$u);
+    return ['ok'=>true,'estado'=>'revisado','resolucion'=>'no_recibido','aviso'=>'Registro marcado como revisado: la AEAT confirma que no lo recibió y ya se puede volver a enviar.'];
   });
 }
 function a_verifactu_subsanar(array $in,array $u){
@@ -5233,11 +5230,7 @@ function a_restore_backup(array $in,array $u){
   $keep=[]; foreach(qa('SELECT path FROM files') as $f) $keep[basename((string)$f['path'])]=1;
   foreach(glob(data_dir().'/uploads/*')?:[] as $f){ if(is_file($f)&&empty($keep[basename($f)])) @unlink($f); }
     $om=[]; foreach(($p['files']??[]) as $f) if(empty($f['b64'])) $om[]=(string)$f['name'];
-  /* 2.4.7 rev 10: la copia no incluye app.key (fichero fuera de la BD). Si la instalación actual tiene otra clave, el manifiesto XSD restaurado no verifica con ella: se avisa para que se restaure el app.key original; si se perdió, hay que volver a descargar los esquemas (y las contraseñas, los códigos de recuperación 2FA y los IBAN cifrados también dependen de esa clave). */
-  $avisoKey='';
-  try{ $manRest=verifactu_xsd_manifiesto(); if($manRest!==null&&!empty($manRest['invalido'])) $avisoKey=' Además, el manifiesto XSD restaurado no verifica con la app.key actual: la copia de seguridad no incluye app.key. Restaura el fichero app.key original junto a la base de datos; si se perdió, vuelve a descargar los esquemas oficiales y ten en cuenta que las contraseñas, los códigos de recuperación 2FA y los IBAN cifrados también dependen de esa clave.'; }
-  catch(Throwable $e){}
-  return ['aviso'=>'Restaurado. Los usuarios nuevos necesitan un enlace de invitación para fijar su contraseña.'.$avisoKey,'omitidos'=>$om];
+  return ['aviso'=>'Restaurado. Los usuarios nuevos necesitan un enlace de invitación para fijar su contraseña. AVISO: la copia de seguridad NO incluye app.key (es un fichero aparte). Si has restaurado en otro servidor o has perdido app.key, restáuralo junto a la copia antes de seguir usando la app: sin la clave original, las contraseñas cifradas, el 2FA y los IBAN no se pueden leer, y los manifiestos de esquemas quedan como legado sin HMAC. Si se perdió, vuelve a descargar los esquemas y genera de nuevo contraseñas, 2FA e IBAN.','omitidos'=>$om];
 }
 
 /* ---------- Estado del sistema ---------- */
@@ -5369,7 +5362,9 @@ self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url);
  if(u.searchParams.get('action')==='sw') return;
  if(u.pathname.endsWith('/api.php')){ e.respondWith(fetch(e.request)); return; }
- if(e.request.mode==='navigate'){ e.respondWith(fetch(e.request).catch(()=>caches.match('./index.html'))); return; }
+ /* 2.4.8: la cáscara (./, index.html, manual.html) SIEMPRE se pide a la red primero: si hay una versión nueva en el servidor, se sirve; solo sin red se usa la guardada. Antes era cache-first y una cáscara vieja podía quedarse servida tras subir archivos nuevos (la caché no se invalidaba porque GG_VERSION no cambió entre revisiones). Los recursos estáticos (logo, iconos) siguen siendo cache-first. */
+ const shell=u.pathname.endsWith('/index.html')||u.pathname.endsWith('/')||u.pathname.endsWith('/manual.html');
+ if(e.request.mode==='navigate'||shell){ e.respondWith(fetch(e.request).then(res=>{ if(res.ok){ const c=res.clone(); caches.open(CACHE).then(ch=>ch.put(e.request,c)); } return res; }).catch(()=>caches.match(e.request).then(r=>r||caches.match('./index.html')))); return; }
  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{ if(res.ok){ const c=res.clone(); caches.open(CACHE).then(ch=>ch.put(e.request,c)); } return res; }).catch(()=>caches.match(e.request))));
 });
 GGSW;

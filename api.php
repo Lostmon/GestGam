@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.4.8 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.4.9 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.4.8';
+const GG_VERSION='2.4.9';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -1702,7 +1702,10 @@ function verifactu_xsd_guardar_manifiesto(string $dir,array $origen):void{
      como manipulado). */
   if(count($hashes)!==3) throw new Exception('No se pudieron calcular las huellas SHA-256 de los tres esquemas.');
   $man=['instalado_en'=>time(),'origen'=>$origen,'sha256'=>$hashes];
-  try{ $man['hmac']=hash_hmac('sha256',je($man),app_key('verifactu_xsd_manifiesto')); }catch(Throwable $e){}
+  /* 2.4.9: el HMAC se calcula SIN catch que silencie el fallo. Si app_key() falla (sin app.key, ilegible o no válido), la excepción sube ANTES de set_setting: un manifiesto nuevo NUNCA se guarda sin HMAC. El llamador (descarga de esquemas) la convierte en aviso explícito con manifiesto_guardado=false. Los manifiestos históricos sin HMAC siguen identificándose como legado, pero ya no se confunden con uno autenticado. */
+  $hmac=hash_hmac('sha256',je($man),app_key('verifactu_xsd_manifiesto'));
+  if($hmac==='') throw new Exception('No se pudo calcular el HMAC del manifiesto de esquemas.');
+  $man['hmac']=$hmac;
   set_setting('verifactu_xsd_manifiesto',je($man));
 }
 function verifactu_rrmdir(string $dir):void{
@@ -1737,7 +1740,7 @@ function verifactu_xsd_estado():array{
     }
   }
   return ['disponible'=>$v['ok']&&empty($errores),'dir'=>verifactu_xsd_dir(),'archivos'=>$v['archivos'],'errores'=>$errores,
-    'manifiesto'=>$man===null?'sin_registrar':'registrado','manifiesto_legado'=>!empty($man['legado_sin_hmac']),'verificado_completo'=>empty($errores)&&$man!==null&&empty($man['invalido']),'origen'=>$man['origen']??[]];
+    'manifiesto'=>$man===null?'sin_registrar':'registrado','manifiesto_legado'=>!empty($man['legado_sin_hmac']),'verificado_completo'=>empty($errores)&&$man!==null&&empty($man['invalido'])&&empty($man['legado_sin_hmac']),'origen'=>$man['origen']??[]];
 }
 
 
@@ -5230,7 +5233,7 @@ function a_restore_backup(array $in,array $u){
   $keep=[]; foreach(qa('SELECT path FROM files') as $f) $keep[basename((string)$f['path'])]=1;
   foreach(glob(data_dir().'/uploads/*')?:[] as $f){ if(is_file($f)&&empty($keep[basename($f)])) @unlink($f); }
     $om=[]; foreach(($p['files']??[]) as $f) if(empty($f['b64'])) $om[]=(string)$f['name'];
-  return ['aviso'=>'Restaurado. Los usuarios nuevos necesitan un enlace de invitación para fijar su contraseña. AVISO: la copia de seguridad NO incluye app.key (es un fichero aparte). Si has restaurado en otro servidor o has perdido app.key, restáuralo junto a la copia antes de seguir usando la app: sin la clave original, las contraseñas cifradas, el 2FA y los IBAN no se pueden leer, y los manifiestos de esquemas quedan como legado sin HMAC. Si se perdió, vuelve a descargar los esquemas y genera de nuevo contraseñas, 2FA e IBAN.','omitidos'=>$om];
+  return ['aviso'=>'Restaurado. Los usuarios nuevos necesitan un enlace de invitación para fijar su contraseña. AVISO: la copia de seguridad NO incluye app.key (es un fichero aparte). Si has restaurado en otro servidor o has perdido app.key, restáuralo junto a la copia antes de seguir usando la app: sin la clave original, las contraseñas cifradas, el 2FA y los IBAN no se pueden leer, y los manifiestos de esquemas quedan como legado sin HMAC. Si se perdió: vuelve a descargar los esquemas; los IBAN hay que volver a introducirlos desde una fuente externa (extracto bancario o mandato), no se pueden regenerar; las contraseñas se restablecen con un enlace de invitación nuevo y el 2FA se vuelve a configurar con ayuda de un Admin.','omitidos'=>$om];
 }
 
 /* ---------- Estado del sistema ---------- */

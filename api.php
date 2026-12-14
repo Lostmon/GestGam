@@ -127,6 +127,19 @@ function db():PDO{
       foreach($GLOBALS['vf_sql'] as $s) $p->exec($s);
       $p->exec('PRAGMA user_version=4');
     }
+    /* 2.4.7 rev 9 (P1): columna resolucion en verifactu_envios. La migración de la rev 8 quedó en migrate(), que solo se ejecuta al instalar: una base rev 7 (user_version=4) actualizada a rev 8 nunca la recibía y el INSERT de la revisión fallaba por columna inexistente. Esta migración corre en cada petición hasta que user_version llega a 5. BEGIN IMMEDIATE + relectura de user_version: dos peticiones simultáneas no duplican el ALTER (la segunda espera, ve user_version=5 y no hace nada). Se comprueba que la tabla existe antes del ALTER. */
+    if($uv<5){
+      try{
+        $p->exec('BEGIN IMMEDIATE');
+        $uv2=(int)$p->query('PRAGMA user_version')->fetchColumn();
+        if($uv2<5&&(int)$p->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='verifactu_envios'")->fetchColumn()===1){
+          $cols5=array_column($p->query('PRAGMA table_info(verifactu_envios)')->fetchAll(PDO::FETCH_ASSOC),'name');
+          if(!in_array('resolucion',$cols5,true)) $p->exec('ALTER TABLE verifactu_envios ADD COLUMN resolucion TEXT');
+          $p->exec('PRAGMA user_version=5');
+        }
+        $p->exec('COMMIT');
+      }catch(Throwable $e){ try{ $p->exec('ROLLBACK'); }catch(Throwable $x){} throw $e; }
+    }
   }catch(Throwable $e){ error_log('GestGam migración fiscal fallida: '.$e->getMessage()); $GLOBALS['vf_esquema_ok']=false; }
   /* Verificación: las tablas fiscales deben existir. Si faltan, las operaciones VERI*FACTU quedan bloqueadas (verifactu_activo / vf_esquema_ok) en vez de fallar a medias. Durante la instalación (GG_INSTALLING) las tablas aún no existen y es normal: las crea migrate(). */
   if(!defined('GG_INSTALLING')&&($GLOBALS['vf_esquema_ok']??true)&&(int)$p->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('verifactu_records','verifactu_chain','verifactu_events','verifactu_queue')")->fetchColumn()<4){ error_log('GestGam migración fiscal: faltan tablas VERI*FACTU'); $GLOBALS['vf_esquema_ok']=false; }
@@ -1669,12 +1682,15 @@ function verifactu_xsd_manifiesto():?array{
      tienen HMAC (se aceptan, solo se comparan las huellas); sin clave
      disponible, se omite el HMAC y no se bloquea la validación por
      falta de app.key. */
-  try{
-    if(array_key_exists('hmac',$d)){
-      $hmac=$d['hmac']; unset($d['hmac']);
-      if(!is_string($hmac)||$hmac===''||!hash_equals(hash_hmac('sha256',je($d),app_key('verifactu_xsd_manifiesto')),$hmac)) return ['invalido'=>true];
-    }
-  }catch(Throwable $e){}
+  /* 2.4.7 rev 9 (fail-closed): si el manifiesto trae HMAC y NO se puede verificar (p. ej. app_key() falla porque falta app.key), se considera INVÁLIDO: un fallo de verificación nunca se interpreta como válido. Sin HMAC, es un manifiesto legado: se acepta, pero se marca expresamente como no autenticado (legado_sin_hmac), no como autenticado. */
+  if(array_key_exists('hmac',$d)){
+    $hmac=$d['hmac']; unset($d['hmac']);
+    try{ $hmacOk=is_string($hmac)&&$hmac!==''&&hash_equals(hash_hmac('sha256',je($d),app_key('verifactu_xsd_manifiesto')),$hmac); }
+    catch(Throwable $e){ $hmacOk=false; }
+    if(!$hmacOk) return ['invalido'=>true];
+  }else{
+    $d['legado_sin_hmac']=true;
+  }
   return $d;
 }
 function verifactu_xsd_guardar_manifiesto(string $dir,array $origen):void{
@@ -1720,16 +1736,18 @@ function verifactu_xsd_estado():array{
   }
   /* 2.4.7 rev: verificado_completo exige manifiesto registrado. Sin manifiesto, disponible=true solo dice que la comprobación estructural pasa, pero no se puede asegurar que ningún fichero haya sido manipulado. */
   return ['disponible'=>$v['ok']&&empty($errores),'verificado_completo'=>$v['ok']&&empty($errores)&&$man!==null&&empty($man['invalido']),'dir'=>verifactu_xsd_dir(),'archivos'=>$v['archivos'],'errores'=>$errores,
-    'manifiesto'=>$man===null?'sin_registrar':'registrado','origen'=>$man['origen']??[]];
+    'manifiesto'=>$man===null?'sin_registrar':'registrado','manifiesto_legado'=>!empty($man['legado_sin_hmac']),'origen'=>$man['origen']??[]];
 }
 
 
-function verifactu_validar_xsd(string $xml):array{
+function verifactu_validar_xsd(string $xml,bool $exigir_manifiesto=false):array{
   $est=verifactu_xsd_estado();
   if(!$est['disponible']){
     $faltan=[]; $corruptos=[];
     foreach($est['archivos'] as $o){ if(!$o['existe']) $faltan[]=$o['nombre']; elseif(empty($o['verificado'])) $corruptos[]=$o['nombre'].($o['error']!==''?' ('.$o['error'].')':''); }
     if($faltan) return ['disponible'=>false,'ok'=>false,'motivo'=>'sin_xsd','errores'=>['Esquemas oficiales XSD no descargados: '.implode(', ',$faltan).'. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales.']];
+  /* 2.4.7 rev 9: el envío real exige manifiesto registrado (verificado_completo). Sin manifiesto, la validación estructural puede pasar, pero no se puede asegurar que ningún fichero haya sido manipulado: el diagnóstico (dry_run) sigue disponible, el envío real no. */
+  if($exigir_manifiesto&&empty($est['verificado_completo'])) return ['disponible'=>true,'ok'=>false,'motivo'=>'sin_manifiesto','errores'=>['Los esquemas oficiales XSD no tienen manifiesto de instalación registrado: no se puede asegurar que ningún fichero haya sido manipulado. Vuelve a descargarlos en Ajustes > VERI*FACTU > Descargar esquemas oficiales. El modo diagnóstico sigue disponible.']];
     return ['disponible'=>false,'ok'=>false,'motivo'=>'error_validacion','errores'=>['Los esquemas oficiales XSD están presentes pero no verifican: '.implode(', ',$est['errores']).'. Vuelve a descargarlos en Ajustes > VERI*FACTU.']];
   }
   $dir=verifactu_xsd_dir(); $lr=$dir.'/SuministroLR.xsd';
@@ -1760,7 +1778,7 @@ function verifactu_validar_xsd(string $xml):array{
     libxml_set_external_entity_loader($prevLoader);
   }
   $errs=array_values(array_unique(array_filter($errs)));
-  if($ok) return ['disponible'=>true,'ok'=>true,'motivo'=>'ok','errores'=>[]];
+  if($ok) return ['disponible'=>true,'ok'=>true,'motivo'=>'ok','verificado_completo'=>$est['verificado_completo']??false,'errores'=>[]];
   if($errorValidacion) return ['disponible'=>true,'ok'=>false,'motivo'=>'error_validacion','errores'=>$errs];
   return ['disponible'=>true,'ok'=>false,'motivo'=>'xml_no_valido','errores'=>$errs];
 }
@@ -1960,7 +1978,8 @@ function a_verifactu_enviar(array $in,array $u){
     if($nuevo==='retry') q('UPDATE verifactu_queue SET status=?,attempts=attempts+1,error_message=?,next_attempt_at=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=? AND lease_owner=?',[$nuevo,$msg,time()+300,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$intento,$owner]);
     else q('UPDATE verifactu_queue SET status=?,error_message=?,processed_at=?,lease_owner=NULL,lease_expires_at=NULL WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=? AND lease_owner=?',[$nuevo,null,time(),'facturas',(int)$rec['invoice_id'],$rec['record_type'],$intento,$owner]);
   };
-  $valXsd=verifactu_validar_xsd($xml);
+  /* 2.4.7 rev 9: el envío real exige manifiesto registrado; el diagnóstico (dry_run) no: una instalación antigua sin manifiesto puede seguir validando en local, pero no enviar. */
+  $valXsd=verifactu_validar_xsd($xml,!$dry);
   if($dry){
     /* dry_run: cuatro resultados distintos. Solo validado_xsd es un
        éxito; los demás devuelven ok:false para que el frontend no
@@ -1971,6 +1990,7 @@ function a_verifactu_enviar(array $in,array $u){
       :($valXsd['motivo']==='sin_xsd'?'No se pudo validar: los esquemas oficiales XSD no están descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales. NO se ha enviado nada a la AEAT.'
       :($valXsd['motivo']==='error_validacion'?'No se pudo validar: los esquemas oficiales XSD están presentes pero no verifican. Vuelve a descargarlos en Ajustes > VERI*FACTU. NO se ha enviado nada a la AEAT.'
       :'El XML NO valida contra los XSD oficiales: '.implode(' ',array_slice($valXsd['errores'],0,3)).' NO se ha enviado nada a la AEAT.'));
+    if($valXsd['motivo']==='ok'&&empty($valXsd['verificado_completo'])) $avisoDry.=' Aviso: los esquemas no tienen manifiesto de instalación registrado: el envío real quedará bloqueado hasta volver a descargarlos en Ajustes > VERI*FACTU.';
     q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,'',$estadoDry,null,$avisoDry,null,null,time()]);
     return ['ok'=>$valXsd['motivo']==='ok','estado'=>$estadoDry,'aviso'=>$avisoDry];
   }
@@ -1979,6 +1999,7 @@ function a_verifactu_enviar(array $in,array $u){
      el XSD es enviar a ciegas. */
   if($valXsd['motivo']==='sin_xsd') fail('No se puede enviar: los esquemas oficiales XSD no están descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales y vuelve a intentarlo.',422);
   if($valXsd['motivo']==='error_validacion') fail('No se puede enviar: los esquemas oficiales XSD están presentes pero no verifican. Vuelve a descargarlos en Ajustes > VERI*FACTU y vuelve a intentarlo.',422);
+  if($valXsd['motivo']==='sin_manifiesto') fail('No se puede enviar: los esquemas oficiales XSD no tienen manifiesto de instalación registrado. Vuelve a descargarlos en Ajustes > VERI*FACTU > Descargar esquemas oficiales y vuelve a intentarlo.',422);
   if(!$valXsd['ok']) fail('El XML no valida contra los XSD oficiales: '.implode(' ',array_slice($valXsd['errores'],0,3)),422);
   /* Checks previos al envío, ANTES de reclamar la cola (rev 6): ninguna
      comprobación que no requiere exclusión mutua debe dejar la fila en

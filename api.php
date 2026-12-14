@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.4.9 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.4.10 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.4.9';
+const GG_VERSION='2.4.10';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -405,7 +405,7 @@ function session_new(array $u):string{
 }
 function needs2fa(array $u):bool{ return setting('require_2fa_privileged','1')==='1'&&is_priv($u)&&empty($u['totp_secret']); }
 function me_payload(array $u):array{
-  return ['id'=>(int)$u['id'],'email'=>$u['email'],'nombre'=>$u['nombre'],'roles'=>$u['roles'],'totp'=>!empty($u['totp_secret']),'must_enroll_2fa'=>needs2fa($u),'csrf'=>$u['csrf'],'org'=>setting('org_nombre','Asociación'),'idioma'=>setting('idioma','es'),'data_en_webroot'=>!empty($GLOBALS['GG_DATA_IN_WEBROOT'])];
+  return ['id'=>(int)$u['id'],'email'=>$u['email'],'nombre'=>$u['nombre'],'roles'=>$u['roles'],'totp'=>!empty($u['totp_secret']),'must_enroll_2fa'=>needs2fa($u),'csrf'=>$u['csrf'],'org'=>setting('org_nombre','Asociación'),'idioma'=>setting('idioma','es'),'data_en_webroot'=>!empty($GLOBALS['GG_DATA_IN_WEBROOT']),'version'=>GG_VERSION];
 }
 function user_by_email(string $e){ $u=q1('SELECT * FROM users WHERE email=?',[strtolower($e)]); if($u) $u['roles']=jd($u['roles'])?:['Lector']; return $u; }
 function reauth(array $u,array $in):void{

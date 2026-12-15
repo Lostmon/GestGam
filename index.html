@@ -560,6 +560,11 @@ const CA={
   'Elige una actividad…':'Tria una activitat…',
   'Eliminado':'Eliminat',
   'Eliminar':'Eliminar',
+  'Dar de baja':'Donar de baixa',
+  'Dada de baja':'Donada de baixa',
+  'Dado de baja':'Donat de baixa',
+  '¿Dar de baja esta actividad? Quedará Cancelada pero conservará sus grupos, asistencias y reservas.':'¿Donar de baixa aquesta activitat? Quedarà Cancel·lada però conservarà els seus grups, assistències i reserves.',
+  '¿Dar de baja este grupo? Quedará Inactivo pero conservará sus actividades, usuarios y reservas.':'¿Donar de baixa aquest grup? Quedarà Inactiu però conservarà les seves activitats, usuaris i reserves.',
   'Email':'Correu electrònic',
   'Emitir':'Emetre',
   'Emitir entrada':'Emetre entrada',
@@ -2159,6 +2164,7 @@ async function editRecInner(col,rec,after){
   if(isNew&&['grupos','actividades','socios','voluntarios','proyectos','subvenciones'].includes(col))parts.push(h('p',{class:'hint'},'Guarda primero: después podrás subir archivos y añadir gastos desde la ficha.'));
   const actions=[{label:'Cerrar',value:false}];
   if(!isNew&&sc.d)actions.unshift({label:'Eliminar',cls:'dng',fn:async c=>{if(!(await confirmBox('¿Eliminar este registro? Irá a la papelera y solo un administrador podrá restaurarlo.','Eliminar')))return;await api('delete',{body:{col,id:rec.id}});toast('Eliminado','ok');c(true);if(after)after();}});
+  if(!isNew&&['actividades','grupos'].includes(col)){const esAct=col==='actividades',est=(rec.d||{}).estado,yaBaja=esAct?est==='Cancelada':est==='Inactivo';if(!yaBaja)actions.unshift({label:t('Dar de baja'),cls:'dng',fn:async c=>{if(!(await confirmBox(t(esAct?'¿Dar de baja esta actividad? Quedará Cancelada pero conservará sus grupos, asistencias y reservas.':'¿Dar de baja este grupo? Quedará Inactivo pero conservará sus actividades, usuarios y reservas.'),t('Dar de baja'))))return;await api(esAct?'actividad_dar_baja':'grupo_dar_baja',{body:{id:rec.id}});toast(t(esAct?'Dada de baja':'Dado de baja'),'ok');c(true);if(after)after();}});}
   if(editable.size)actions.push({label:'Guardar',cls:'pri',fn:async c=>{const d={};for(const[k,fi]of Object.entries(inputs))d[k]=fi.get();
     const bad=[];for(const k of editable){const msg=fieldMsg(k,d[k]);if(msg){fieldErr(k,msg);bad.push(k);}else fieldClear(k);}
     if(bad.length){toast(t('Falta completar ')+bad.length+t(' campo')+(bad.length>1?'s':'')+t(' obligatorio')+(bad.length>1?'s':''),'err');const w=fieldEls[bad[0]];if(w){w.scrollIntoView({behavior:'smooth',block:'center'});const inp=w.querySelector('input,select,textarea');if(inp)inp.focus();}return;}
@@ -2304,7 +2310,7 @@ function extras(col,r,reload){
   if(col==='mensajes'&&!d.leido&&String(d.para_email||'').toLowerCase()===me)act('Leído',()=>patch({leido:true}));
   if(col==='remesas'&&P){
     if(d.estado==='Generada')act('Marcar como enviada',()=>api('remesa_sepa_enviado',{body:{id:r.id}}),'pri');
-    if(d.estado==='Enviada')act('Marcar cobrada',()=>api('remesa_cobrar',{body:{id:r.id}}),'pri'); if(d.estado==='Preparada')act('Cobro manual',()=>api('remesa_cobrar',{body:{id:r.id,manual:1}}),'pri');
+    if(d.estado==='Enviada')act('Marcar cobrada',()=>api('remesa_cobrar',{body:{id:r.id}}),'pri'); if(d.estado==='Preparada')act('Cobro manual',()=>{const motivo=prompt(t('Cobro manual: indica el motivo (confirmación del banco, extracto, incidencia):'));if(!motivo||motivo.trim().length<10){toast(t('El cobro manual exige un motivo.'),'err');return Promise.resolve();}return api('remesa_cobrar',{body:{id:r.id,manual:1,motivo:motivo.trim()}});},'pri');
     if(d.estado==='Cobrada')act('Marcar devuelta',()=>api('remesa_devolver',{body:{id:r.id}}));
     if(['Preparada','Generada','Enviada'].includes(d.estado))act('Anular',()=>api('remesa_anular',{body:{id:r.id}}));
   }
@@ -2844,7 +2850,7 @@ SCREENS.copias=async()=>{
 };
 SCREENS.sepa=async()=>{
   const box=h('div');
-  function sepaHist(tipo,rows,accion){ return rows.filter(r=>Array.isArray(r.d.sepa_historial)&&r.d.sepa_historial.length).map(r=>h('details',{class:'acc'},h('summary',{},tipo+' '+r.id+' · '+(r.d.fecha||r.d.numero||'')+' · '+r.d.sepa_historial.length+' generaciones'),h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Gen'),h('th',{},'Fecha'),h('th',{},'Usuario'),h('th',{},'MsgId'),h('th',{},'Fichero'),h('th',{},'SHA-256'),h('th',{},'Estado'),h('th',{},''))),h('tbody',{},...r.d.sepa_historial.map(g=>h('tr',{},h('td',{},String(g.gen??'')),h('td',{},g.fecha||''),h('td',{},g.usuario||''),h('td',{},g.msgid||''),h('td',{},g.fichero||''),h('td',{},(g.sha256||'').slice(0,12)+'…'),h('td',{},g.estado||''),h('td',{},g.estado==='generado'?h('button',{class:'btn sm',type:'button',onclick:async()=>{try{await api(accion,{body:{id:r.id}});toast(t('Generación marcada como enviada'),'ok');render();}catch(e){toast(e.message,'err');}}},t('Marcar como enviado')):'')))))))); }
+  function sepaHist(tipo,rows,accion){ return rows.filter(r=>Array.isArray(r.d.sepa_historial)&&r.d.sepa_historial.length).map(r=>h('details',{class:'acc'},h('summary',{},tipo+' '+r.id+' · '+(r.d.fecha||r.d.numero||'')+' · '+r.d.sepa_historial.length+' generaciones'),h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Gen'),h('th',{},'Fecha'),h('th',{},'Usuario'),h('th',{},'MsgId'),h('th',{},'Fichero'),h('th',{},'SHA-256'),h('th',{},'Estado'),h('th',{},''))),h('tbody',{},...r.d.sepa_historial.map(g=>h('tr',{},h('td',{},String(g.gen??'')),h('td',{},g.fecha||''),h('td',{},g.usuario||''),h('td',{},g.msgid||''),h('td',{},g.fichero||''),h('td',{},(g.sha256||'').slice(0,12)+'…'),h('td',{},g.estado||''),h('td',{},g.estado==='generado'?(tipo==='Factura'?h('span',{},h('button',{class:'btn sm',type:'button',onclick:async()=>{try{await api(accion,{body:{id:r.id}});toast(t('Generación marcada como enviada'),'ok');render();}catch(e){toast(e.message,'err');}}},t('Marcar como enviado')),h('button',{class:'btn sm',type:'button',onclick:async()=>{try{const motivo=prompt(t('Indica el motivo del cobro manual (confirmación del banco, extracto, incidencia):'));if(!motivo||motivo.trim().length<10){toast(t('El cobro manual exige un motivo.'),'err');return;}await api('factura_sepa_cobrar',{body:{id:r.id,manual:1,motivo:motivo.trim()}});toast(t('Cobro SEPA manual confirmado.'),'ok');render();}catch(e){toast(e.message,'err');}}},t('Cobro manual'))):h('button',{class:'btn sm',type:'button',onclick:async()=>{try{await api(accion,{body:{id:r.id}});toast(t('Generación marcada como enviada'),'ok');render();}catch(e){toast(e.message,'err');}}},t('Marcar como enviado'))):tipo==='Factura'&&g.estado==='enviado'&&!r.d.sepa_cobro_confirmado?h('button',{class:'btn sm',type:'button',onclick:async()=>{try{await api('factura_sepa_cobrar',{body:{id:r.id}});toast(t('Cobro SEPA confirmado: el mandato queda marcado y el siguiente adeudo será RCUR.'),'ok');render();}catch(e){toast(e.message,'err');}}},t('Confirmar cobro SEPA')):tipo==='Factura'&&g.estado==='cobrado'&&r.d.sepa_cobro_confirmado?h('button',{class:'btn sm',type:'button',onclick:async()=>{try{const motivo=prompt(t('Indica el motivo de la devolución del cobro SEPA:'));if(!motivo||motivo.trim().length<10){toast(t('La devolución exige un motivo.'),'err');return;}await api('factura_sepa_devolver',{body:{id:r.id,motivo:motivo.trim()}});toast(t('Cobro SEPA devuelto.'),'ok');render();}catch(e){toast(e.message,'err');}}},t('Devolver cobro SEPA')):'')))))))); }
   async function render(){
     try{
       const s=(await api('settings_get')).settings||{};

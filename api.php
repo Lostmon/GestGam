@@ -611,10 +611,10 @@ function schema():array{
       'concepto'=>$s('Concepto',200,1),'base'=>$n('Base imponible (€)',-10000000,10000000,1),
       'iva_pct'=>$n('IVA (%)',0,100,1),'iva'=>$n('Cuota IVA (€)',-10000000,10000000),'total'=>$n('Total (€)',-10000000,10000000),
       'estado'=>$en('Estado',['Pendiente','Pagada','Vencida','Anulada'],'Pendiente',1),
-      'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA'),       'rectifica_id'=>$ref('Factura original','facturas'),'sustituida_por'=>$ref('Rectificativa por sustitución (R2)','facturas'),'tipo_rectificativa'=>$en('Tipo de rectificativa',['R1','R2','R3','R4','R5']),'clase_rectificativa'=>$en('Clase de rectificativa (S sustitutiva / I por diferencias)',['S','I']),'motivo_rectificativa'=>$x('Motivo de la rectificación',500),'conciliacion_r2'=>$s('Conciliación R2',80)],
-      'ro'=>['numero','iva','total','economia_id','sepa_fichero','sepa_fecha','sustituida_por','conciliacion_r2'], /* 2.4.5: conciliacion_r2 solo la escribe a_factura_conciliar_r2() con UPDATE directo; en 'f' para que build_data() no la borre en un update genérico, en 'ro' para que el CRUD no la toque. */ /* Auditoría 2.4.2: sustituida_por solo la escribe a_factura_rectificar() con UPDATE directo (bypass rec_write); el CRUD genérico ya no puede fijar una sustitución falsa. */
+      'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA'),'sepa_mandato_huella'=>$s('Huella del mandato SEPA',64),'sepa_cobro_confirmado'=>$s('Cobro SEPA confirmado',1),'sepa_cobro_origen'=>$s('Origen de la confirmación de cobro SEPA',40),'sepa_cobro_fecha'=>$d('Fecha de confirmación del cobro SEPA'),'sepa_cobro_motivo'=>$x('Motivo del cobro manual SEPA',500),       'rectifica_id'=>$ref('Factura original','facturas'),'sustituida_por'=>$ref('Rectificativa por sustitución (R2)','facturas'),'tipo_rectificativa'=>$en('Tipo de rectificativa',['R1','R2','R3','R4','R5']),'tipo_fiscal'=>$en('Tipo de factura fiscal (F1 completa / F2 simplificada; vacío = inferir por destinatario)',['F1','F2']),'clase_rectificativa'=>$en('Clase de rectificativa (S sustitutiva / I por diferencias)',['S','I']),'motivo_rectificativa'=>$x('Motivo de la rectificación',500),'conciliacion_r2'=>$s('Conciliación R2',80),'desglose_fiscal'=>$x('Desglose fiscal (JSON: [{impuesto, clave_regimen, calificacion, tipo_impositivo, base, cuota}]; vacío = desglose único)',8000)],
+      'ro'=>['numero','iva','total','economia_id','sepa_fichero','sepa_fecha','sepa_mandato_huella','sepa_cobro_confirmado','sepa_cobro_origen','sepa_cobro_fecha','sepa_cobro_motivo','sustituida_por','conciliacion_r2'], /* 2.4.5: conciliacion_r2 solo la escribe a_factura_conciliar_r2() con UPDATE directo; en 'f' para que build_data() no la borre en un update genérico, en 'ro' para que el CRUD no la toque. */ /* Auditoría 2.4.2: sustituida_por solo la escribe a_factura_rectificar() con UPDATE directo (bypass rec_write); el CRUD genérico ya no puede fijar una sustitución falsa. */
       'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
-      'cf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','cuenta_id','archivo','notas'],
+      'cf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','tipo_fiscal','desglose_fiscal','concepto','base','iva_pct','estado','cuenta_id','archivo','notas'],
       'uf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','cuenta_id','archivo','notas']], /* Auditoría 2.4.1: rectifica_id/tipo/motivo fuera de uf: la única vía para crear rectificativas es a_factura_rectificar(). */
    'factura_lineas'=>['l'=>'Líneas de factura','title'=>['descripcion'],'f'=>[
       'factura_id'=>$ref('Factura','facturas',1),'descripcion'=>$s('Descripción',200,1),
@@ -1177,7 +1177,7 @@ function verifactu_xml_sistema(DOMDocument $d,DOMElement $p,array $ob):void{
      (maxLength 2). 'GG' es el identificador del sistema; no confundir
      con NombreSistemaInformatico, que sí puede contener 'GestGam'. */
   verifactu_xml_el($d,$s,'IdSistemaInformatico','GG');
-  verifactu_xml_el($d,$s,'Version',GG_VERSION);
+  verifactu_xml_el($d,$s,'Version',(string)($ob['sistema_version']??GG_VERSION));
   verifactu_xml_el($d,$s,'NumeroInstalacion','1');
   verifactu_xml_el($d,$s,'TipoUsoPosibleSoloVerifactu','S');
   verifactu_xml_el($d,$s,'TipoUsoPosibleMultiOT','N');
@@ -1212,6 +1212,42 @@ function verifactu_idotro_error(string $pais,string $tipo,string $id):string{
   if($tipo==='07'&&$pais!=='ES') return 'El tipo de identificación extranjera 07 (No censado) exige CodigoPais ES.';
   return '';
 }
+/* ===== Desglose fiscal VERI*FACTU (auditoría SEPA/VeriFactu) =====
+   Una factura puede llevar VARIOS DetalleDesglose: varios tipos de IVA,
+   operaciones exentas (S2), no sujetas (N1/N2) o inversión del sujeto
+   pasivo. El desglose explícito vive en la factura (campo desglose_fiscal,
+   JSON) y se congela en el payload del registro. Sin desglose explícito,
+   el XML emite el desglose único legado (01/S1/tipo de la factura).
+   El HASH no incluye el desglose: la especificación AEAT fija sus campos
+   (emisor, serie, fecha, tipo, cuota, importe, huella, marca de tiempo);
+   añadirle campos rompería la conformidad. La integridad del desglose la
+   cubren el payload inmutable, el XML guardado y la validación XSD.
+   Reglas: 1-20 entradas; impuesto/clave_regimen de 2 dígitos;
+   calificacion S1/S2/N1/N2; S1: cuota = base*tipo/100 (±0,01);
+   S2/N1/N2: cuota 0 y tipo 0; la suma de bases debe cuadrar con la base
+   de la factura (±0,01). */
+function verifactu_validar_desglose(string $json,float $base):array{
+  $raw=jd($json); if(!is_array($raw)||!$raw||count($raw)>20) fail('Desglose fiscal no válido: debe ser un JSON con entre 1 y 20 entradas',422);
+  $out=[]; $sumBase=0.0;
+  foreach($raw as $i=>$e){ if(!is_array($e)) fail('Desglose fiscal: la entrada '.($i+1).' no es un objeto',422);
+    $imp=(string)($e['impuesto']??''); $reg=(string)($e['clave_regimen']??''); $cal=strtoupper((string)($e['calificacion']??''));
+    if(!preg_match('/^\d{2}$/',$imp)) fail('Desglose fiscal: impuesto no válido en la entrada '.($i+1).' (01 IVA, 02 IGIC, 03 IPSI)',422);
+    if(!preg_match('/^\d{2}$/',$reg)) fail('Desglose fiscal: clave de régimen no válida en la entrada '.($i+1),422);
+    if(!in_array($cal,['S1','S2','N1','N2'],true)) fail('Desglose fiscal: calificación no válida en la entrada '.($i+1).' (S1, S2, N1, N2)',422);
+    $tipo=(float)($e['tipo_impositivo']??0); $b=(float)($e['base']??0); $c=(float)($e['cuota']??0);
+    if($tipo<0||$tipo>100) fail('Desglose fiscal: tipo impositivo fuera de rango en la entrada '.($i+1),422);
+    if($cal==='S1'&&abs($c-round($b*$tipo/100,2))>0.01) fail('Desglose fiscal: la cuota de la entrada '.($i+1).' no cuadra con base x tipo (S1)',422);
+    if(in_array($cal,['S2','N1','N2'],true)&&(abs($c)>0.009||abs($tipo)>0.009)) fail('Desglose fiscal: en operaciones exentas o no sujetas (entrada '.($i+1).') el tipo y la cuota deben ser 0',422);
+    $out[]=['impuesto'=>$imp,'clave_regimen'=>$reg,'calificacion'=>$cal,'tipo_impositivo'=>round($tipo,2),'base'=>round($b,2),'cuota'=>round($c,2)]; $sumBase+=$b; }
+  if(abs($sumBase-$base)>0.01) fail('Desglose fiscal: la suma de bases ('.number_format($sumBase,2,',','.').' €) no cuadra con la base de la factura ('.number_format($base,2,',','.').' €)',422);
+  return $out;
+}
+function verifactu_desglose_de_factura(array $d):array{
+  $j=trim((string)($d['desglose_fiscal']??'')); if($j==='') return [];
+  $raw=jd($j); if(!is_array($raw)) return [];
+  $out=[]; foreach($raw as $e){ if(!is_array($e)) continue; $out[]=['impuesto'=>(string)($e['impuesto']??'01'),'clave_regimen'=>(string)($e['clave_regimen']??'01'),'calificacion'=>(string)($e['calificacion']??'S1'),'tipo_impositivo'=>(float)($e['tipo_impositivo']??0),'base'=>(float)($e['base']??0),'cuota'=>(float)($e['cuota']??0)]; }
+  return $out;
+}
 function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):string{
   $d=verifactu_xml_doc();
   /* Raíz, Cabecera y RegistroFactura: namespace SuministroLR.xsd.
@@ -1230,6 +1266,9 @@ function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):str
   verifactu_xml_el($d,$idf,'FechaExpedicionFactura',(string)($pay['fecha_expedicion_fiscal']??''));
   verifactu_xml_el($d,$a,'NombreRazonEmisor',(string)($ob['taxpayer_name']??''));
   verifactu_xml_el($d,$a,'TipoFactura',(string)($pay['tipo_factura']??'F1'));
+  /* FINAL4 (VF-02): Subsanacion/RechazoPrevio solo en el intento que subsana un rechazo previo (S/N según el esquema AEAT; se emite solo cuando es S). */
+  if(!empty($pay['subsanacion'])&&$pay['subsanacion']==='S') verifactu_xml_el($d,$a,'Subsanacion','S');
+  if(!empty($pay['rechazo_previo'])&&$pay['rechazo_previo']==='S') verifactu_xml_el($d,$a,'RechazoPrevio','S');
   /* Rectificativa: TipoRectificativa ANTES de FacturasRectificadas;
      cada IDFacturaRectificada lleva IDEmisorFactura (emisor de la
      factura original, de la instantánea), NumSerie y Fecha.
@@ -1281,13 +1320,8 @@ function verifactu_xml_alta(array $rec,array $pay,array $ob,?array $prevPay):str
   /* ClaveRegimen y CalificacionOperacion van dentro de
      DetalleDesglose, no en el alta. */
   $desg=verifactu_xml_el($d,$a,'Desglose');
-  $det=verifactu_xml_el($d,$desg,'DetalleDesglose');
-  verifactu_xml_el($d,$det,'Impuesto','01');
-  verifactu_xml_el($d,$det,'ClaveRegimen','01');
-  verifactu_xml_el($d,$det,'CalificacionOperacion','S1');
-  verifactu_xml_el($d,$det,'TipoImpositivo',verifactu_importe($pay['iva_pct']??0));
-  verifactu_xml_el($d,$det,'BaseImponibleOimporteNoSujeto',verifactu_importe($pay['base']??0));
-  verifactu_xml_el($d,$det,'CuotaRepercutida',verifactu_importe($pay['cuota_total']??0));
+  if(!empty($pay['desglose'])&&is_array($pay['desglose'])){ foreach($pay['desglose'] as $e){ $det=verifactu_xml_el($d,$desg,'DetalleDesglose'); verifactu_xml_el($d,$det,'Impuesto',(string)($e['impuesto']??'01')); verifactu_xml_el($d,$det,'ClaveRegimen',(string)($e['clave_regimen']??'01')); verifactu_xml_el($d,$det,'CalificacionOperacion',(string)($e['calificacion']??'S1')); verifactu_xml_el($d,$det,'TipoImpositivo',verifactu_importe($e['tipo_impositivo']??0)); verifactu_xml_el($d,$det,'BaseImponibleOimporteNoSujeto',verifactu_importe($e['base']??0)); verifactu_xml_el($d,$det,'CuotaRepercutida',verifactu_importe($e['cuota']??0)); } }
+  else{ $det=verifactu_xml_el($d,$desg,'DetalleDesglose'); verifactu_xml_el($d,$det,'Impuesto','01'); verifactu_xml_el($d,$det,'ClaveRegimen','01'); verifactu_xml_el($d,$det,'CalificacionOperacion','S1'); verifactu_xml_el($d,$det,'TipoImpositivo',verifactu_importe($pay['iva_pct']??0)); verifactu_xml_el($d,$det,'BaseImponibleOimporteNoSujeto',verifactu_importe($pay['base']??0)); verifactu_xml_el($d,$det,'CuotaRepercutida',verifactu_importe($pay['cuota_total']??0)); }
   verifactu_xml_el($d,$a,'CuotaTotal',verifactu_importe($pay['cuota_total']??0));
   verifactu_xml_el($d,$a,'ImporteTotal',verifactu_importe($pay['importe_total']??0));
   verifactu_xml_encadenamiento($d,$a,(string)($rec['previous_hash']??''),$prevPay,(string)($ob['taxpayer_nif']??''));
@@ -1329,6 +1363,7 @@ function verifactu_xml_de_registro(array $rec):string{
      los datos del obligado EN EL MOMENTO DE SU CREACIÓN, no con la
      configuración actual (que puede haber cambiado). Los registros
      creados antes de la instantánea usan la configuración actual. */
+  if(!empty($pay['sistema_version'])) $ob['sistema_version']=$pay['sistema_version'];
   if(isset($pay['obligado'])&&is_array($pay['obligado'])){
     if((string)($pay['obligado']['nombre']??'')!=='') $ob['taxpayer_name']=$pay['obligado']['nombre'];
     if((string)($pay['obligado']['nif']??'')!=='') $ob['taxpayer_nif']=$pay['obligado']['nif'];
@@ -1354,8 +1389,8 @@ function verifactu_obligado_activo():array{
    intento existente o crea el 1; $intento>0 (subsanación) crea ese
    intento concreto. La unicidad es por intento: una factura puede
    tener varios intentos de alta, pero cada intento es único. */
-function verifactu_crear_registro_alta(int $fid,?array $u=null,int $intento=0):array{
-  return tx(function() use($fid,$u,$intento){
+function verifactu_crear_registro_alta(int $fid,?array $u=null,int $intento=0,?array $subs=null):array{
+  return tx(function() use($fid,$u,$intento,$subs){
     if($intento>0){
       $ex=q1("SELECT * FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='alta' AND intento=?",[$fid,$intento]);
       if($ex) return ['registro_id'=>(int)$ex['id'],'hash'=>$ex['current_hash'],'existente'=>true];
@@ -1367,11 +1402,16 @@ function verifactu_crear_registro_alta(int $fid,?array $u=null,int $intento=0):a
     $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404); $d=$f['data'];
     if(($d['tipo']??'')!=='Emitida') fail('VERI*FACTU solo registra facturas emitidas',422);
     $ob=verifactu_obligado_activo(); $tid=(int)$ob['id'];
+    /* FINAL4 (VF-03): la cadena debe estar íntegra ANTES de crear un
+       registro. La verificación manual no puede ser el único control:
+       si la cadena está comprometida, no se crea nada y se audita. */
+    $vrfCad=verifactu_verificar_cadena($tid);
+    if(empty($vrfCad['ok'])){ audit('verifactu_cadena_rota','facturas',$fid,['error'=>$vrfCad['error']??'cadena no íntegra','operacion'=>'crear_registro'],$u); fail('VERI*FACTU: la cadena de registros no es íntegra ('.($vrfCad['error']??'').'). No se puede crear un nuevo registro hasta revisarla.',409); }
     $chain=q1('SELECT * FROM verifactu_chain WHERE taxpayer_id=?',[$tid]);
     $prev=(string)($chain['last_hash']??''); $prev_id=$chain['last_record_id']??null;
     $num_serie=(string)($d['serie']??'A').'/'.(string)($d['numero']??'');
     $fecha=verifactu_fecha((string)($d['fecha']??date('Y-m-d')));
-    $tipo=(!empty($d['socio_id'])||!empty($d['cliente_nombre']))?'F1':'F2';
+    $tipo=in_array(($d['tipo_fiscal']??''),['F1','F2'],true)?(string)$d['tipo_fiscal']:((!empty($d['socio_id'])||!empty($d['cliente_nombre']))?'F1':'F2');
     /* Rectificativa: el alta sale con el tipo R1-R5 y referencia la
        factura original. */
     /* Rectificativa: el alta sale con el tipo R1-R5 y referencia la
@@ -1408,7 +1448,9 @@ function verifactu_crear_registro_alta(int $fid,?array $u=null,int $intento=0):a
     $ts=date('Y-m-d\TH:i:sP');
     $datos=['nif'=>$ob['taxpayer_nif'],'num_serie'=>$num_serie,'fecha'=>$fecha,'tipo'=>$tipo,'cuota'=>verifactu_importe($d['iva']??0),'total'=>verifactu_importe($d['total']??0),'prev'=>$prev,'ts'=>$ts];
     $hash=verifactu_hash_alta($datos);
-    $payload=['emisor_nif'=>$ob['taxpayer_nif'],'obligado'=>['nombre'=>(string)($ob['taxpayer_name']??''),'nif'=>$ob['taxpayer_nif']],'num_serie'=>$num_serie,'fecha_expedicion'=>(string)($d['fecha']??''),'fecha_expedicion_fiscal'=>$fecha,'tipo_factura'=>$tipo,'factura_rectificada'=>$rect,'clase_rectificativa'=>(string)($d['clase_rectificativa']??''),'motivo_rectificativa'=>(string)($d['motivo_rectificativa']??''),'destinatario_nombre'=>$destNombre,'destinatario_nif'=>$destNif,'destinatario_pais'=>$destPais,'destinatario_id_otro_tipo'=>$destIdTipo,'destinatario_id_otro'=>$destIdOtro,'socio_id'=>(int)($d['socio_id']??0),'concepto'=>(string)($d['concepto']??''),'base'=>verifactu_importe($d['base']??0),'iva_pct'=>(string)($d['iva_pct']??''),'cuota_total'=>$datos['cuota'],'importe_total'=>$datos['total'],'huella_anterior'=>$prev,'fecha_hora_generacion'=>$ts];
+    $payload=['emisor_nif'=>$ob['taxpayer_nif'],'obligado'=>['nombre'=>(string)($ob['taxpayer_name']??''),'nif'=>$ob['taxpayer_nif']],'num_serie'=>$num_serie,'fecha_expedicion'=>(string)($d['fecha']??''),'fecha_expedicion_fiscal'=>$fecha,'tipo_factura'=>$tipo,'factura_rectificada'=>$rect,'clase_rectificativa'=>(string)($d['clase_rectificativa']??''),'motivo_rectificativa'=>(string)($d['motivo_rectificativa']??''),'destinatario_nombre'=>$destNombre,'destinatario_nif'=>$destNif,'destinatario_pais'=>$destPais,'destinatario_id_otro_tipo'=>$destIdTipo,'destinatario_id_otro'=>$destIdOtro,'socio_id'=>(int)($d['socio_id']??0),'concepto'=>(string)($d['concepto']??''),'base'=>verifactu_importe($d['base']??0),'iva_pct'=>(string)($d['iva_pct']??''),'cuota_total'=>$datos['cuota'],'importe_total'=>$datos['total'],'sistema_version'=>GG_VERSION,'tipo_fiscal'=>(string)($d['tipo_fiscal']??''),'huella_anterior'=>$prev,'fecha_hora_generacion'=>$ts]; $dg0=verifactu_desglose_de_factura($d); if($dg0) $payload['desglose']=$dg0;
+    /* FINAL4 (VF-02): la subsanación se distingue de un alta nueva. */
+    if($subs){ $payload['subsanacion']='S'; $payload['rechazo_previo']='S'; if(!empty($subs['rechazo_motivo'])) $payload['rechazo_motivo']=(string)$subs['rechazo_motivo']; }
     $prevPay=null; if($prev_id){ $pr=q1('SELECT * FROM verifactu_records WHERE id=?',[$prev_id]); if($pr){ $prevPay=jd((string)($pr['payload']??'{}')); if(!is_array($prevPay)) $prevPay=null; } }
     $xml=verifactu_xml_alta(['previous_hash'=>$prev,'record_timestamp'=>$ts,'current_hash'=>$hash],$payload,$ob,$prevPay);
     q("INSERT INTO verifactu_records(taxpayer_id,invoice_col,invoice_id,record_type,intento,record_timestamp,payload,previous_record_id,previous_hash,current_hash,xml_payload,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'alta',$intento,$ts,je($payload),$prev_id,$prev,$hash,$xml,time()]);
@@ -1432,9 +1474,10 @@ function verifactu_crear_subsanacion(int $fid,?array $u=null):array{
     $qrow=q1('SELECT * FROM verifactu_queue WHERE invoice_col=? AND invoice_id=? AND operation=? AND intento=?',['facturas',$fid,'alta',(int)$alta['intento']]);
     if(!$qrow||($qrow['status']??'')!=='rejected') fail('La subsanación solo procede si el último intento de alta fue rechazado por la AEAT (estado actual: '.($qrow['status']??'sin cola').'). Si el envío quedó ambiguo, usa "Marcar como revisado".',422);
     $max=(int)qv('SELECT MAX(intento) FROM verifactu_records WHERE invoice_col=? AND invoice_id=? AND record_type=?',['facturas',$fid,'alta']);
-    try{ $res=verifactu_crear_registro_alta($fid,$u,$max+1); }
+    $subs=['rechazo_motivo'=>(string)($qrow['error_message']??'')];
+    try{ $res=verifactu_crear_registro_alta($fid,$u,$max+1,$subs); }
     catch(PDOException $e){ if(stripos($e->getMessage(),'UNIQUE')!==false) fail('Otra subsanación se creó a la vez; vuelve a intentarlo.',409); throw $e; }
-    audit('verifactu_subsanar','facturas',$fid,['registro_id'=>$res['registro_id'],'intento'=>$max+1,'anterior_rechazado'=>(int)$alta['id']],$u);
+    audit('verifactu_subsanar','facturas',$fid,['registro_id'=>$res['registro_id'],'intento'=>$max+1,'anterior_rechazado'=>(int)$alta['id'],'subsanacion'=>'S','rechazo_previo'=>'S','rechazo_motivo'=>(string)($qrow['error_message']??'')],$u);
     return $res;
   });
 }
@@ -1450,6 +1493,11 @@ function verifactu_crear_registro_anulacion(int $fid,?array $u=null):array{
     $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404); $d=$f['data'];
     if(($d['estado']??'')!=='Anulada') fail('Para el registro de anulacion la factura debe estar en estado Anulada',422);
     $ob=verifactu_obligado_activo(); $tid=(int)$ob['id'];
+    /* FINAL4 (VF-03): la cadena debe estar íntegra ANTES de crear un
+       registro. La verificación manual no puede ser el único control:
+       si la cadena está comprometida, no se crea nada y se audita. */
+    $vrfCad=verifactu_verificar_cadena($tid);
+    if(empty($vrfCad['ok'])){ audit('verifactu_cadena_rota','facturas',$fid,['error'=>$vrfCad['error']??'cadena no íntegra','operacion'=>'crear_registro'],$u); fail('VERI*FACTU: la cadena de registros no es íntegra ('.($vrfCad['error']??'').'). No se puede crear un nuevo registro hasta revisarla.',409); }
     $chain=q1('SELECT * FROM verifactu_chain WHERE taxpayer_id=?',[$tid]);
     $prev=(string)($chain['last_hash']??''); $prev_id=$chain['last_record_id']??null;
     $num_serie=(string)($d['serie']??'A').'/'.(string)($d['numero']??'');
@@ -1457,7 +1505,7 @@ function verifactu_crear_registro_anulacion(int $fid,?array $u=null):array{
     $ts=date('Y-m-d\TH:i:sP');
     $datos=['nif'=>$ob['taxpayer_nif'],'num_serie'=>$num_serie,'fecha'=>$fecha,'prev'=>$prev,'ts'=>$ts];
     $hash=verifactu_hash_anulacion($datos);
-    $payload=['emisor_nif'=>$ob['taxpayer_nif'],'obligado'=>['nombre'=>(string)($ob['taxpayer_name']??''),'nif'=>$ob['taxpayer_nif']],'num_serie'=>$num_serie,'fecha_expedicion'=>(string)($d['fecha']??''),'fecha_expedicion_fiscal'=>$fecha,'tipo_factura'=>'anulacion','alta_registro_id'=>(int)$alta['id'],'huella_anterior'=>$prev,'fecha_hora_generacion'=>$ts];
+    $payload=['emisor_nif'=>$ob['taxpayer_nif'],'obligado'=>['nombre'=>(string)($ob['taxpayer_name']??''),'nif'=>$ob['taxpayer_nif']],'num_serie'=>$num_serie,'fecha_expedicion'=>(string)($d['fecha']??''),'fecha_expedicion_fiscal'=>$fecha,'tipo_factura'=>'anulacion','sistema_version'=>GG_VERSION,'alta_registro_id'=>(int)$alta['id'],'huella_anterior'=>$prev,'fecha_hora_generacion'=>$ts];
     $prevPay=null; if($prev_id){ $pr=q1('SELECT * FROM verifactu_records WHERE id=?',[$prev_id]); if($pr){ $prevPay=jd((string)($pr['payload']??'{}')); if(!is_array($prevPay)) $prevPay=null; } }
     $xml=verifactu_xml_anulacion(['previous_hash'=>$prev,'record_timestamp'=>$ts,'current_hash'=>$hash],$payload,$ob,$prevPay);
     q("INSERT INTO verifactu_records(taxpayer_id,invoice_col,invoice_id,record_type,record_timestamp,payload,previous_record_id,previous_hash,current_hash,xml_payload,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",[$tid,'facturas',$fid,'anulacion',$ts,je($payload),$prev_id,$prev,$hash,$xml,time()]);
@@ -1753,7 +1801,11 @@ function verifactu_validar_xsd(string $xml,bool $exigir_manifiesto=false):array{
     return ['disponible'=>false,'ok'=>false,'motivo'=>'error_validacion','errores'=>['Los esquemas oficiales XSD están presentes pero no verifican: '.implode(', ',$est['errores']).'. Vuelve a descargarlos en Ajustes > VERI*FACTU.']];
   }
   /* 2.4.8: sin manifiesto registrado, los esquemas presentes no son verificables (pueden haber sido sustituidos). El envío real lo exige; el dry_run no (permite validar el XML sin tocar el manifiesto). */
-  if($exigir_manifiesto&&($est['manifiesto']??'')!=='registrado') return ['disponible'=>true,'ok'=>false,'motivo'=>'sin_manifiesto','errores'=>['Los esquemas están presentes pero no hay manifiesto de instalación registrado: vuelve a descargar los esquemas oficiales para registrar sus huellas.']];
+  /* FINAL4 (VF-01): que exista un manifiesto 'registrado' NO basta: un
+     manifiesto legado sin HMAC seguía superando la puerta del envío real.
+     La puerta exige verificado_completo (manifiesto autenticado y completo:
+     sin errores, con HMAC, sin invalido y sin legado_sin_hmac). */
+  if($exigir_manifiesto&&empty($est['verificado_completo'])) return ['disponible'=>true,'ok'=>false,'motivo'=>'manifiesto_no_verificado','errores'=>['El manifiesto XSD no está autenticado y completo (sin HMAC, incompleto o modificado): vuelve a descargar los esquemas oficiales en Ajustes > VERI*FACTU para registrar sus huellas.']];
   $dir=verifactu_xsd_dir(); $lr=$dir.'/SuministroLR.xsd';
   $map=[]; foreach(verifactu_xsd_archivos() as $a) $map[$a['nombre']]=$dir.'/'.$a['nombre'];
   /* libxml_set_external_entity_loader() devuelve true, NO el cargador
@@ -1954,6 +2006,9 @@ function a_verifactu_enviar(array $in,array $u){
   $dry=!empty($in['dry_run']);
   $rec=q1('SELECT * FROM verifactu_records WHERE id=?',[$rid]);
   if(!$rec) fail('Registro fiscal no encontrado',404);
+  /* FINAL4 (VF-03): volver a comprobar la cadena antes de transmitir.
+     En dry_run no se transmite, así que no bloquea la inspección. */
+  if(!$dry){ $vrfCad=verifactu_verificar_cadena((int)($rec['taxpayer_id']??0)); if(empty($vrfCad['ok'])){ audit('verifactu_cadena_rota','facturas',(int)($rec['invoice_id']??0),['error'=>$vrfCad['error']??'cadena no íntegra','operacion'=>'enviar','registro_id'=>$rid],$u); fail('VERI*FACTU: la cadena de registros no es íntegra ('.($vrfCad['error']??'').'). No se puede transmitir hasta revisarla.',409); } }
   /* El XML se REGENERA desde el payload: el xml_payload guardado es el
      artefacto histórico de la creación (inmutable). NUNCA se reescribe
      verifactu_records: su trigger verifactu_records_no_update rechaza
@@ -1999,6 +2054,7 @@ function a_verifactu_enviar(array $in,array $u){
      el XSD es enviar a ciegas. */
   if($valXsd['motivo']==='sin_xsd') fail('No se puede enviar: los esquemas oficiales XSD no están descargados. Descárgalos en Ajustes > VERI*FACTU > Descargar esquemas oficiales y vuelve a intentarlo.',422);
   if($valXsd['motivo']==='error_validacion') fail('No se puede enviar: los esquemas oficiales XSD están presentes pero no verifican. Vuelve a descargarlos en Ajustes > VERI*FACTU y vuelve a intentarlo.',422);
+  if($valXsd['motivo']==='manifiesto_no_verificado') fail('No se puede enviar: el manifiesto XSD no está autenticado y completo. Vuelve a descargar los esquemas oficiales en Ajustes > VERI*FACTU y vuelve a intentarlo.',422);
   if($valXsd['motivo']==='sin_manifiesto') fail('No se puede enviar: no hay manifiesto de instalación de los esquemas registrado. Vuelve a descargar los esquemas oficiales en Ajustes > VERI*FACTU y vuelve a intentarlo.',422);
   if(!$valXsd['ok']) fail('El XML no valida contra los XSD oficiales: '.implode(' ',array_slice($valXsd['errores'],0,3)),422);
   /* Checks previos al envío, ANTES de reclamar la cola (rev 6): ninguna
@@ -2167,6 +2223,26 @@ function sepa_acreedor():array{ return ['id'=>strtoupper((string)setting('sepa_a
    prueba real). Comprueba XML bien formado, GrpHdr, NbOfTxs, CtrlSum,
    mandato y fecha de firma en cada adeudo, y SeqTp válido por PmtInf. */
 function sepa_validar_pain008(string $xml):void{
+  /* Auditoría SEPA: si el admin subió el XSD oficial pain.008.001.02.xsd
+     a la carpeta de datos (mismo patrón que los XSD de VERI*FACTU), se
+     valida contra él con LIBXML_NONET. Sin XSD, se aplica la validación
+     estructural propia (no se afirma validez bancaria). */
+  $xsd=data_dir().'/pain.008.001.02.xsd';
+  if(is_file($xsd)){
+    /* FINAL4 (SEPA-03): el parámetro es $xml, no $x: la rama XSD nunca
+       validaba nada. try/finally restaura el modo de errores de libxml
+       aunque fail() lance; loadXML con LIBXML_NONET no sale a red. El
+       XSD pain.008.001.02 no tiene imports externos: schemaValidate
+       resuelve solo el fichero local. */
+    $prevErr=libxml_use_internal_errors(true);
+    try{
+      $dom=new DOMDocument();
+      if(!$dom->loadXML($xml,LIBXML_NONET)){ libxml_clear_errors(); fail('SEPA: XML no válido',422); }
+      if(!$dom->schemaValidate($xsd)){ libxml_clear_errors(); fail('SEPA: el XML no pasa el XSD oficial pain.008.001.02',422); }
+      libxml_clear_errors();
+    } finally { libxml_use_internal_errors($prevErr); }
+  }
+
   /* Validación completa pain.008.001.02 + rulebook SEPA sobre el
      documento generado: estructura y orden de elementos, totales de
      cabecera y por PmtInf, IBAN/BIC, importes, longitudes, fechas,
@@ -2296,8 +2372,49 @@ function sepa_preparar_deudor(array $sd,int $sid):array{
   $tipo=strtoupper((string)($sd['mandato_tipo']??'CORE'));
   if(!in_array($tipo,['CORE','B2B'],true)) fail('El socio tiene un tipo de mandato no válido ('.$tipo.'): debe ser CORE o B2B',422);
   if($tipo==='B2B'&&($sd['tipo_deudor']??'Persona')!=='Empresa') fail('El socio tiene un mandato B2B pero está registrado como Persona: B2B es solo para empresas. Cambia el tipo de deudor a Empresa o el mandato a CORE.',422);
-  return ['mandato'=>sepa_txt($mref,35),'fecha'=>$mfecha,'iban'=>$iban,'bic'=>strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',(string)($sd['bic']??''))),'primer'=>empty($sd['sepa_primer_cobro']),'esquema'=>$tipo];
+  $mp=sepa_mandato_primer($sid,$sd,$tipo); return ['mandato'=>sepa_txt($mref,35),'fecha'=>$mfecha,'iban'=>$iban,'bic'=>strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',(string)($sd['bic']??''))),'primer'=>$mp['primer'],'huella'=>$mp['huella'],'esquema'=>$tipo];
 }
+/* ===== SEPA por mandato (auditoría SEPA/VeriFactu) =====
+   El ciclo FRST/RCUR pertenece al MANDATO, no al socio. La huella del
+   mandato es SHA256(socio|ref|fecha|IBAN|esquema): si cambia cualquiera
+   de esos datos, es otro mandato y su primer adeudo vuelve a ser FRST.
+   El estado vive en el ajuste 'sepa_mandatos' (huella -> cobrado).
+   Migración: el flag legado sepa_primer_cobro=1 se convierte en la
+   primera huella que se calcule para ese socio (el mandato actual);
+   un mandato distinto posterior ya crea su propia huella en FRST. */
+function sepa_mandato_huella(int $sid,array $sd,string $esquema):string{
+  $iban=sepa_normalizar_iban((string)(iban_descifrar($sd['iban']??'')??''));
+  return hash('sha256',$sid.'|'.(string)($sd['mandato_ref']??'').'|'.(string)($sd['mandato_fecha']??'').'|'.$iban.'|'.strtoupper($esquema));
+}
+function sepa_mandatos_mapa():array{ $m=jd(setting('sepa_mandatos','[]')); return is_array($m)?$m:[]; }
+function sepa_mandato_cobrado(string $h):bool{ $m=sepa_mandatos_mapa(); return !empty($m[$h]['cobrado']); }
+function sepa_mandato_marcar(string $h,bool $cobrado,string $origen=''):void{
+  $m=sepa_mandatos_mapa();
+  if($cobrado) $m[$h]=['cobrado'=>true,'fecha'=>date('Y-m-d H:i:s'),'origen'=>$origen];
+  else unset($m[$h]);
+  set_setting('sepa_mandatos',je($m));
+}
+function sepa_mandato_primer(int $sid,array $sd,string $esquema):array{
+  $h=sepa_mandato_huella($sid,$sd,$esquema); $m=sepa_mandatos_mapa();
+  if(array_key_exists($h,$m)) return ['primer'=>empty($m[$h]['cobrado']),'huella'=>$h,'migrado'=>false];
+  if(!empty($sd['sepa_primer_cobro'])){ sepa_mandato_marcar($h,true,'legado'); return ['primer'=>false,'huella'=>$h,'migrado'=>true]; }
+  return ['primer'=>true,'huella'=>$h,'migrado'=>false];
+}
+function sepa_mandato_revertir_si_sin_cobros(int $sid,string $huella,int $excluir_remesa):void{
+  $sigue=false;
+  foreach(rec_all('remesas') as $rr){ if((int)$rr['id']===$excluir_remesa) continue; if(($rr['data']['estado']??'')!=='Cobrada') continue;
+    foreach(rec_all('pagos') as $pp){ if((int)($pp['data']['remesa_id']??0)!==(int)$rr['id']) continue; if((int)($pp['data']['socio_id']??0)!==$sid) continue; if(($pp['data']['estado']??'')!=='Pagado') continue;
+      $ph=(string)($pp['data']['sepa_mandato_huella']??''); if($ph===''||$ph===$huella){ $sigue=true; break 2; } } }
+  /* FINAL4 (SEPA-02): una factura Pagada por otro medio NO cuenta como cobro SEPA: solo sepa_cobro_confirmado. */
+  if(!$sigue) foreach(rec_all('facturas') as $ff){ if((int)($ff['data']['socio_id']??0)!==$sid) continue; if(empty($ff['data']['sepa_cobro_confirmado'])) continue;
+    $fh=(string)($ff['data']['sepa_mandato_huella']??''); if($fh===''||$fh===$huella){ $sigue=true; break; } }
+  if(!$sigue){ sepa_mandato_marcar($huella,false); $s=rec_get('socios',$sid); if($s&&!empty($s['data']['sepa_primer_cobro'])){ $sd=$s['data']; unset($sd['sepa_primer_cobro']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); } }
+}
+function a_sepa_mandato_reset(array $in,array $u){ need($u,PRIV); $sid=(int)($in['socio_id']??0); if(!$sid) fail('Socio no indicado',422);
+  return tx(function() use($sid,$u){ $s=rec_get('socios',$sid); if(!$s) fail('Socio no encontrado',404);
+    $esq=strtoupper((string)($s['data']['mandato_tipo']??'CORE')); $h=sepa_mandato_huella($sid,$s['data'],$esq);
+    sepa_mandato_marcar($h,false); $sd=$s['data']; if(!empty($sd['sepa_primer_cobro'])){ unset($sd['sepa_primer_cobro']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); }
+    audit('sepa_mandato_reset','socios',$sid,['huella'=>$h],$u); return ['ok'=>true,'huella'=>$h,'siguiente'=>'FRST']; }); }
 function factura_sincronizar_movimiento(array $d,int $fid,int $uid):void{
   $mov=null; if(!empty($d['economia_id'])) $mov=rec_get('economia',(int)$d['economia_id']);
   /* Conciliación R2 (2.4.5): en un par conciliado, uno de los dos
@@ -2324,7 +2441,7 @@ function factura_sincronizar_movimiento(array $d,int $fid,int $uid):void{
 }
 function factura_recalcular_valores(int $fid,float $base):void{
   $f=rec_get('facturas',$fid); if(!$f) return;
-  $d=$f['data']; $pct=(float)($d['iva_pct']??21);
+  $d=$f['data']; if(!empty($d['desglose_fiscal'])) return; /* Con desglose explícito, el desglose manda: no se recalcula con el tipo único. */ $pct=(float)($d['iva_pct']??21);
   $d['base']=round($base,2); $d['iva']=round($base*$pct/100,2); $d['total']=round($base+$d['iva'],2);
   q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
 }
@@ -2397,7 +2514,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
     break;
   case 'facturas':
      /* ERP Fase 1: numeración correlativa por serie y año; totales calculados. */
-     if($op==='update'&&$old&&($old['estado']??'')==='Pagada'){ foreach(['tipo','serie','base','iva_pct','cuenta_id','estado','fecha','rectifica_id','tipo_rectificativa','clase_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)&&!($k==='clase_rectificativa'&&($old[$k]??'')==='')) fail('La factura está pagada: no se puede cambiar su importe, su cuenta, su estado ni su fecha',422); }
+     if($op==='update'&&$old&&($old['estado']??'')==='Pagada'){ foreach(['tipo','serie','base','iva_pct','desglose_fiscal','cuenta_id','estado','fecha','rectifica_id','tipo_rectificativa','clase_rectificativa','motivo_rectificativa'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)&&!($k==='clase_rectificativa'&&($old[$k]??'')==='')) fail('La factura está pagada: no se puede cambiar su importe, su cuenta, su estado ni su fecha',422); }
       /* Factura sustituida por una R2: solo se puede anular (vía de
          escape). Editarla reabriría una factura que ya no existe
          fiscalmente: la sustituta la reemplazó por completo. */
@@ -2409,7 +2526,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
          cambiar (por ejemplo, marcar la sustituta como Pagada: la
          guarda de factura_sincronizar_movimiento() mantiene el
          movimiento neutralizado en 0). */
-      if($op==='update'&&$old&&!empty($old['conciliacion_r2'])){ foreach(['base','iva_pct','total'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('La factura está conciliada (R2): no se puede cambiar su base, su IVA ni su total porque la conciliación cuadró los movimientos con esos importes.',422); }
+      if($op==='update'&&$old&&!empty($old['conciliacion_r2'])){ foreach(['base','iva_pct','desglose_fiscal','total'] as $k) if(array_key_exists($k,$d)&&$d[$k]!==($old[$k]??null)) fail('La factura está conciliada (R2): no se puede cambiar su base, su IVA ni su total porque la conciliación cuadró los movimientos con esos importes.',422); }
      /* Auditoría 2.4.1: quitar los campos de uf no basta para Admin/Editor
         (su update usa todo el esquema menos ro). Un update genérico que
         convirtiera una factura ordinaria en rectificativa conservaría su
@@ -2475,8 +2592,9 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
         editar. Son ro (el cliente no los envía) y el hook los recalcula
         siempre desde la base; una base negativa exige rectificativa,
         así que un iva/total negativo solo puede venir de una rectificativa. */
-     $d['iva']=round($base*$pct/100,2); $d['total']=round($base+$d['iva'],2);
-      if($op==='update'&&$old&&($d['estado']??'')==='Pagada'&&($old['estado']??'')!=='Pagada'&&!empty($d['sepa_fichero'])&&!empty($d['socio_id'])){ $s=rec_get('socios',(int)$d['socio_id']); if($s&&empty($s['data']['sepa_primer_cobro'])){ $sd=$s['data']; $sd['sepa_primer_cobro']=1; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',(int)$d['socio_id']]); } }
+     if(!empty($d['desglose_fiscal'])){ $dg=verifactu_validar_desglose((string)$d['desglose_fiscal'],(float)$base); $d['desglose_fiscal']=je($dg); $d['iva']=round(array_sum(array_column($dg,'cuota')),2); $d['total']=round((float)$base+$d['iva'],2); }
+     else{ $d['iva']=round($base*$pct/100,2); $d['total']=round($base+$d['iva'],2); }
+      /* Auditoría SEPA: marcar Pagada NO prueba cobro SEPA (puede ser transferencia o efectivo). Solo un cobro SEPA confirmado (remesa cobrada) marca el primer cobro del mandato. */
      break;
   case 'factura_lineas':
      /* ERP Fase 1: importe de la línea y recálculo de la factura padre. */
@@ -2910,6 +3028,34 @@ function rec_delete(string $col,int $id,array $u):void{
            borrado) la original podía acabar en papelera y la
            rectificativa quedaba huérfana. */
         if((int)($r['data']['rectifica_id']??0)===$id) fail('La factura está rectificada por la rectificativa '.($r['data']['tipo_rectificativa']??'').' nº '.($r['data']['numero']??'').' y no se puede eliminar: la trazabilidad fiscal se conserva para siempre.',422); } }
+    /* FINAL5: una actividad vinculada a grupos no se elimina: se da de
+       baja (Cancelada) para no perder vinculaciones. El borrado actual
+       hacía cascada a reservas y refs_scrub limpiaba los enlaces:
+       grupos, asistencias, reservas, horas, tareas, economía y
+       documentos quedarían huérfanos o vacíos. Lo mismo para un grupo
+       con actividades, usuarios, pertenencias, lista de espera,
+       asistencias, reservas en sus actividades, tareas, economía,
+       subvenciones, proyectos o documentos. */
+    if($col==='actividades'){
+      $d=$row['data']; $parts=[];
+      $nG=count(array_filter(array_map('intval',(array)($d['grupos']??[])))); if($nG) $parts[]=$nG.' grupo(s)';
+      $nV=count(array_filter(array_map('intval',(array)($d['voluntarios']??[])))); if($nV) $parts[]=$nV.' voluntario(s)';
+      $cntA=function(string $c,string $f) use($id){ $n=0; foreach(rec_all($c) as $r) if((int)($r['data'][$f]??0)===$id) $n++; return $n; };
+      foreach([['asistencias','actividad_id','asistencia(s)'],['reservas','actividad_id','reserva(s)'],['horas','actividad_id','hora(s)'],['tareas','actividad_id','tarea(s)'],['economia','actividad_id','movimiento(s) de economía']] as $ck){ $n=$cntA($ck[0],$ck[1]); if($n) $parts[]=$n.' '.$ck[2]; }
+      $nDoc=0; foreach(rec_all('documentos') as $r) if(($r['data']['entidad']??'')==='Actividad'&&(int)($r['data']['entidad_id']??0)===$id) $nDoc++; if($nDoc) $parts[]=$nDoc.' documento(s)';
+      if($parts) fail('No se puede eliminar esta actividad: está vinculada a '.implode(', ',$parts).'. Para conservar las vinculaciones, dale de baja (estado Cancelada) en lugar de eliminarla.',422);
+    }
+    if($col==='grupos'){
+      $parts=[]; $inIds=function(array $arr,int $id){ return in_array($id,array_map('intval',$arr),true); };
+      $nAct=0; foreach(rec_all('actividades') as $r) if($inIds((array)($r['data']['grupos']??[]),$id)) $nAct++; if($nAct) $parts[]=$nAct.' actividad(es)';
+      $nSoc=0; foreach(rec_all('socios') as $r) if($inIds((array)($r['data']['grupos']??[]),$id)) $nSoc++; if($nSoc) $parts[]=$nSoc.' socio(s)';
+      $nVol=0; foreach(rec_all('voluntarios') as $r) if($inIds((array)($r['data']['grupos']??[]),$id)) $nVol++; if($nVol) $parts[]=$nVol.' voluntario(s)';
+      $cntG=function(string $c,string $f) use($id){ $n=0; foreach(rec_all($c) as $r) if((int)($r['data'][$f]??0)===$id) $n++; return $n; };
+      foreach([['pertenencias','grupo_id','pertenencia(s)'],['lista_espera','grupo_id','persona(s) en lista de espera'],['asistencias','grupo_id','asistencia(s)'],['tareas','grupo_id','tarea(s)'],['economia','grupo_id','movimiento(s) de economía'],['subvenciones','grupo_id','subvención(es)'],['proyectos','grupo_id','proyecto(s)']] as $ck){ $n=$cntG($ck[0],$ck[1]); if($n) $parts[]=$n.' '.$ck[2]; }
+      $nRes=0; foreach(rec_all('reservas') as $r){ $act=rec_get('actividades',(int)($r['data']['actividad_id']??0)); if($act&&$inIds((array)($act['data']['grupos']??[]),$id)) $nRes++; } if($nRes) $parts[]=$nRes.' reserva(s) en sus actividades';
+      $nDoc=0; foreach(rec_all('documentos') as $r) if(($r['data']['entidad']??'')==='Grupo'&&(int)($r['data']['entidad_id']??0)===$id) $nDoc++; if($nDoc) $parts[]=$nDoc.' documento(s)';
+      if($parts) fail('No se puede eliminar este grupo: tiene '.implode(', ',$parts).'. Para conservar las vinculaciones, dale de baja (estado Inactivo) en lugar de eliminarlo.',422);
+    }
     $changes=[]; $seen=[];
     q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),$col,$id]);
     /* Pertenencias ANTES de refs_scrub: refs_scrub anula socio_id/grupo_id y pertenencias_finalizar ya no encontraría las Activas. */
@@ -3941,6 +4087,91 @@ function a_factura_sepa_enviado(array $in,array $u){
   });
 }
 
+
+/* FINAL4 (SEPA-02): confirmación explícita del cobro de una factura individual por SEPA.
+   Marcar la factura como Pagada NO basta: solo esta acción (o el cobro de una remesa)
+   marca el mandato como cobrado, para que el siguiente adeudo salga RCUR.
+   Requiere la última generación marcada como enviada, salvo cobro manual con motivo.
+   Si la factura ya consta como Pagada (cobro anterior a este flag o por otro medio),
+   solo se admite la confirmación manual con motivo: es la vía para confirmar los
+   cobros SEPA anteriores al flag. Primero se guarda la factura y después se
+   sincroniza el movimiento (factura_sincronizar_movimiento() relee la factura
+   y conserva los campos de cobro al crear el movimiento). */
+function a_factura_sepa_cobrar(array $in,array $u){
+  need($u,PRIV); $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422);
+  return tx(function() use($fid,$in,$u){
+    $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404); $d=$f['data'];
+    if(!empty($d['sepa_cobro_confirmado'])) fail('El cobro SEPA de esta factura ya está confirmado',422);
+    if(empty($d['sepa_fichero'])||empty($d['sepa_mandato_huella'])) fail('La factura no tiene un adeudo SEPA generado',422);
+    $manual=!empty($in['manual']); $motivo=trim((string)($in['motivo']??''));
+    $hist=is_array($d['sepa_historial']??null)?$d['sepa_historial']:[]; $last=$hist?end($hist):null;
+    if(($d['estado']??'')==='Pagada'&&!$manual) fail('La factura ya consta como Pagada: si el cobro fue por SEPA, confírmalo con el cobro manual y el motivo.',422);
+    if(!$manual&&(!$last||($last['estado']??'')!=='enviado')) fail('La última generación SEPA debe estar marcada como enviada al banco para confirmar el cobro (o usa el cobro manual con motivo)',422);
+    if($manual&&$motivo==='') fail('El cobro manual exige un motivo (confirmación del banco, extracto, incidencia, etc.)',422);
+    $origen=$manual?'factura_sepa_cobrar_manual':'factura_sepa_cobrar_bancaria';
+    $huella=(string)$d['sepa_mandato_huella'];
+    sepa_mandato_marcar($huella,true,$origen);
+    $d['sepa_cobro_confirmado']='1'; $d['sepa_cobro_origen']=$origen; $d['sepa_cobro_fecha']=date('Y-m-d'); if($manual) $d['sepa_cobro_motivo']=$motivo;
+    $d['estado']='Pagada';
+    if($hist){ $hist[count($hist)-1]['estado']='cobrado'; $hist[count($hist)-1]['cobro_origen']=$origen; if($manual) $hist[count($hist)-1]['cobro_motivo']=$motivo; $d['sepa_historial']=$hist; }
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
+    factura_sincronizar_movimiento($d,$fid,(int)$u['id']);
+    audit('factura_sepa_cobrar','facturas',$fid,['huella'=>$huella,'origen'=>$origen,'motivo'=>$manual?$motivo:''],$u);
+    return ['ok'=>true,'huella'=>$huella,'origen'=>$origen];
+  });
+}
+/* FINAL4 (SEPA-02): devolución del cobro de una factura individual.
+   Limpia el flag de cobro, la factura vuelve a Pendiente (su movimiento
+   vuelve a Previsto) y el mandato se revierte si ya no queda ningún cobro
+   confirmado con esa huella. */
+function a_factura_sepa_devolver(array $in,array $u){
+  need($u,PRIV); $fid=(int)($in['id']??0); if(!$fid) fail('Factura no indicada',422);
+  $motivo=trim((string)($in['motivo']??'')); if($motivo==='') fail('La devolución exige un motivo',422);
+  return tx(function() use($fid,$motivo,$u){
+    $f=rec_get('facturas',$fid); if(!$f) fail('Factura no encontrada',404); $d=$f['data'];
+    if(empty($d['sepa_cobro_confirmado'])) fail('El cobro SEPA de esta factura no está confirmado',422);
+    $sid=(int)($d['socio_id']??0); $huella=(string)($d['sepa_mandato_huella']??'');
+    $d['sepa_cobro_confirmado']=''; $d['sepa_cobro_origen']=''; $d['sepa_cobro_fecha']=''; $d['sepa_cobro_motivo']='';
+    $d['estado']='Pendiente';
+    $hist=is_array($d['sepa_historial']??null)?$d['sepa_historial']:[];
+    if($hist){ $hist[count($hist)-1]['estado']='devuelto'; $hist[count($hist)-1]['devolucion_motivo']=$motivo; $d['sepa_historial']=$hist; }
+    $dev=is_array($d['sepa_devoluciones']??null)?$d['sepa_devoluciones']:[]; $dev[]=['fecha'=>date('Y-m-d H:i:s'),'usuario'=>(string)($u['email']??('Usuario '.(int)($u['id']??0))),'motivo'=>$motivo]; $d['sepa_devoluciones']=$dev;
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
+    factura_sincronizar_movimiento($d,$fid,(int)$u['id']);
+    if($sid&&$huella!=='') sepa_mandato_revertir_si_sin_cobros($sid,$huella,0);
+    audit('factura_sepa_devolver','facturas',$fid,['motivo'=>$motivo,'huella'=>$huella],$u);
+    return ['ok'=>true];
+  });
+}
+
+/* FINAL5: dar de baja en lugar de eliminar. La actividad pasa a
+   Cancelada y el grupo a Inactivo, conservando todas sus vinculaciones
+   (grupos, asistencias, reservas, pertenencias, etc.). Dar de baja un
+   grupo finaliza sus pertenencias activas con fecha de hoy, como hace
+   el borrado, pero sin borrar el grupo ni limpiar ninguna referencia. */
+function a_actividad_dar_baja(array $in,array $u){
+  need($u,['Admin']); $id=(int)($in['id']??0); if(!$id) fail('Actividad no indicada',422);
+  return tx(function() use($id,$u){
+    $f=rec_get('actividades',$id); if(!$f) fail('Actividad no encontrada',404); $d=$f['data']; $prev=(string)($d['estado']??'');
+    if($prev==='Cancelada') fail('La actividad ya está dada de baja (Cancelada)',422);
+    $d['estado']='Cancelada';
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'actividades',$id]);
+    audit('actividad_dar_baja','actividades',$id,['estado_anterior'=>$prev,'estado'=>'Cancelada'],$u);
+    return ['ok'=>true];
+  });
+}
+function a_grupo_dar_baja(array $in,array $u){
+  need($u,['Admin']); $id=(int)($in['id']??0); if(!$id) fail('Grupo no indicado',422);
+  return tx(function() use($id,$u){
+    $g=rec_get('grupos',$id); if(!$g) fail('Grupo no encontrado',404); $d=$g['data']; $prev=(string)($d['estado']??'');
+    if($prev==='Inactivo') fail('El grupo ya está dado de baja (Inactivo)',422);
+    $d['estado']='Inactivo';
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'grupos',$id]);
+    pertenencias_finalizar(null,$id,$u,'Baja del grupo');
+    audit('grupo_dar_baja','grupos',$id,['estado_anterior'=>$prev,'estado'=>'Inactivo'],$u);
+    return ['ok'=>true];
+  });
+}
 function a_remesa_sepa(array $in,array $u){
   need($u,PRIV); $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
   $ac=sepa_acreedor(); if($ac['id']===''||$ac['nombre']===''||!sepa_validar_iban($ac['iban'])) fail('Configura los datos del acreedor SEPA en Ajustes (identificador, nombre e IBAN)',422);
@@ -3996,7 +4227,7 @@ function a_remesa_sepa(array $in,array $u){
     /* Historial de generaciones: la anterior (si no se envió) queda
        sustituida. La enviada se conserva como enviada. */
     $hist=is_array($d['sepa_historial']??null)?$d['sepa_historial']:[]; foreach($hist as &$h){ if(($h['estado']??'')==='generado') $h['estado']='sustituido'; } unset($h);
-    $hist[]=['gen'=>$gen,'fecha'=>date('Y-m-d H:i:s'),'usuario'=>(string)($u['email']??('Usuario '.(int)($u['id']??0))),'msgid'=>$msgId,'fichero'=>$fn,'sha256'=>hash('sha256',$xml),'estado'=>'generado']; $d['sepa_historial']=$hist;
+    $hist[]=['gen'=>$gen,'fecha'=>date('Y-m-d H:i:s'),'usuario'=>(string)($u['email']??('Usuario '.(int)($u['id']??0))),'msgid'=>$msgId,'fichero'=>$fn,'sha256'=>hash('sha256',$xml),'xml'=>$xml,'estado'=>'generado']; $d['sepa_historial']=$hist;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
     audit('remesa_sepa','remesas',$rid,['fichero'=>$fn,'recibos'=>count($txs),'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'generacion'=>$gen,'sha256'=>hash('sha256',$xml),'excepcional'=>!empty($in['excepcional']),'motivo'=>$motivo],$u);
     return ['fichero'=>$fn,'xml'=>$xml,'recibos'=>count($txs)];
@@ -4047,9 +4278,9 @@ function a_factura_sepa(array $in,array $u){
     /* MsgId único por generación (igual que en remesas:
        generación + 8 bytes aleatorios, 64 bits). */
     $msgId='GG-F'.$fid.($gen>1?'-G'.$gen:'').'-'.bin2hex(random_bytes(8)); $xml=sepa_pain008($ac,$tx,$msgId,$fc,$base);
-    $fn='sepa-factura-'.$fid.($gen>1?'-G'.$gen:'').'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_generacion']=$gen; $d['sepa_fecha_cobro']=$fc;
+    $fn='sepa-factura-'.$fid.($gen>1?'-G'.$gen:'').'-'.date('Y-m-d').'.xml'; $d['sepa_fichero']=$fn; $d['sepa_msgid']=$msgId; $d['sepa_fecha']=date('Y-m-d'); $d['sepa_generacion']=$gen; $d['sepa_fecha_cobro']=$fc; $d['sepa_mandato_huella']=$m['huella'];
     $hist=is_array($d['sepa_historial']??null)?$d['sepa_historial']:[]; foreach($hist as &$h){ if(($h['estado']??'')==='generado') $h['estado']='sustituido'; } unset($h);
-    $hist[]=['gen'=>$gen,'fecha'=>date('Y-m-d H:i:s'),'usuario'=>(string)($u['email']??('Usuario '.(int)($u['id']??0))),'msgid'=>$msgId,'fichero'=>$fn,'sha256'=>hash('sha256',$xml),'estado'=>'generado']; $d['sepa_historial']=$hist;
+    $hist[]=['gen'=>$gen,'fecha'=>date('Y-m-d H:i:s'),'usuario'=>(string)($u['email']??('Usuario '.(int)($u['id']??0))),'msgid'=>$msgId,'fichero'=>$fn,'sha256'=>hash('sha256',$xml),'xml'=>$xml,'estado'=>'generado']; $d['sepa_historial']=$hist;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'facturas',$fid]);
     audit('factura_sepa','facturas',$fid,['fichero'=>$fn,'regenerar'=>!empty($in['regenerar']),'msgid'=>$msgId,'fecha_cobro'=>$fc,'generacion'=>$gen,'sha256'=>hash('sha256',$xml),'excepcional'=>!empty($in['excepcional']),'motivo'=>$motivo],$u);
     return ['fichero'=>$fn,'xml'=>$xml,'recibos'=>1];
@@ -4065,6 +4296,10 @@ function a_remesa_cobrar(array $in,array $u){
        Enviada cuya última generación está marcada como
        enviada al banco, salvo cobro manual explícito (auditado). */
     $manual=!empty($in['manual']);
+    /* FINAL4 (SEPA-05): el cobro manual exige motivo y queda distinguido
+       del bancario en la remesa y la auditoría. */
+    $motivoCobro=trim((string)($in['motivo']??''));
+    if($manual&&$motivoCobro==='') fail('El cobro manual de una remesa exige un motivo (confirmación del banco, extracto, incidencia, etc.)',422);
     if(!$manual){
       if(($d['estado']??'')!=='Enviada') fail('La remesa debe estar Enviada para marcarla cobrada (genera el fichero SEPA y márcalo como enviado, o usa el cobro manual explícito)',422);
       $histCob=is_array($d['sepa_historial']??null)?$d['sepa_historial']:[];
@@ -4074,12 +4309,12 @@ function a_remesa_cobrar(array $in,array $u){
     $n=0; $total=0.0; $today=date('Y-m-d'); $sids=[];
     foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pendiente') continue; $x['estado']='Pagado'; $x['fecha_pago']=$today; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1; }
     if($n===0) fail('La remesa no tiene recibos pendientes',422);
-    /* Primer cobro real de cada mandato: a partir de ahora sus adeudos son RCUR. */
-    foreach(array_keys($sids) as $sid){ if(!$sid) continue; $s=rec_get('socios',$sid); if($s&&empty($s['data']['sepa_primer_cobro'])){ $sd=$s['data']; $sd['sepa_primer_cobro']=1; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); } }
+    /* Primer cobro real POR MANDATO: solo un cobro SEPA confirmado marca el mandato. Se guarda la huella en cada recibo para que una devolución posterior sepa qué mandato revertir. */
+    foreach(rec_all('pagos') as $pp){ if((int)($pp['data']['remesa_id']??0)!==$rid) continue; if(($pp['data']['estado']??'')!=='Pagado') continue; $sid2=(int)($pp['data']['socio_id']??0); if(!$sid2) continue; $s2=rec_get('socios',$sid2); if(!$s2) continue; $esq2=strtoupper((string)($s2['data']['mandato_tipo']??'CORE')); $h2=sepa_mandato_huella($sid2,$s2['data'],$esq2); $pd=$pp['data']; $pd['sepa_mandato_huella']=$h2; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($pd),time(),'pagos',(int)$pp['id']]); sepa_mandato_marcar($h2,true,$manual?'remesa_cobrar_manual':'remesa_cobrar_bancaria'); }
     $movId=insert_rec('economia',['tipo'=>'Ingreso','fecha'=>$today,'concepto'=>'Remesa '.($d['fecha']??'').' ('.$n.' recibos)','importe'=>round($total,2),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Confirmado','notas'=>'Cobro de remesa SEPA'],(int)$u['id']);
-    $d['estado']='Cobrada'; $d['total']=round($total,2); $d['economia_id']=$movId; $d['fecha_cobro']=$today;
+    $d['estado']='Cobrada'; $d['total']=round($total,2); $d['economia_id']=$movId; $d['fecha_cobro']=$today; $d['sepa_cobro_origen']=$manual?'manual':'bancaria'; if($manual) $d['sepa_cobro_motivo']=$motivoCobro;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
-    audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total,'manual'=>$manual],$u);
+    audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total,'manual'=>$manual,'origen'=>$manual?'manual':'bancaria','motivo'=>$manual?$motivoCobro:''],$u);
     return ['ok'=>true,'recibos'=>$n,'total'=>round($total,2)];
   });
 }
@@ -4103,7 +4338,7 @@ function a_remesa_devolver(array $in,array $u){   need($u,PRIV);
       foreach(rec_all('remesas') as $rr){ if((int)$rr['id']===$rid) continue; if(($rr['data']['estado']??'')!=='Cobrada') continue;
         foreach(rec_all('pagos') as $pp){ if((int)($pp['data']['remesa_id']??0)===(int)$rr['id']&&(int)($pp['data']['socio_id']??0)===$sid&&($pp['data']['estado']??'')==='Pagado'){ $sigue=true; break 2; } } }
       if(!$sigue) foreach(rec_all('facturas') as $ff){ if((int)($ff['data']['socio_id']??0)===$sid&&($ff['data']['estado']??'')==='Pagada'&&!empty($ff['data']['sepa_fichero'])){ $sigue=true; break; } }
-      if(!$sigue){ $s=rec_get('socios',$sid); if($s&&!empty($s['data']['sepa_primer_cobro'])){ $sd=$s['data']; unset($sd['sepa_primer_cobro']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); } } }
+      if(!$sigue){ $s=rec_get('socios',$sid); if($s&&!empty($s['data']['sepa_primer_cobro'])){ $sd=$s['data']; unset($sd['sepa_primer_cobro']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); } } $s2=rec_get('socios',$sid); if($s2){ $h2=sepa_mandato_huella($sid,$s2['data'],strtoupper((string)($s2['data']['mandato_tipo']??'CORE'))); sepa_mandato_revertir_si_sin_cobros($sid,$h2,$rid); } }
     $d['estado']='Devuelta';
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
     audit('remesa_devolver','remesas',$rid,['recibos'=>$n,'total'=>$total,'economia_borrado'=>$movBorrado,'economia_id'=>$movId],$u);
@@ -4144,7 +4379,7 @@ function a_remesa_devolver_parcial(array $in,array $u){
         foreach(rec_all('pagos') as $pp){ if((int)($pp['data']['remesa_id']??0)===(int)$rr['id']&&(int)($pp['data']['socio_id']??0)===$sid&&($pp['data']['estado']??'')==='Pagado'){ $sigue=true; break 2; } }
       }
       if(!$sigue) foreach(rec_all('facturas') as $ff){ if((int)($ff['data']['socio_id']??0)===$sid&&($ff['data']['estado']??'')==='Pagada'&&!empty($ff['data']['sepa_fichero'])){ $sigue=true; break; } }
-      if(!$sigue){ $s=rec_get('socios',$sid); if($s&&!empty($s['data']['sepa_primer_cobro'])){ $sd=$s['data']; unset($sd['sepa_primer_cobro']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); } }
+      if(!$sigue){ $s=rec_get('socios',$sid); if($s&&!empty($s['data']['sepa_primer_cobro'])){ $sd=$s['data']; unset($sd['sepa_primer_cobro']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); } } $s2=rec_get('socios',$sid); if($s2){ $h2=sepa_mandato_huella($sid,$s2['data'],strtoupper((string)($s2['data']['mandato_tipo']??'CORE'))); sepa_mandato_revertir_si_sin_cobros($sid,$h2,$rid); }
     }
     $dev=is_array($d['sepa_devoluciones']??null)?$d['sepa_devoluciones']:[];
     $dev[]=['fecha'=>date('Y-m-d H:i:s'),'usuario'=>(string)($u['email']??('Usuario '.(int)($u['id']??0))),'pagos'=>$devueltos,'total'=>round($total,2),'economia_id'=>$movId];
@@ -5337,7 +5572,7 @@ function routes():array{
   'tesoreria'=>['a_tesoreria','GET',true],'iban_ver'=>['a_iban_ver','GET',true],
   'remesa_crear'=>['a_remesa_crear','POST',true],
   'certificados_generar'=>['a_certificados_generar','POST',true],'remesa_cobrar'=>['a_remesa_cobrar','POST',true],'remesa_devolver'=>['a_remesa_devolver','POST',true],'remesa_devolver_parcial'=>['a_remesa_devolver_parcial','POST',true],'remesa_anular'=>['a_remesa_anular','POST',true],'factura_rectificar'=>['a_factura_rectificar','POST',true],'factura_conciliar_r2'=>['a_factura_conciliar_r2','POST',true],
-  'factura_recalcular'=>['a_factura_recalcular','POST',true],'remesa_sepa'=>['a_remesa_sepa','POST',true],'factura_sepa'=>['a_factura_sepa','POST',true],'remesa_sepa_enviado'=>['a_remesa_sepa_enviado','POST',true],'factura_sepa_enviado'=>['a_factura_sepa_enviado','POST',true],
+  'factura_recalcular'=>['a_factura_recalcular','POST',true],'remesa_sepa'=>['a_remesa_sepa','POST',true],'factura_sepa'=>['a_factura_sepa','POST',true],'remesa_sepa_enviado'=>['a_remesa_sepa_enviado','POST',true],'sepa_mandato_reset'=>['a_sepa_mandato_reset','POST',true],'factura_sepa_enviado'=>['a_factura_sepa_enviado','POST',true],'factura_sepa_cobrar'=>['a_factura_sepa_cobrar','POST',true],'factura_sepa_devolver'=>['a_factura_sepa_devolver','POST',true],'actividad_dar_baja'=>['a_actividad_dar_baja','POST',true],'grupo_dar_baja'=>['a_grupo_dar_baja','POST',true],
   'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
   'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],
   'informe_categoria'=>['a_informe_categoria','GET',true],'estadisticas'=>['a_estadisticas','GET',true],'calendario'=>['a_calendario','GET',true],

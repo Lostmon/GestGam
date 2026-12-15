@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.4.10 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.5.0 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.4.10';
+const GG_VERSION='2.5.0';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -449,7 +449,7 @@ function i18n_ca():array{ static $m=null; if($m!==null) return $m; $m=[
 'Días de antelación'=>'Dies d’antelació', 'Recordatorio'=>'Recordatori', 'Publicado'=>'Publicat', 'Visible en el portal'=>'Visible al portal', 'Visible en el portal público'=>'Visible al portal públic',
 'Visible para socios y voluntarios'=>'Visible per a socis i voluntaris', 'Roles'=>'Rols', 'Socio vinculado'=>'Soci vinculat', 'Activa'=>'Activa', 'Hecho'=>'Fet','Proyectos'=>'Projectes','Proyecto'=>'Projecte','Presupuesto (€)'=>'Pressupost (€)',
     'Grupos'=>'Grups','Actividades'=>'Activitats','Notas'=>'Notes','Fecha de fin'=>'Data de fi','Fecha de inicio'=>'Data d’inici',
-];
+ 'Plantillas de documento'=>'Plantilles de document', 'Documentos generados'=>'Documents generats', 'Importaciones'=>'Importacions', 'Colección'=>'Col·lecció', 'Contenido (HTML)'=>'Contingut (HTML)', 'Orientación'=>'Orientació', 'Grupo de versiones'=>'Grup de versions', 'Plantilla'=>'Plantilla', 'Registro'=>'Registre', 'Generado por'=>'Generat per', 'Archivo'=>'Fitxer', 'Modo'=>'Mode', 'Filas'=>'Files', 'Creadas'=>'Creades', 'Actualizadas'=>'Actualitzades', 'Omitidas'=>'Omeses', 'Con error'=>'Amb error', 'Detalle (para revertir)'=>'Detall (per revertir)', 'Histórica'=>'Històrica', 'Completada'=>'Completada', 'Revertida'=>'Revertida', 'Datos y documentos'=>'Dades i documents',];
   return $m; }
 function traducir_esquema(array &$S):void{ if(setting('idioma','es')!=='ca') return; $m=i18n_ca();
   foreach($S as &$c){ if(isset($c['l'])&&isset($m[$c['l']])) $c['l']=$m[$c['l']];
@@ -690,6 +690,21 @@ function schema():array{
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'recordatorios'=>['l'=>'Mis recordatorios','title'=>['texto'],'f'=>['texto'=>$s('Recordatorio',300,1),'fecha'=>$d('Fecha',1),'hecho'=>$b('Hecho')],
      'r'=>P('own','own','own','own','own'),'c'=>$ALL,'cf'=>['texto','fecha','hecho'],'u'=>$ALL,'uf'=>['texto','fecha','hecho'],'d'=>$ALL],
+   'dde_plantillas'=>['l'=>'Plantillas de documento','title'=>['nombre'],'f'=>[
+      'nombre'=>$s('Nombre',80,1),'coleccion'=>$en('Colección',['socios','voluntarios','grupos','actividades','contactos','entidades','pertenencias','pagos','donativos','facturas','proyectos','subvenciones','eventos'],'socios',1),
+      'contenido'=>$x('Contenido (HTML)',100000,1),'orientacion'=>$en('Orientación',['Vertical','Horizontal'],'Vertical'),'estado'=>$en('Estado',['Activa','Histórica'],'Activa'),
+      'grupo_id'=>$i('Grupo de versiones',0,1000000),'version'=>$i('Versión',1,1000)],
+      'r'=>P('all','all','','','',''),'c'=>PRIV,'u'=>PRIV,'d'=>['Admin']],
+   'dde_documentos'=>['l'=>'Documentos generados','title'=>['plantilla_nombre'],'f'=>[
+      'plantilla_nombre'=>$s('Plantilla',80),'coleccion'=>$s('Colección',40),'registro_id'=>$i('Registro',0,1000000),
+      'contenido'=>$x('Contenido (HTML)',100000),'generado_por'=>$s('Generado por',120),'fecha'=>$d('Fecha')],
+      'r'=>P('all','all','','','',''),'c'=>[],'u'=>[],'d'=>['Admin']],
+   'dde_importaciones'=>['l'=>'Importaciones','title'=>['archivo'],'f'=>[
+      'coleccion'=>$s('Colección',40),'archivo'=>$s('Archivo',120),'modo'=>$en('Modo',['crear_actualizar','solo_crear','solo_actualizar','usuarios'],'crear_actualizar'),
+      'filas_total'=>$i('Filas',0,100000),'filas_creadas'=>$i('Creadas',0,100000),'filas_actualizadas'=>$i('Actualizadas',0,100000),
+      'filas_omitidas'=>$i('Omitidas',0,100000),'filas_error'=>$i('Con error',0,100000),'detalle'=>$x('Detalle (para revertir)',2000000),
+      'estado'=>$en('Estado',['Completada','Revertida'],'Completada'),'fecha'=>$d('Fecha'),'usuario'=>$s('Usuario',120)],
+      'r'=>P('all','all','','','',''),'c'=>[],'u'=>[],'d'=>[]],
   ];
   traducir_esquema($S);
   return $S;
@@ -3058,6 +3073,15 @@ function rec_delete(string $col,int $id,array $u):void{
       foreach([['pertenencias','grupo_id','pertenencia(s)'],['lista_espera','grupo_id','persona(s) en lista de espera'],['asistencias','grupo_id','asistencia(s)'],['tareas','grupo_id','tarea(s)'],['economia','grupo_id','movimiento(s) de economía'],['subvenciones','grupo_id','subvención(es)'],['proyectos','grupo_id','proyecto(s)']] as $ck){ $n=$cntG($ck[0],$ck[1]); if($n) $parts[]=$n.' '.$ck[2]; }
       $nRes=0; $actIds=[]; foreach(array_merge(rec_all('actividades'),rec_all('actividades',true)) as $ar) if($inIds((array)($ar['data']['grupos']??[]),$id)) $actIds[]=(int)$ar['id']; foreach(array_merge(rec_all('reservas'),rec_all('reservas',true)) as $r) if(in_array((int)($r['data']['actividad_id']??0),$actIds,true)) $nRes++; if($nRes) $parts[]=$nRes.' reserva(s) en sus actividades';
       $nDoc=0; foreach(rec_all('documentos') as $r) if(($r['data']['entidad']??'')==='Grupo'&&(int)($r['data']['entidad_id']??0)===$id) $nDoc++; if($nDoc) $parts[]=$nDoc.' documento(s)';
+      /* FINAL7 (revisión commit 1edf94e): $actIds ya incluye las actividades
+         del grupo en papelera, pero solo se revisaban sus reservas. Una
+         actividad eliminada conserva historia: horas, tareas, movimientos,
+         documentos y asistencias que no apuntan ya al grupo. Se cuentan
+         activas y en papelera. Una actividad eliminada SIN ninguna
+         dependencia no bloquea: no hay trazabilidad que perder. */
+      foreach([['horas','actividad_id','hora(s)'],['tareas','actividad_id','tarea(s)'],['economia','actividad_id','movimiento(s) de economía']] as $ck){ $nH=0; foreach(array_merge(rec_all($ck[0]),rec_all($ck[0],true)) as $r) if(in_array((int)($r['data'][$ck[1]]??0),$actIds,true)) $nH++; if($nH) $parts[]=$nH.' '.$ck[2].' en sus actividades (incluidas las eliminadas)'; }
+      $nAsH=0; foreach(array_merge(rec_all('asistencias'),rec_all('asistencias',true)) as $r) if(in_array((int)($r['data']['actividad_id']??0),$actIds,true)&&(int)($r['data']['grupo_id']??0)!==$id) $nAsH++; if($nAsH) $parts[]=$nAsH.' asistencia(s) en sus actividades (incluidas las eliminadas)';
+      $nDocH=0; foreach(array_merge(rec_all('documentos'),rec_all('documentos',true)) as $r) if(($r['data']['entidad']??'')==='Actividad'&&in_array((int)($r['data']['entidad_id']??0),$actIds,true)) $nDocH++; if($nDocH) $parts[]=$nDocH.' documento(s) en sus actividades (incluidas las eliminadas)';
       if($parts) fail('No se puede eliminar este grupo: tiene '.implode(', ',$parts).'. Para conservar las vinculaciones, dale de baja (estado Inactivo) en lugar de eliminarlo.',422);
     }
     $changes=[]; $seen=[];
@@ -5563,11 +5587,345 @@ function cli(array $argv):void{
   else echo "Uso: php api.php cron|cleanup|backup\n";
 }
 
+/* ===== 26. DDE: Datos y documentos (importar, exportar, plantillas) ===== */
+/* El DDE vive DENTRO de este monolito (como todo en GestGam): sin archivos
+   dde.php/dde.js sueltos que se puedan quedar sin subir y dejar la app en 500.
+   Las colecciones dde_* viven en `records` como cualquier otra: no hay
+   tablas nuevas ni cambios en migrate(). */
+const DDE_COLS=['socios','voluntarios','grupos','actividades','contactos','entidades','pertenencias','pagos','donativos','facturas','proyectos','subvenciones','eventos'];
+function dde_dedupe(string $col):array{
+  return ['socios'=>['dni','email'],'voluntarios'=>['email'],'grupos'=>['nombre'],'actividades'=>['titulo'],'contactos'=>['email'],'entidades'=>['nombre'],'pertenencias'=>['grupo_id','socio_id'],'pagos'=>['socio_id','concepto','vencimiento'],'donativos'=>['donante_email','fecha','importe'],'facturas'=>['serie','numero'],'proyectos'=>['titulo'],'subvenciones'=>['nombre'],'eventos'=>['nombre']][$col]??[];
+}
+function dde_key(array $d,array $keys):string{
+  $parts=[]; foreach($keys as $k){ $v=trim((string)($d[$k]??'')); if($v==='') return ''; $parts[]=mb_strtolower($v); }
+  return implode('|',$parts);
+}
+function dde_csv_parse(string $txt):array{
+  $txt=str_replace(["\r\n","\r"],"\n",$txt);
+  if(str_starts_with($txt,"\xEF\xBB\xBF")) $txt=substr($txt,3);
+  $lines=array_values(array_filter(explode("\n",$txt),fn($l)=>trim($l)!==''));
+  if(!$lines) fail('El archivo está vacío',422);
+  $first=$lines[0];
+  $delim=(substr_count($first,';')>=substr_count($first,','))?';':',';
+  $cols=array_map(fn($c)=>trim($c),str_getcsv($first,$delim));
+  if(!$cols||$cols[0]==='') fail('El archivo no tiene cabecera',422);
+  $rows=[];
+  foreach(array_slice($lines,1) as $ln){ $vals=str_getcsv($ln,$delim); $r=[]; foreach($cols as $i=>$c) $r[$c]=$vals[$i]??''; $rows[]=$r; }
+  return [$cols,$rows];
+}
+function dde_xlsx_parse(string $bin):array{
+  if(!class_exists('ZipArchive')) fail('Este servidor no tiene la extensión ZIP de PHP: exporta a CSV o pide que la activen.',422);
+  $tmp=tempnam(sys_get_temp_dir(),'ggx'); file_put_contents($tmp,$bin);
+  $z=new ZipArchive(); if($z->open($tmp)!==true){ @unlink($tmp); fail('El archivo XLSX no se puede abrir',422); }
+  $ss=[]; $sxml=$z->getFromName('xl/sharedStrings.xml');
+  if($sxml!==false){ $x=simplexml_load_string($sxml); if($x!==false) foreach($x->si as $si){ $t=''; foreach($si->t as $tt) $t.=(string)$tt; $ss[]=$t; } }
+  $dateStyles=[]; $styles=$z->getFromName('xl/styles.xml');
+  if($styles!==false){ $sx=simplexml_load_string($styles); if($sx!==false){
+    $custom=[]; if(isset($sx->numFmts)) foreach($sx->numFmts->numFmt as $nf){ $code=strtolower((string)$nf['formatCode']); if(str_contains($code,'y')||str_contains($code,'d')) $custom[(int)$nf['numFmtId']]=1; }
+    $built=[14,15,16,17,22,27,28,29,30,31,32,33,34,35,36,45,46,47,50,57,165,166,167,168,169];
+    if(isset($sx->cellXfs)) foreach($sx->cellXfs->xf as $i=>$xf){ $id=(int)$xf['numFmtId']; if(in_array($id,$built,true)||isset($custom[$id])) $dateStyles[(int)$i]=1; }
+  } }
+  $sheet=$z->getFromName('xl/worksheets/sheet1.xml'); $z->close(); @unlink($tmp);
+  if($sheet===false) fail('El XLSX no tiene hoja 1',422);
+  $x=simplexml_load_string($sheet); if($x===false) fail('El XLSX no se puede leer',422);
+  $grid=[];
+  foreach($x->sheetData->row as $row){ $n=(int)$row['r']; $grid[$n]=[];
+    foreach($row->c as $c){ $ref=(string)$c['r']; $col=''; $i=0; while($i<strlen($ref)&&ctype_alpha($ref[$i])){ $col.=$ref[$i]; $i++; }
+      $v=(string)($c->v??''); $t=(string)($c['t']??''); $s=(int)($c['s']??0);
+      if($t==='s') $v=$ss[(int)$v]??'';
+      elseif($t==='inlineStr'){ $v=''; foreach($c->is->t as $tt) $v.=(string)$tt; }
+      elseif($t==='b') $v=$v==='1'?'1':'0';
+      elseif($t===''&&is_numeric($v)&&isset($dateStyles[$s])){ $ser=(float)$v; if($ser>=1) $v=date('Y-m-d',(int)round(($ser-25569)*86400)); elseif($ser>0) $v=sprintf('%02d:%02d',(int)floor($ser*24),(int)round((($ser*24)%1)*60)); }
+      $grid[$n][$col]=$v;
+    }
+  }
+  if(!isset($grid[1])||!$grid[1]) fail('El XLSX no tiene cabecera',422);
+  $cols=[]; $letterToIdx=[];
+  foreach($grid[1] as $letter=>$h){ $h=trim((string)$h); if($h==='') continue; $cols[]=$h; $letterToIdx[$letter]=$h; }
+  $rows=[];
+  foreach($grid as $n=>$g){ if($n===1) continue; $r=[]; foreach($letterToIdx as $letter=>$h) $r[$h]=$g[$letter]??''; if(array_filter($r,fn($v)=>trim((string)$v)!=='')) $rows[]=$r; }
+  return [$cols,$rows];
+}
+function dde_parse_upload(array $in):array{
+  $nombre=(string)($in['nombre']??'archivo');
+  $b64=(string)($in['contenido']??'');
+  if($b64==='') fail('Envía el contenido del archivo',422);
+  $bin=base64_decode($b64,true); if($bin===false) fail('El contenido no es base64 válido',422);
+  if(strlen($bin)>1048576) fail('El archivo es demasiado grande (máx. 1 MB)',413);
+  $ext=strtolower(pathinfo($nombre,PATHINFO_EXTENSION));
+  if($ext==='csv') return dde_csv_parse($bin);
+  if($ext==='xlsx') return dde_xlsx_parse($bin);
+  fail('Formato no soportado: usa CSV o XLSX',422);
+}
+function dde_row_map(array $row,array $mapeo):array{
+  $out=[]; foreach($mapeo as $fc=>$f){ if(is_string($fc)&&is_string($f)&&$f!==''&&array_key_exists($fc,$row)) $out[$f]=$row[$fc]; }
+  return $out;
+}
+function dde_fecha_larga(string $f):string{
+  $meses=['','enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  if(!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/',$f,$m)) return $f;
+  return ((int)$m[3]).' de '.$meses[(int)$m[2]].' de '.$m[1];
+}
+function dde_lineas_factura(int $fid):string{
+  $trs='';
+  foreach(rec_all('factura_lineas') as $x){ if((int)($x['data']['factura_id']??0)!==$fid) continue; $d=$x['data'];
+    $trs.='<tr><td>'.htmlspecialchars((string)($d['descripcion']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.htmlspecialchars((string)($d['cantidad']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.htmlspecialchars((string)($d['precio']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.htmlspecialchars((string)($d['importe']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td></tr>'; }
+  if($trs==='') return '';
+  return '<table><thead><tr><th>Descripción</th><th>Cantidad</th><th>Precio</th><th>Importe</th></tr></thead><tbody>'.$trs.'</tbody></table>';
+}
+function dde_ctx(string $col,?int $id):array{
+  $ctx=['fecha'=>date('Y-m-d'),'fecha_larga'=>dde_fecha_larga(date('Y-m-d')),'ejercicio'=>date('Y'),
+    'org.nombre'=>(string)setting('org_nombre','Asociación'),'org.email'=>(string)setting('mail_from',''),
+    'org.direccion'=>(string)setting('org_direccion',''),'org.nif'=>(string)setting('org_nif','')];
+  if($id!==null){ $r=rec_get($col,$id); if($r){ $d=$r['data'];
+    foreach($d as $k=>$v) $ctx[$k]=is_array($v)?implode(', ',$v):$v;
+    $S=schema()[$col]??[];
+    foreach(($S['f']??[]) as $k=>$sp){ if(($sp['t']??'')==='ref'&&!empty($d[$k])){ $tgt=rec_get($sp['c'],(int)$d[$k]); if($tgt){ $sing=rtrim($sp['c'],'s'); foreach($tgt['data'] as $kk=>$vv) $ctx[$sing.'.'.$kk]=is_array($vv)?implode(', ',$vv):$vv; } } }
+    if($col==='facturas') $ctx['lineas']=dde_lineas_factura($id);
+  } }
+  return $ctx;
+}
+function dde_render(string $html,array $ctx,array &$vacias):string{
+  $vacias=[];
+  return preg_replace_callback('/\{\{\s*([a-z_][a-z0-9_.]*)\s*\}\}/i',function($m) use($ctx,&$vacias){
+    $k=$m[1]; if(!array_key_exists($k,$ctx)){ $vacias[]=$k; return ''; }
+    if($k==='lineas') return (string)$ctx[$k];
+    return htmlspecialchars((string)$ctx[$k],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+  },$html);
+}
+function dde_default_templates():array{
+  return [
+    ['nombre'=>'Certificado de socio','coleccion'=>'socios','orientacion'=>'Vertical','contenido'=>'<h1>Certificado</h1><p>{{org.nombre}} certifica que <strong>{{nombre}} {{apellidos}}</strong> es socio/a de la entidad.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
+    ['nombre'=>'Carta de bienvenida','coleccion'=>'socios','orientacion'=>'Vertical','contenido'=>'<h1>Bienvenido/a, {{nombre}}</h1><p>Nos alegra tenerte en {{org.nombre}}. Tu alta es del {{fecha_alta}}.</p><p>Si tienes dudas, escríbenos a {{org.email}}.</p>'],
+    ['nombre'=>'Certificado de voluntariado','coleccion'=>'voluntarios','orientacion'=>'Vertical','contenido'=>'<h1>Certificado de voluntariado</h1><p>{{org.nombre}} certifica que <strong>{{nombre}} {{apellidos}}</strong> colabora como voluntario/a de la entidad.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
+    ['nombre'=>'Recibo de donativo','coleccion'=>'donativos','orientacion'=>'Vertical','contenido'=>'<h1>Recibo de donativo</h1><p>{{org.nombre}} ha recibido de <strong>{{donante_nombre}}</strong> la cantidad de <strong>{{importe}} €</strong> el {{fecha}}.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
+    ['nombre'=>'Factura simple','coleccion'=>'facturas','orientacion'=>'Vertical','contenido'=>'<h1>Factura {{serie}}{{numero}}</h1><p>Cliente: {{cliente_nombre}} · Fecha: {{fecha}}</p>{{lineas}}<p><strong>Total: {{total}} €</strong></p>'],
+  ];
+}
+function dde_seed_defaults():void{
+  $have=[]; foreach(rec_all('dde_plantillas') as $r) $have[(string)($r['data']['nombre']??'')]=$r;
+  foreach(dde_default_templates() as $t){
+    if(isset($have[$t['nombre']])) continue;
+    $d=['nombre'=>$t['nombre'],'coleccion'=>$t['coleccion'],'contenido'=>$t['contenido'],'orientacion'=>$t['orientacion'],'estado'=>'Activa','grupo_id'=>0,'version'=>1];
+    $id=insert_rec('dde_plantillas',$d,null);
+    $d['grupo_id']=$id; q('UPDATE records SET data=? WHERE col=? AND id=?',[je($d),'dde_plantillas',$id]);
+  }
+}
+function dde_export_val($v):string{ if(is_array($v)) return implode(', ',$v); if($v===true) return 'Sí'; if($v===false) return 'No'; if($v===null) return ''; return (string)$v; }
+function dde_export_xml(array $rows,string $col,array $fields):string{
+  $o='<?xml version="1.0" encoding="UTF-8"?>'."\n".'<gestgam coleccion="'.htmlspecialchars($col,ENT_QUOTES,'UTF-8').'">'."\n";
+  foreach($rows as $d){ $o.='  <registro>'."\n"; foreach($fields as $f){ $tag=str_replace('-','_',$f); $o.='    <'.$tag.'>'.htmlspecialchars(dde_export_val($d[$f]??''),ENT_QUOTES,'UTF-8').'</'.$tag.'>'."\n"; } $o.='  </registro>'."\n"; }
+  return $o.'</gestgam>'."\n";
+}
+function dde_export_xlsx(array $rows,array $fields,array $labels):string{
+  $strs=[]; $idx=[]; $add=function($v) use(&$strs,&$idx){ $v=(string)$v; if(!isset($idx[$v])){ $idx[$v]=count($strs); $strs[]=$v; } return $idx[$v]; };
+  $cells=[]; $head=[]; foreach($fields as $f) $head[]=$add($labels[$f]??$f); $cells[]=$head;
+  foreach($rows as $d){ $row=[]; foreach($fields as $f) $row[]=$add(dde_export_val($d[$f]??'')); $cells[]=$row; }
+  $colLetter=function($i){ $s=''; $i++; while($i>0){ $m=($i-1)%26; $s=chr(65+$m).$s; $i=(int)(($i-1)/26); } return $s; };
+  $sheetRows='';
+  foreach($cells as $ri=>$row){ $sheetRows.='<row r="'.($ri+1).'">'; foreach($row as $ci=>$v) $sheetRows.='<c r="'.$colLetter($ci).($ri+1).'" t="s"><v>'.$v.'</v></c>'; $sheetRows.='</row>'; }
+  $ss=''; foreach($strs as $s) $ss.='<si><t xml:space="preserve">'.htmlspecialchars($s,ENT_QUOTES,'UTF-8').'</t></si>';
+  $zip=new ZipArchive(); $tmp=tempnam(sys_get_temp_dir(),'ggx'); $zip->open($tmp,ZipArchive::CREATE|ZipArchive::OVERWRITE);
+  $zip->addFromString('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>');
+  $zip->addFromString('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  $zip->addFromString('xl/workbook.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Hoja1" sheetId="1" r:id="rId1"/></sheets></workbook>');
+  $zip->addFromString('xl/_rels/workbook.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>');
+  $zip->addFromString('xl/worksheets/sheet1.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'.$sheetRows.'</sheetData></worksheet>');
+  $zip->addFromString('xl/sharedStrings.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="'.count($strs).'" uniqueCount="'.count($strs).'">'.$ss.'</sst>');
+  $zip->close(); $out=(string)file_get_contents($tmp); @unlink($tmp); return $out;
+}
+function a_dde_export(array $in,array $u){
+  $col=(string)($in['col']??''); $S=schema()[$col]??fail('Colección desconocida',404);
+  if(!in_array($col,DDE_COLS,true)) fail('Esta colección no se puede exportar',422);
+  $scope=read_scope($col,$u); if($scope==='') fail('No tienes acceso a esta sección',403);
+  $formato=strtolower((string)($in['formato']??'csv')); if(!in_array($formato,['csv','xlsx','xml','json'],true)) fail('Formato no válido',422);
+  $qs=mb_strtolower(trim((string)($in['q']??'')));
+  $rows=[]; foreach(rec_all($col) as $r){ if(!can_see($col,$r,$u,$scope)) continue; $d=project($col,$r,$u); if($qs!==''&&strpos(mb_strtolower(je($d)),$qs)===false) continue; $rows[]=$d; }
+  $fields=array_keys($S['f']); $labels=[]; foreach($fields as $f) $labels[$f]=$S['f'][$f]['l']??$f;
+  $nombre='gestgam-'.$col.'-'.date('Ymd-His');
+  audit('dde_export',$col,null,['formato'=>$formato,'n'=>count($rows)],$u);
+  if($formato==='csv'){ header('Content-Type: text/csv; charset=utf-8'); header('Content-Disposition: attachment; filename="'.$nombre.'.csv"'); header('X-Content-Type-Options: nosniff'); echo "\xEF\xBB\xBF"; $fh=fopen('php://output','w'); fputcsv($fh,array_values($labels),';'); foreach($rows as $d){ $o=[]; foreach($fields as $f) $o[]=dde_export_val($d[$f]??''); fputcsv($fh,$o,';'); } fclose($fh); exit; }
+  if($formato==='xlsx'){ if(!class_exists('ZipArchive')) fail('Este servidor no tiene la extensión ZIP de PHP: exporta a CSV o pide que la activen.',422); header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); header('Content-Disposition: attachment; filename="'.$nombre.'.xlsx"'); header('X-Content-Type-Options: nosniff'); echo dde_export_xlsx($rows,$fields,$labels); exit; }
+  if($formato==='xml'){ header('Content-Type: application/xml; charset=utf-8'); header('Content-Disposition: attachment; filename="'.$nombre.'.xml"'); header('X-Content-Type-Options: nosniff'); echo dde_export_xml($rows,$col,$fields); exit; }
+  header('Content-Type: application/json; charset=utf-8'); header('Content-Disposition: attachment; filename="'.$nombre.'.json"'); header('X-Content-Type-Options: nosniff'); echo je(['col'=>$col,'generado'=>date('c'),'rows'=>$rows]); exit;
+}
+function a_dde_import_preview(array $in,array $u){
+  need($u,PRIV);
+  $col=(string)($in['col']??''); $S=schema()[$col]??fail('Colección desconocida',404);
+  if(!in_array($col,DDE_COLS,true)) fail('Esta colección no se puede importar',422);
+  [$cols,$rows]=dde_parse_upload($in);
+  $mapeo=$in['mapeo']??[];
+  $campos=[]; foreach($S['f'] as $k=>$sp) $campos[]=['k'=>$k,'l'=>$sp['l']??$k,'t'=>$sp['t']??'s'];
+  $dup=0; $dupRows=[];
+  if(is_array($mapeo)&&$mapeo){ $keys=dde_dedupe($col);
+    if($keys){ $seen=[]; foreach(rec_all($col) as $r){ $kk=dde_key($r['data'],$keys); if($kk!=='') $seen[$kk]=1; }
+      foreach($rows as $i=>$row){ $raw=dde_row_map($row,$mapeo); $kk=dde_key($raw,$keys); if($kk!==''&&isset($seen[$kk])){ $dup++; $dupRows[]=$i+1; } } } }
+  return ['columnas'=>$cols,'campos'=>$campos,'muestra'=>array_slice($rows,0,5),'total'=>count($rows),'duplicados'=>$dup,'filas_duplicadas'=>$dupRows];
+}
+function dde_revert_cambios(array $cambios):int{
+  $n=0;
+  foreach(array_reverse($cambios) as $c){
+    if(($c['op']??'')==='crear'){ q('UPDATE records SET deleted_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),(string)$c['col'],(int)$c['id']]); $n++; }
+    elseif(($c['op']??'')==='actualizar'){ $r=rec_get((string)$c['col'],(int)$c['id'],true); if($r&&isset($c['prev'])){ q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($c['prev']),time(),(string)$c['col'],(int)$c['id']]); $n++; } }
+    elseif(($c['op']??'')==='crear_usuario'){ q('UPDATE users SET estado=?,token_hash=NULL,token_exp=NULL WHERE id=? AND estado=? AND last_login IS NULL',['Bloqueado',(int)$c['id'],'Pendiente']); $n++; }
+  }
+  return $n;
+}
+function a_dde_import_commit(array $in,array $u){
+  need($u,PRIV);
+  $col=(string)($in['col']??''); $S=schema()[$col]??fail('Colección desconocida',404);
+  if(!in_array($col,DDE_COLS,true)) fail('Esta colección no se puede importar',422);
+  $mapeo=$in['mapeo']??[]; if(!is_array($mapeo)||!$mapeo) fail('Indica el mapeo de columnas',422);
+  $modo=(string)($in['modo']??'crear_actualizar'); if(!in_array($modo,['crear_actualizar','solo_crear','solo_actualizar'],true)) fail('Modo no válido',422);
+  $omitir=!empty($in['omitir_errores']);
+  [$cols,$rows]=dde_parse_upload($in);
+  if(count($rows)>1000) fail('Máximo 1000 filas por importación',422);
+  $keys=dde_dedupe($col);
+  $seen=[]; foreach(rec_all($col) as $r){ $kk=dde_key($r['data'],$keys); if($kk!=='') $seen[$kk]=$r; }
+  $cre=0;$act=0;$omi=0;$errs=[];$cambios=[];
+  foreach($rows as $i=>$row){
+    $n=$i+1;
+    try{
+      $raw=dde_row_map($row,$mapeo);
+      $raw=array_intersect_key($raw,$S['f']);
+      $kk=dde_key($raw,$keys);
+      $ex=($kk!==''&&isset($seen[$kk]))?$seen[$kk]:null;
+      if($ex&&$modo==='solo_crear'){ $omi++; continue; }
+      if(!$ex&&$modo==='solo_actualizar'){ $omi++; continue; }
+      if($ex){
+        $raw=array_filter($raw,fn($v)=>$v!==''&&$v!==null);
+        $prev=$ex['data'];
+        $res=rec_write($col,'update',(int)$ex['id'],$raw,$u);
+        if((int)($res['version']??0)>(int)($ex['version']??0)){ $act++; $cambios[]=['op'=>'actualizar','col'=>$col,'id'=>(int)$ex['id'],'prev'=>$prev]; }
+        else $omi++;
+      } else {
+        $res=rec_write($col,'create',null,$raw,$u);
+        $cre++; $cambios[]=['op'=>'crear','col'=>$col,'id'=>(int)$res['id']];
+        $kk2=dde_key($raw,$keys); if($kk2!=='') $seen[$kk2]=['id'=>(int)$res['id'],'data'=>$raw,'version'=>(int)($res['version']??1)];
+      }
+    }catch(ApiError $e){ $errs[]=['fila'=>$n,'error'=>$e->getMessage()]; }
+  }
+  if($errs&&!$omitir){ dde_revert_cambios($cambios); return ['importacion'=>null,'creadas'=>0,'actualizadas'=>0,'omitidas'=>0,'errores'=>$errs,'guardado'=>false]; }
+  $imp=null;
+  tx(function() use($col,$in,$rows,$cre,$act,$omi,$errs,$cambios,$u,&$imp){
+    $d=['coleccion'=>$col,'archivo'=>(string)($in['nombre']??'archivo'),'modo'=>$modo,'filas_total'=>count($rows),'filas_creadas'=>$cre,'filas_actualizadas'=>$act,'filas_omitidas'=>$omi,'filas_error'=>count($errs),'detalle'=>je($cambios),'estado'=>'Completada','fecha'=>date('Y-m-d'),'usuario'=>(string)($u['email']??'')];
+    $imp=insert_rec('dde_importaciones',$d,(int)($u['id']??0));
+    audit('dde_import',$col,null,['importacion'=>$imp,'creadas'=>$cre,'actualizadas'=>$act,'errores'=>count($errs)],$u);
+  });
+  return ['importacion'=>$imp,'creadas'=>$cre,'actualizadas'=>$act,'omitidas'=>$omi,'errores'=>$errs,'guardado'=>true];
+}
+function a_dde_import_revert(array $in,array $u){
+  need($u,['Admin']);
+  $id=(int)($in['id']??0); $r=rec_get('dde_importaciones',$id); if(!$r) fail('Importación no encontrada',404);
+  if(($r['data']['estado']??'')!=='Completada') fail('Esta importación ya está revertida',422);
+  $cambios=jd((string)($r['data']['detalle']??'[]'))?:[];
+  tx(function() use($r,$cambios,$u){
+    dde_revert_cambios($cambios);
+    $d=$r['data']; $d['estado']='Revertida';
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_importaciones',(int)$r['id']]);
+    audit('dde_import_revert','dde_importaciones',(int)$r['id'],['cambios'=>count($cambios)],$u);
+  });
+  return ['revertidos'=>count($cambios)];
+}
+function a_dde_plantilla_preview(array $in,array $u){
+  need($u,PRIV);
+  $col=(string)($in['coleccion']??''); if(!in_array($col,DDE_COLS,true)) fail('Colección no válida',422);
+  $rid=isset($in['registro_id'])&&$in['registro_id']!==''?(int)$in['registro_id']:null;
+  $ctx=dde_ctx($col,$rid);
+  $vacias=[]; $html=dde_render((string)($in['contenido']??''),$ctx,$vacias);
+  return ['html'=>$html,'vacias'=>$vacias];
+}
+function a_dde_generar(array $in,array $u){
+  need($u,PRIV);
+  $tid=(int)($in['plantilla_id']??0); $tpl=rec_get('dde_plantillas',$tid); if(!$tpl) fail('Plantilla no encontrada',404);
+  $col=(string)($in['coleccion']??($tpl['data']['coleccion']??'')); if(!in_array($col,DDE_COLS,true)) fail('Colección no válida',422);
+  $rid=(int)($in['registro_id']??0); if(!$rid) fail('Elige el registro',422);
+  $rec=rec_get($col,$rid); if(!$rec) fail('Registro no encontrado',404);
+  $scope=read_scope($col,$u); if(!can_see($col,$rec,$u,$scope)) fail('No tienes acceso a este registro',403);
+  $ctx=dde_ctx($col,$rid); $vacias=[]; $html=dde_render((string)($tpl['data']['contenido']??''),$ctx,$vacias);
+  $id=0; tx(function() use($tpl,$col,$rid,$html,$u,&$id){ $id=insert_rec('dde_documentos',['plantilla_nombre'=>(string)($tpl['data']['nombre']??''),'coleccion'=>$col,'registro_id'=>$rid,'contenido'=>$html,'generado_por'=>(string)($u['email']??''),'fecha'=>date('Y-m-d')],(int)($u['id']??0)); audit('dde_generar','dde_documentos',$id,['plantilla'=>(int)$tpl['id'],'registro'=>$rid],$u); });
+  return ['id'=>$id,'html'=>$html,'vacias'=>$vacias];
+}
+function a_dde_plantilla_version(array $in,array $u){
+  need($u,PRIV);
+  $id=(int)($in['id']??0); $old=rec_get('dde_plantillas',$id); if(!$old) fail('Plantilla no encontrada',404);
+  $cont=(string)($in['contenido']??''); if(trim($cont)==='') fail('El contenido no puede estar vacío',422);
+  $gid=(int)($old['data']['grupo_id']??0); if($gid<=0) $gid=$id;
+  $newId=0;
+  tx(function() use($old,$gid,$cont,$in,$u,&$newId){
+    $d=$old['data']; $d['grupo_id']=$gid; $d['estado']='Histórica';
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_plantillas',(int)$old['id']]);
+    $nd=$old['data']; $nd['grupo_id']=$gid; $nd['estado']='Activa'; $nd['version']=(int)($old['data']['version']??1)+1; $nd['contenido']=$cont;
+    if(isset($in['nombre'])&&trim((string)$in['nombre'])!=='') $nd['nombre']=trim((string)$in['nombre']);
+    if(isset($in['orientacion'])&&in_array($in['orientacion'],['Vertical','Horizontal'],true)) $nd['orientacion']=$in['orientacion'];
+    $newId=insert_rec('dde_plantillas',$nd,(int)($u['id']??0));
+    audit('dde_plantilla_version','dde_plantillas',$newId,['anterior'=>(int)$old['id'],'grupo'=>$gid],$u);
+  });
+  return ['id'=>$newId];
+}
+function a_dde_plantillas_defecto(array $in,array $u){
+  need($u,PRIV); $antes=count(rec_all('dde_plantillas')); dde_seed_defaults(); $despues=count(rec_all('dde_plantillas'));
+  return ['creadas'=>$despues-$antes];
+}
+function dde_usuarios_map(array $row,array $mapeo):array{
+  $out=[]; foreach($mapeo as $fc=>$f){ if(is_string($fc)&&is_string($f)&&$f!==''&&!in_array($f,['password','contraseña','pass_hash','pass'],true)&&array_key_exists($fc,$row)) $out[$f]=$row[$fc]; }
+  return $out;
+}
+function dde_usuarios_validar(array $raw):array{
+  $nombre=trim((string)($raw['nombre']??'')); if($nombre==='') fail('Falta el nombre',422);
+  $email=strtolower(trim((string)($raw['email']??''))); if(!filter_var($email,FILTER_VALIDATE_EMAIL)) fail('Email no válido: '.$email,422);
+  $roles=$raw['roles']??[]; if(is_string($roles)) $roles=array_values(array_filter(array_map('trim',explode(',',$roles))));
+  if(!is_array($roles)||!$roles) $roles=['Lector'];
+  foreach($roles as $r) if(!in_array($r,ROLES,true)) fail('Rol no válido: '.$r,422);
+  return [$nombre,$email,array_values(array_unique($roles))];
+}
+function a_dde_import_usuarios_preview(array $in,array $u){
+  need($u,['Admin']);
+  [$cols,$rows]=dde_parse_upload($in);
+  $mapeo=$in['mapeo']??[]; $existe=[]; $dup=0;
+  $emails=[]; foreach(qa('SELECT email FROM users') as $x) $emails[strtolower((string)$x['email'])]=1;
+  if(is_array($mapeo)&&$mapeo){ foreach($rows as $i=>$row){ try{ [$n,$e,$r]=dde_usuarios_validar(dde_usuarios_map($row,$mapeo)); if(isset($emails[$e])){ $dup++; $existe[]=$i+1; } }catch(ApiError $e){} } }
+  return ['columnas'=>$cols,'muestra'=>array_slice($rows,0,5),'total'=>count($rows),'ya_existen'=>$dup,'filas_existentes'=>$existe];
+}
+function a_dde_import_usuarios_commit(array $in,array $u){
+  need($u,['Admin']); reauth($u,$in);
+  [$cols,$rows]=dde_parse_upload($in);
+  if(count($rows)>1000) fail('Máximo 1000 filas por importación',422);
+  $mapeo=$in['mapeo']??[]; if(!is_array($mapeo)||!$mapeo) fail('Indica el mapeo de columnas',422);
+  $omitir=!empty($in['omitir_errores']);
+  $emails=[]; foreach(qa('SELECT email FROM users') as $x) $emails[strtolower((string)$x['email'])]=1;
+  $valid=[]; $errs=[];
+  foreach($rows as $i=>$row){
+    try{ [$n,$e,$r]=dde_usuarios_validar(dde_usuarios_map($row,$mapeo));
+      if(isset($emails[$e])) fail('El usuario ya existe: '.$e,409);
+      $emails[$e]=1; $valid[]=[$n,$e,$r];
+    }catch(ApiError $e){ $errs[]=['fila'=>$i+1,'error'=>$e->getMessage()]; }
+  }
+  if($errs&&!$omitir) return ['creados'=>0,'invites'=>[],'errores'=>$errs,'guardado'=>false];
+  $invites=[]; $cambios=[];
+  tx(function() use($valid,$u,&$invites,&$cambios){
+    foreach($valid as [$n,$e,$r]){
+      q('INSERT INTO users(email,nombre,roles,estado,pass_hash,created_at,pw_changed_at) VALUES(?,?,?,?,?,?,?)',[$e,$n,je($r),'Pendiente',null,time(),time()]);
+      $uid=(int)qv('SELECT id FROM users WHERE email=?',[$e]);
+      $invites[]=['email'=>$e,'invite'=>new_token($uid)];
+      $cambios[]=['op'=>'crear_usuario','id'=>$uid];
+      audit('dde_import_usuarios','users',$uid,['email'=>$e,'roles'=>$r],$u);
+    }
+  });
+  $imp=0; tx(function() use($in,$rows,$valid,$errs,$cambios,$u,&$imp){
+    $d=['coleccion'=>'usuarios','archivo'=>(string)($in['nombre']??'archivo'),'modo'=>'usuarios','filas_total'=>count($rows),'filas_creadas'=>count($valid),'filas_actualizadas'=>0,'filas_omitidas'=>0,'filas_error'=>count($errs),'detalle'=>je($cambios),'estado'=>'Completada','fecha'=>date('Y-m-d'),'usuario'=>(string)($u['email']??'')];
+    $imp=insert_rec('dde_importaciones',$d,(int)($u['id']??0));
+  });
+  return ['importacion'=>$imp,'creados'=>count($valid),'invites'=>$invites,'errores'=>$errs,'guardado'=>true];
+}
+
 /* ---------- Enrutador ---------- */
 function routes():array{
   return [
   'login'=>['a_login','POST',false],'logout'=>['a_logout','POST',false],'set_password'=>['a_set_password','POST',false],'request_password_reset'=>['a_request_password_reset','POST',false],'public'=>['a_public','GET',false],
-  'me'=>['a_me','GET',true],'schema'=>['a_schema','GET',true],'change_password'=>['a_change_password','POST',true],
+  'me'=>['a_me','GET',true],'schema'=>['a_schema','GET',true],
+   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
+   'change_password'=>['a_change_password','POST',true],
   '2fa_setup'=>['a_2fa_setup','POST',true],'2fa_verify'=>['a_2fa_verify','POST',true],'2fa_disable'=>['a_2fa_disable','POST',true],
   'sessions'=>['a_sessions','GET',true],'session_revoke'=>['a_session_revoke','POST',true],
   'list'=>['a_list','GET',true],'get'=>['a_get','GET',true],'create'=>['a_create','POST',true],'update'=>['a_update','POST',true],'delete'=>['a_delete','POST',true],'restore'=>['a_restore','POST',true],

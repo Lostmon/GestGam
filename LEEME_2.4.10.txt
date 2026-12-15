@@ -1,0 +1,100 @@
+BojosXtu GestGam 2.4.10 — LEEME (FINAL5)
+========================================
+
+QUÉ ARREGLA ESTA VERSIÓN (FINAL5, 2026-12-15)
+---------------------------------------------
+Una actividad vinculada a grupos NO se puede borrar: se da de baja.
+Un grupo con actividades, usuarios o reservas NO se puede borrar:
+se da de baja. Motivo: el borrado hacía cascada (reservas de la
+actividad a la papelera) y limpiaba referencias (el grupo desaparecía
+de socios, voluntarios y actividades), perdiendo las vinculaciones.
+
+- Actividad: el borrado se bloquea si tiene grupos, voluntarios,
+  asistencias, reservas, horas, tareas, movimientos de economía o
+  documentos. El mensaje dice qué lo impide. La vía correcta es
+  Dar de baja: la actividad pasa a Cancelada y conserva todo.
+- Grupo: el borrado se bloquea si tiene actividades, socios,
+  voluntarios, pertenencias, lista de espera, asistencias, reservas
+  en sus actividades, tareas, movimientos de economía, subvenciones,
+  proyectos o documentos. La vía correcta es Dar de baja: el grupo
+  pasa a Inactivo, conserva todo y sus pertenencias activas se
+  finalizan con fecha de hoy (como hacía el borrado, pero sin
+  borrar nada).
+- Botón Dar de baja en la ficha de la actividad y del grupo (solo
+  Admin, con confirmación; desaparece si ya está dada de baja).
+- Un grupo o actividad SIN ninguna vinculación sí se puede borrar
+  como antes (papelera + restaurar).
+
+QUÉ ARREGLA ESTA VERSIÓN (FINAL4, auditoría de VeriFactu/SEPA del 2026-12-15)
+[STRIPPED 80 bytes] — VeriFactu (sin esto no se habilita el envío real):
+1) VF-01. La puerta del envío real exige ahora el manifiesto XSD
+   autenticado y completo (verificado_completo: con HMAC, sin legado,
+   sin errores). Un manifiesto legado sin HMAC ya no supera la puerta.
+2) VF-02. La subsanación genera Subsanacion y RechazoPrevio en el XML
+   del nuevo intento (solo cuando es S), con el motivo del rechazo en
+   el payload y en la auditoría. Antes el XML volvía a ser un alta
+   ordinaria.
+3) VF-03. La verificación de la cadena es obligatoria antes de crear
+   altas y anulaciones y antes de transmitir. Si la cadena está
+   comprometida, la operación se bloquea (409) y se audita con
+   verifactu_cadena_rota. La verificación manual sigue existiendo,
+   pero ya no es el único control.
+
+P1 — SEPA:
+4) SEPA-02. Confirmación explícita del cobro de una factura individual
+   (acción factura_sepa_cobrar + botón Confirmar cobro SEPA en el
+   historial). Marcar la factura como Pagada NO marca el mandato:
+   solo el cobro confirmado (o el cobro de remesa) hace que el
+   siguiente adeudo salga RCUR. Hay acción de devolución
+   (factura_sepa_devolver) que revierte el mandato si no queda ningún
+   cobro confirmado. Los cobros SEPA anteriores a este flag se
+   confirman con el cobro manual y el motivo.
+
+P2 — Robustecimiento:
+5) SEPA-03. La validación XSD de SEPA usaba $x en vez de $xml: la rama
+   nunca validaba. Ahora usa $xml con try/finally (restaura el modo
+   de errores de libxml) y LIBXML_NONET (sin acceso a red).
+6) SEPA-05. El cobro manual (remesas y facturas) exige motivo y
+   distingue el origen bancario del administrativo en la remesa, la
+   factura, el mandato y la auditoría. El botón Cobro manual de
+   remesas ya pide el motivo.
+7) Desglose fiscal: S2/N1/N2 exigen tipo y cuota 0; S3 ya no se
+   admite (la AEAT solo define S1/S2/N1/N2).
+8) verificar.php corregido: la línea 174 tenía interpolación
+   incorrecta de $man['hmac'] en una cadena de comillas dobles.
+   Ahora esa búsqueda es una cadena de comillas simples literal.
+9) Tests 252/253 actualizados a 2.4.10 (antes fallaban por versión)
+   y nuevo test_auditoria_254.php para FINAL4.
+
+QUÉ YA TRAÍA 2.4.10 (FINAL3)
+-----------------------------
+- Ciclo FRST/RCUR por huella de mandato SEPA (socio + referencia +
+  fecha + IBAN + esquema), con migración del flag legado, reversión
+  al devolver cobros y reinicio administrativo del mandato.
+- Desglose fiscal múltiple (hasta 20 entradas, S1/S2/N1/N2, cuota
+  S1 = base x tipo, suma de bases = base de la factura), congelado
+  en el payload y emitido como varios DetalleDesglose.
+- Tipo de factura fiscal F1/F2 explícito (vacío = inferir por
+  destinatario, por compatibilidad con facturas antiguas).
+- Instantánea de versión del sistema en el payload (actualizar
+  GestGam no cambia la versión declarada en registros históricos).
+- HMAC fail-closed en el manifiesto XSD, manifiesto legado
+  identificado, XML histórico inmutable, cola con revisión de
+  ambiguos, historial SEPA con el XML de cada generación.
+
+QUÉ NO SE PIERDE
+----------------
+Nada. Misma base de datos, mismos datos, mismos registros fiscales,
+misma cadena. Esta versión no añade ninguna migración nueva.
+
+CÓMO VERIFICAR
+--------------
+1) php verificar.php (debe salir todo OK).
+2) php test_auditoria_255.php (checks de FINAL5).
+3) En la app: abre una actividad con grupo > Eliminar: debe
+   bloquearse diciendo qué la vincula. Pulsa Dar de baja: pasa a
+   Cancelada y el grupo sigue vinculado. Igual con un grupo con
+   actividades o socios: Eliminar se bloquea, Dar de baja lo deja
+   Inactivo y finaliza sus pertenencias activas.
+4) VeriFactu: con un manifiesto legado sin HMAC, el envío real debe
+   bloquearse con manifiesto_no_verificado.

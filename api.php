@@ -3040,7 +3040,11 @@ function rec_delete(string $col,int $id,array $u):void{
       $d=$row['data']; $parts=[];
       $nG=count(array_filter(array_map('intval',(array)($d['grupos']??[])))); if($nG) $parts[]=$nG.' grupo(s)';
       $nV=count(array_filter(array_map('intval',(array)($d['voluntarios']??[])))); if($nV) $parts[]=$nV.' voluntario(s)';
-      $cntA=function(string $c,string $f) use($id){ $n=0; foreach(rec_all($c) as $r) if((int)($r['data'][$f]??0)===$id) $n++; return $n; };
+      /* FINAL6: «ha tenido» cuenta también la papelera: una reserva o
+         asistencia borrada sigue siendo historia de la actividad y no
+         debe permitir que se elimine. rec_all($c,true) devuelve solo
+         los registros en papelera. */
+      $cntA=function(string $c,string $f) use($id){ $n=0; foreach(rec_all($c) as $r) if((int)($r['data'][$f]??0)===$id) $n++; if(in_array($c,['asistencias','reservas'],true)) foreach(rec_all($c,true) as $r) if((int)($r['data'][$f]??0)===$id) $n++; return $n; };
       foreach([['asistencias','actividad_id','asistencia(s)'],['reservas','actividad_id','reserva(s)'],['horas','actividad_id','hora(s)'],['tareas','actividad_id','tarea(s)'],['economia','actividad_id','movimiento(s) de economía']] as $ck){ $n=$cntA($ck[0],$ck[1]); if($n) $parts[]=$n.' '.$ck[2]; }
       $nDoc=0; foreach(rec_all('documentos') as $r) if(($r['data']['entidad']??'')==='Actividad'&&(int)($r['data']['entidad_id']??0)===$id) $nDoc++; if($nDoc) $parts[]=$nDoc.' documento(s)';
       if($parts) fail('No se puede eliminar esta actividad: está vinculada a '.implode(', ',$parts).'. Para conservar las vinculaciones, dale de baja (estado Cancelada) en lugar de eliminarla.',422);
@@ -3050,9 +3054,9 @@ function rec_delete(string $col,int $id,array $u):void{
       $nAct=0; foreach(rec_all('actividades') as $r) if($inIds((array)($r['data']['grupos']??[]),$id)) $nAct++; if($nAct) $parts[]=$nAct.' actividad(es)';
       $nSoc=0; foreach(rec_all('socios') as $r) if($inIds((array)($r['data']['grupos']??[]),$id)) $nSoc++; if($nSoc) $parts[]=$nSoc.' socio(s)';
       $nVol=0; foreach(rec_all('voluntarios') as $r) if($inIds((array)($r['data']['grupos']??[]),$id)) $nVol++; if($nVol) $parts[]=$nVol.' voluntario(s)';
-      $cntG=function(string $c,string $f) use($id){ $n=0; foreach(rec_all($c) as $r) if((int)($r['data'][$f]??0)===$id) $n++; return $n; };
+      $cntG=function(string $c,string $f) use($id){ $n=0; foreach(rec_all($c) as $r) if((int)($r['data'][$f]??0)===$id) $n++; if($c==='asistencias') foreach(rec_all($c,true) as $r) if((int)($r['data'][$f]??0)===$id) $n++; return $n; };
       foreach([['pertenencias','grupo_id','pertenencia(s)'],['lista_espera','grupo_id','persona(s) en lista de espera'],['asistencias','grupo_id','asistencia(s)'],['tareas','grupo_id','tarea(s)'],['economia','grupo_id','movimiento(s) de economía'],['subvenciones','grupo_id','subvención(es)'],['proyectos','grupo_id','proyecto(s)']] as $ck){ $n=$cntG($ck[0],$ck[1]); if($n) $parts[]=$n.' '.$ck[2]; }
-      $nRes=0; foreach(rec_all('reservas') as $r){ $act=rec_get('actividades',(int)($r['data']['actividad_id']??0)); if($act&&$inIds((array)($act['data']['grupos']??[]),$id)) $nRes++; } if($nRes) $parts[]=$nRes.' reserva(s) en sus actividades';
+      $nRes=0; $actIds=[]; foreach(array_merge(rec_all('actividades'),rec_all('actividades',true)) as $ar) if($inIds((array)($ar['data']['grupos']??[]),$id)) $actIds[]=(int)$ar['id']; foreach(array_merge(rec_all('reservas'),rec_all('reservas',true)) as $r) if(in_array((int)($r['data']['actividad_id']??0),$actIds,true)) $nRes++; if($nRes) $parts[]=$nRes.' reserva(s) en sus actividades';
       $nDoc=0; foreach(rec_all('documentos') as $r) if(($r['data']['entidad']??'')==='Grupo'&&(int)($r['data']['entidad_id']??0)===$id) $nDoc++; if($nDoc) $parts[]=$nDoc.' documento(s)';
       if($parts) fail('No se puede eliminar este grupo: tiene '.implode(', ',$parts).'. Para conservar las vinculaciones, dale de baja (estado Inactivo) en lugar de eliminarlo.',422);
     }

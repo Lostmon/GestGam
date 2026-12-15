@@ -416,6 +416,7 @@ const CA={
   'Tipo':'Tipus',
   'Total':'Total',
   'Actividades del grupo':'Activitats del grup',
+  'abrir ficha':'obrir fitxa',
   'Al asignar un socio al grupo, aparece en la asistencia de las actividades del grupo.':'En assignar un soci al grup, apareix a l’assistència de les activitats del grup.',
   'Analizando…':'Analitzant…',
   'Anonimizado':'Anonimitzat',
@@ -657,7 +658,7 @@ const CA={
   'Justificante':'Justificant',
   'La copia restaurada NO incluía ':'La còpia restaurada NO incloïa ',
   'La papelera está vacía.':'La paperera és buida.',
-  'Las actividades se vinculan desde el campo «Actividades» del formulario de este grupo.':'Les activitats es vinculen des del camp «Activitats» del formulari d’aquest grup.',
+  'Las actividades se vinculan desde el campo «Actividades» del formulario de este grupo. Toca una actividad para abrir su ficha y darla de baja o eliminarla.':'Les activitats es vinculen des del camp «Activitats» del formulari d’aquest grup. Toca una activitat per obrir la seva fitxa i donar-la de baixa o eliminar-la.',
   'Las contraseñas no coinciden':'Les contrasenyes no coincideixen',
   'Las contraseñas no coinciden.':'Les contrasenyes no coincideixen.',
   'Las sesiones con horas generan el registro de horas automáticamente.':'Les sessions amb hores generen el registre d’hores automàticament.',
@@ -1658,10 +1659,10 @@ async function actividadesBox(gid){
   const list=h('div');
   async function load(){ try{const acts=(await api('list',{params:{col:'actividades',limit:500}})).rows;
     const mine=acts.filter(x=>(x.d.grupos||[]).includes(gid));
-    list.replaceChildren(...(mine.length?mine.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},x.d.titulo||''),h('span',{class:'muted'},' · '+rangoFechas(x.d))))):[h('p',{class:'muted'},'Este grupo aún no tiene actividades asignadas.')])); }
+    list.replaceChildren(...(mine.length?mine.map(x=>h('div',{class:'panel',role:'button',tabindex:0,'aria-label':(x.d.titulo||'')+', '+t('abrir ficha'),style:'cursor:pointer',onclick:e=>withBusy(e.currentTarget,async()=>{try{const g=await api('get',{params:{col:'actividades',id:x.id}});editRec('actividades',g.rec,load);}catch(er){toast(er.message,'err');}}),onkeydown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click();}}},h('div',{},h('b',{},x.d.titulo||''),h('span',{class:'muted'},' · '+rangoFechas(x.d)+(x.d.estado?' · '+x.d.estado:''))))):[h('p',{class:'muted'},'Este grupo aún no tiene actividades asignadas.')])); }
     catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));return;} }
   await load();
-  return h('div',{},h('h3',{},'Actividades del grupo'),list,h('p',{class:'hint'},'Las actividades se vinculan desde el campo «Actividades» del formulario de este grupo.'));
+  return h('div',{},h('h3',{},'Actividades del grupo'),list,h('p',{class:'hint'},'Las actividades se vinculan desde el campo «Actividades» del formulario de este grupo. Toca una actividad para abrir su ficha y darla de baja o eliminarla.'));
 }
 async function emailForm(to){
   const para=h('input',{type:'email',value:to||'',readOnly:!!to});

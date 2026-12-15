@@ -1,5 +1,21 @@
-BojosXtu GestGam 2.4.10 — LEEME (FINAL5)
+BojosXtu GestGam 2.4.10 — LEEME (FINAL6)
 ========================================
+
+QUÉ ARREGLA ESTA VERSIÓN (FINAL6, 2026-12-15)
+---------------------------------------------
+- En el grupo, pestaña «Actividades del grupo»: cada actividad es
+  una tarjeta clicable (con su estado) que abre su ficha. Desde ahí
+  se puede darla de baja o eliminarla sin salir del grupo. Antes las
+  tarjetas no hacían nada.
+- Una actividad en un grupo, con usuarios y que HA TENIDO reservas,
+  no se puede eliminar: se da de baja. El bloqueo cuenta las
+  reservas y asistencias que ha tenido aunque ya estén en la
+  papelera: una reserva borrada sigue siendo historia de la
+  actividad. Lo mismo para las reservas en las actividades de un
+  grupo.
+- Corrige además un error de FINAL5: al botón «Dar de baja» le
+  faltaba una llave de cierre, lo que dejaba el script de la app
+  sin cerrar (la app no cargaba con FINAL5 tal cual).
 
 QUÉ ARREGLA ESTA VERSIÓN (FINAL5, 2026-12-15)
 ---------------------------------------------

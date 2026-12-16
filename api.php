@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.5.1 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.5.2 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.5.1';
+const GG_VERSION='2.5.2';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -5691,13 +5691,78 @@ function dde_ctx(string $col,?int $id):array{
   return $ctx;
 }
 function dde_sanitize_html(string $html):string{
-  /* 2.5.0 RC: la plantilla es HTML de autor (Admin/Editor), pero nunca debe poder ejecutar JS al previsualizar, generar o imprimir. Se quitan etiquetas peligrosas con su contenido, manejadores on*, URLs javascript:/vbscript:/data:[STRIPPED] y style con expression(). Los valores {{campo}} ya vienen escapados por dde_render; esto cubre el HTML de la plantilla y las líneas de factura. */
-  $h=preg_replace('#<(script|iframe|object|embed|form|base|link|meta|title|noscript|template)[^>]*>.*?</\1\s*>#is','',$html); if(is_string($h)) $html=$h;
-  $h=preg_replace('#<(script|iframe|object|embed|form|base|link|meta|title|noscript|template)[^>]*/?>#i','',$html); if(is_string($h)) $html=$h;
-  $h=preg_replace('/\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i','',$html); if(is_string($h)) $html=$h;
-  $h=preg_replace_callback('/\s+(href|src|xlink:href|action|formaction|poster|cite|background)\s*=\s*("([^"]*)"|\'([^\']*)\'|([^\s>]+))/i',function($m){ $v=$m[3]??$m[4]??$m[5]??''; if(preg_match('/^\s*(javascript|vbscript|data\s*:\s*text\/html)/i',trim((string)$v))) return ' '.$m[1].'="#"'; return $m[0]; },$html); if(is_string($h)) $html=$h;
-  $h=preg_replace('/\s+style\s*=\s*(?:"[^"]*(?:expression|javascript|vbscript)[^"]*"|\'[^\']*(?:expression|javascript|vbscript)[^\']*\')/i','',$html); if(is_string($h)) $html=$h;
-  return $html;
+  /* 2.5.2: lista blanca con parser DOM (sustituye al filtro por regex de
+     2.5.0 RC). Solo se permiten las etiquetas y atributos necesarios para
+     documentos. Se elimina por completo el subárbol de script, style,
+     iframe, object, embed, formularios, SVG, vídeo, controles y demás
+     contenido ejecutable o no controlado; las demás etiquetas no
+     permitidas se "desenvuelven" (se conserva su texto). Los enlaces
+     solo admiten http, https, mailto, tel, anclas y relativas sin
+     esquema; las imágenes, http/https y data:image base64. Se aplica la
+     misma política al previsualizar, guardar y generar (todo pasa por
+     dde_render o por plantilla_version). Los <style> embebidos se
+     eliminan: la plantilla usa el estilo del documento. */
+  if(trim($html)==='') return '';
+  if(!class_exists('DOMDocument')){
+    /* Respaldo si el hosting no tiene la extensión DOM: el filtro por
+       regex de la 2.5.0 RC. Menos robusto que la lista blanca, pero
+       mejor que no sanitizar. */
+    $h=preg_replace('#<(script|iframe|object|embed|form|base|link|meta|title|noscript|template)[^>]*>.*?</\\1\\s*>#is','',$html); if(is_string($h)) $html=$h;
+    $h=preg_replace('#<(script|iframe|object|embed|form|base|link|meta|title|noscript|template)[^>]*/?>#i','',$html); if(is_string($h)) $html=$h;
+    $h=preg_replace('/\\s+on[a-z]+\\s*=\\s*(?:"[^"]*"|\'[^\']*\'|[^\\s>]+)/i','',$html); if(is_string($h)) $html=$h;
+    $h=preg_replace('/\\s+style\\s*=\\s*(?:"[^"]*(?:expression|javascript|vbscript)[^"]*"|\'[^\']*(?:expression|javascript|vbscript)[^\']*\')/i','',$html); if(is_string($h)) $html=$h;
+    return $html;
+  }
+  $allowed=[
+    'p'=>[],'h1'=>[],'h2'=>[],'h3'=>[],'h4'=>[],'h5'=>[],'h6'=>[],
+    'ul'=>[],'ol'=>[],'li'=>[],'dl'=>[],'dt'=>[],'dd'=>[],
+    'table'=>[],'thead'=>[],'tbody'=>[],'tfoot'=>[],'tr'=>[],'th'=>['colspan','rowspan'],'td'=>['colspan','rowspan'],
+    'colgroup'=>[],'col'=>['span'],'caption'=>[],
+    'strong'=>[],'em'=>[],'b'=>[],'i'=>[],'u'=>[],'s'=>[],'small'=>[],'sub'=>[],'sup'=>[],'code'=>[],'pre'=>[],
+    'abbr'=>[],'cite'=>[],'q'=>[],'mark'=>[],'time'=>[],'address'=>[],
+    'a'=>['href','title'],'br'=>[],'hr'=>[],'blockquote'=>[],'div'=>[],'span'=>[],
+    'img'=>['src','alt','width','height'],'figure'=>[],'figcaption'=>[],
+  ];
+  $dropEntire=['script','style','iframe','object','embed','form','base','link','meta','title','noscript','template','svg','math','video','audio','source','track','button','input','select','textarea','label','fieldset','canvas','map','area','frame','frameset','applet','plaintext','xmp','listing','noembed','noframes','dialog','details','summary'];
+  $doc=new DOMDocument('1.0','UTF-8');
+  $prev=libxml_use_internal_errors(true);
+  $doc->loadHTML('<?xml encoding="utf-8"?><div id="gg-sanitize">'.$html.'</div>',LIBXML_HTML_NOIMPLIED|LIBXML_HTML_NODEFDTD);
+  libxml_clear_errors(); libxml_use_internal_errors($prev);
+  $root=$doc->getElementsByTagName('div')->item(0);
+  if(!$root) return '';
+  $clean=function(DOMNode $node) use(&$clean,$allowed,$dropEntire){
+    foreach(iterator_to_array($node->childNodes) as $ch){
+      if($ch instanceof DOMComment||$ch instanceof DOMProcessingInstruction){ $node->removeChild($ch); continue; }
+      if(!($ch instanceof DOMElement)) continue;
+      $tag=strtolower($ch->tagName);
+      if(in_array($tag,$dropEntire,true)){ $node->removeChild($ch); continue; }
+      if(!isset($allowed[$tag])){
+        foreach(iterator_to_array($ch->childNodes) as $gc){ $node->insertBefore($gc,$ch); $clean($gc); }
+        $node->removeChild($ch); continue;
+      }
+      $keep=array_merge($allowed[$tag],['class']);
+      foreach(iterator_to_array($ch->attributes) as $at){
+        $an=strtolower($at->name);
+        if(!in_array($an,$keep,true)){ $ch->removeAttributeNode($at); continue; }
+        if($an==='href'||$an==='src'){
+          $v=preg_replace('/[\x00-\x1F\x7F]/','',trim($at->value));
+          $ok=false;
+          if($tag==='a'&&$an==='href'){
+            if(preg_match('#^(https?://|mailto:|tel:|#)#i',$v)) $ok=true;
+            elseif($v!==''&&$v[0]!=='/'&&strpos($v,':')===false) $ok=true;
+          }
+          if($tag==='img'&&$an==='src'&&(preg_match('#^https?://#i',$v)||preg_match('#^data:image/(png|jpe?g|gif|webp);base64,#i',$v))) $ok=true;
+          if($ok) $ch->setAttribute($an,$v); else $ch->removeAttributeNode($at);
+        }
+        if($an==='width'||$an==='height'){ if(!preg_match('/^\d{1,4}$/',$at->value)) $ch->removeAttributeNode($at); }
+      }
+      $clean($ch);
+    }
+  };
+  $clean($root);
+  $out='';
+  foreach(iterator_to_array($root->childNodes) as $ch) $out.=$doc->saveHTML($ch);
+  return $out;
 }
 function dde_render(string $html,array $ctx,array &$vacias):string{
   $vacias=[];
@@ -5777,6 +5842,21 @@ function a_dde_export(array $in,array $u){
    de un registro existente, se acepta tal cual (compatibilidad con los
    Excel que ya traían IDs). Si no se encuentra o es ambiguo, la fila
    es un error de importación, nunca se guarda un ID inventado. */
+/* 2.5.2 (revisión 24076c0): la clave de búsqueda se normaliza en los
+   dos lados (minúsculas, sin acentos, espacios colapsados), así «María
+   García», «MARIA  GARCIA» y «Maria Garcia» resuelven al mismo registro.
+   Se admite clave compuesta «nombre+apellidos»: el Excel trae el nombre
+   completo en una celda y se compara con nombre+' '+apellidos. La caché
+   se invalida cuando cambia el número de registros de la colección
+   destino, para que una ambigüedad creada en la misma importación no
+   quede oculta por una coincidencia cacheada. */
+function dde_norm_clave(string $v):string{
+  $v=trim(preg_replace('/\s+/u',' ',(string)$v));
+  $v=mb_strtolower($v,'UTF-8');
+  $map=['á'=>'a','à'=>'a','ä'=>'a','â'=>'a','ã'=>'a','å'=>'a','é'=>'e','è'=>'e','ë'=>'e','ê'=>'e','í'=>'i','ì'=>'i','ï'=>'i','î'=>'i','ó'=>'o','ò'=>'o','ö'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ù'=>'u','ü'=>'u','û'=>'u','ñ'=>'n','ç'=>'c','ß'=>'ss','ø'=>'o','æ'=>'ae','œ'=>'oe','đ'=>'d','ł'=>'l','þ'=>'th','ð'=>'d','ý'=>'y','ÿ'=>'y'];
+  $v=strtr($v,$map);
+  return $v;
+}
 function dde_default_lookup(string $col):string{
   $S=schema()[$col]??[];
   foreach(['nombre','titulo','email','dni','codigo','nif'] as $k) if(isset($S['f'][$k])) return $k;
@@ -5786,26 +5866,28 @@ function dde_default_lookup(string $col):string{
 function dde_resolve_ref(string $target,string $clave,string $valor):int{
   $valor=trim($valor);
   if($valor==='') fail('Falta el valor de la relación',422);
-  $S=schema()[$target]??null; if(!$S||!isset($S['f'][$clave])) fail('Clave de búsqueda no válida: '.$clave,422);
+  $S=schema()[$target]??null; if(!$S) fail('Colección destino desconocida: '.$target,422);
+  $campos=explode('+',$clave);
+  foreach($campos as $c) if(!isset($S['f'][$c])) fail('Clave de búsqueda no válida: '.$clave,422);
   if(ctype_digit($valor)){ $r=rec_get($target,(int)$valor); if($r) return (int)$valor; fail('La relación no existe: '.$target.' #'.$valor,422); }
-  $buscar=function() use($target,$clave){
+  $buscar=function() use($target,$campos){
     $map=[];
     foreach(rec_all($target) as $r){
-      $v=trim((string)($r['data'][$clave]??''));
+      $partes=[]; foreach($campos as $c) $partes[]=trim((string)($r['data'][$c]??''));
+      $v=dde_norm_clave(implode(' ',$partes));
       if($v==='') continue;
-      $k=mb_strtolower($v);
-      if(isset($map[$k])) $map[$k]=-1; else $map[$k]=(int)$r['id'];
+      if(isset($map[$v])) $map[$v]=-1; else $map[$v]=(int)$r['id'];
     }
     return $map;
   };
   static $cache=[];
   $ck=$target.'|'.$clave;
-  if(!isset($cache[$ck])) $cache[$ck]=$buscar();
-  $k=mb_strtolower($valor);
-  if(!isset($cache[$ck][$k])) $cache[$ck]=$buscar(); /* reintento: el destino puede haberse creado en esta misma importación */
-  if(!isset($cache[$ck][$k])) fail('No se encontró «'.$valor.'» en '.$target.' (por '.$clave.')',422);
-  if($cache[$ck][$k]===-1) fail('«'.$valor.'» es ambiguo en '.$target.' (por '.$clave.'): hay más de un registro',422);
-  return $cache[$ck][$k];
+  $n=(int)qv('SELECT COUNT(*) FROM records WHERE col=? AND deleted_at IS NULL',[$target]);
+  if(!isset($cache[$ck])||$cache[$ck]['n']!==$n) $cache[$ck]=['n'=>$n,'map'=>$buscar()];
+  $k=dde_norm_clave($valor);
+  if(!isset($cache[$ck]['map'][$k])) fail('No se encontró «'.$valor.'» en '.$target.' (por '.$clave.')',422);
+  if($cache[$ck]['map'][$k]===-1) fail('«'.$valor.'» es ambiguo en '.$target.' (por '.$clave.'): hay más de un registro',422);
+  return $cache[$ck]['map'][$k];
 }
 function a_dde_import_preview(array $in,array $u){
   need($u,PRIV);
@@ -5905,11 +5987,17 @@ function a_dde_import_commit(array $in,array $u){
 }
 function a_dde_import_revert(array $in,array $u){
   need($u,['Admin']);
-  $id=(int)($in['id']??0); $r=rec_get('dde_importaciones',$id); if(!$r) fail('Importación no encontrada',404);
-  if(($r['data']['estado']??'')!=='Completada') fail('Esta importación ya está revertida',422);
-  $cambios=jd((string)($r['data']['detalle']??'[]'))?:[];
+  $id=(int)($in['id']??0);
+  /* 2.5.2 (concurrencia): la comprobación del estado se hace DENTRO de
+     la transacción, releyendo el registro. tx() usa BEGIN IMMEDIATE, así
+     que dos peticiones simultáneas se serializan: la segunda ve la
+     importación ya como «Revertida» y falla, en vez de revertir dos
+     veces. */
   $GLOBALS['dde_revert_conflictos']=0; $nRev=0;
-  tx(function() use($r,$cambios,$u,&$nRev){
+  tx(function() use($id,$u,&$nRev){
+    $r=rec_get('dde_importaciones',$id); if(!$r) fail('Importación no encontrada',404);
+    if(($r['data']['estado']??'')!=='Completada') fail('Esta importación ya está revertida',422);
+    $cambios=jd((string)($r['data']['detalle']??'[]'))?:[];
     $nRev=dde_revert_cambios($cambios);
     $d=$r['data']; $d['estado']='Revertida';
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_importaciones',(int)$r['id']]);

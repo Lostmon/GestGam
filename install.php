@@ -47,7 +47,7 @@ $https=(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off')||http_allowed();
 if(!$https&&!is_https()) page('HTTPS requerido','<h1>Se requiere HTTPS</h1><p>La contraseña del administrador no debe viajar sin cifrar. Accede por <code>https://</code>.</p>',403);
 $token=(string)(getenv('GESTGAM_SETUP_TOKEN')?:(is_file(__DIR__.'/install.token')?trim((string)file_get_contents(__DIR__.'/install.token')):''));
 if(strlen($token)<16) page('Falta la clave de instalación','<h1>Antes de instalar</h1><p>Para que nadie más pueda instalar la aplicación antes que tú, crea un fichero llamado <code>install.token</code> en esta misma carpeta con una clave aleatoria de al menos 16 caracteres (súbelo por FTP o SFTP) y recarga esta página.</p><p class="hint">También puedes definir la variable de entorno <code>GESTGAM_SETUP_TOKEN</code>.</p>',403);
-$miss=[]; foreach(['pdo_sqlite','openssl','mbstring','json','fileinfo'] as $e) if(!extension_loaded($e)) $miss[]=$e;
+$miss=[]; foreach(['pdo_sqlite','openssl','mbstring','json','fileinfo','dom'] as $e) if(!extension_loaded($e)) $miss[]=$e;
 if(version_compare(PHP_VERSION,'8.1.0','<')) $miss[]='PHP 8.1+ (tienes '.PHP_VERSION.')';
 if($miss) page('Requisitos','<h1>Faltan requisitos</h1><div class="err">'.h(implode(', ',$miss)).'</div><p>Pide a tu hosting que los active.</p>',500);
 

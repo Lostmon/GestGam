@@ -213,22 +213,22 @@ main{padding:22px 30px 120px;max-width:1240px;width:100%;margin:0 auto}
 </head>
 <body>
 <a class="skip" href="#main">Saltar al contenido</a>
-<div id="app"><p class="boot-hint">Cargando GestGam… (2.5.2). Si este mensaje no desaparece, el navegador NO está ejecutando este archivo. 1) Pulsa «Forzar recarga limpia». 2) Si el botón NO HACE NADA, el .htaccess del servidor es viejo: sube el htaccess.txt de la 2.4.8 renombrado a .htaccess. 3) Si recarga y sigue igual, borra los datos de este sitio en el navegador y vuelve a entrar. index.html, api.php y .htaccess tienen que ser los tres de la 2.5.2. Si este texto NO dice «2.5.2», estás viendo el archivo viejo en caché.</p><p><button type="button" id="gg-force-reload">Forzar recarga limpia</button></p></div>
+<div id="app"><p class="boot-hint">Cargando GestGam… (2.6.0). Si este mensaje no desaparece, el navegador NO está ejecutando este archivo. 1) Pulsa «Forzar recarga limpia». 2) Si el botón NO HACE NADA, el .htaccess del servidor es viejo: sube el htaccess.txt de la 2.4.8 renombrado a .htaccess. 3) Si recarga y sigue igual, borra los datos de este sitio en el navegador y vuelve a entrar. index.html, api.php y .htaccess tienen que ser los tres de la 2.6.0. Si este texto NO dice «2.6.0», estás viendo el archivo viejo en caché.</p><p><button type="button" id="gg-force-reload">Forzar recarga limpia</button></p></div>
 <div id="offline-banner" class="offline-banner hide" role="status"></div><div id="toasts" aria-live="polite" role="status"></div>
 <noscript>GestGam necesita JavaScript.</noscript>
 <script>
-/* GestGam 2.5.2 — 14 de diciembre de 2026. El CSP ya no usa hashes de script/style, así que este bloque puede cambiar sin regenerar el .htaccess. */
+/* GestGam 2.6.0 — 17 de diciembre de 2026. El CSP ya no usa hashes de script/style, así que este bloque puede cambiar sin regenerar el .htaccess. */
 'use strict';
 /* Botón «Forzar recarga limpia» de la pantalla de carga: sin manejador inline. */
 var ggReload=document.getElementById('gg-force-reload');
-if(ggReload) ggReload.addEventListener('click',async()=>{try{if('serviceWorker' in navigator){await Promise.all((await navigator.serviceWorker.getRegistrations()).map(r=>r.unregister()));}if('caches' in window){await Promise.all((await caches.keys()).map(k=>caches.delete(k)));}}catch(e){}location.href=location.pathname+'?ggv=2.5.2';});
+if(ggReload) ggReload.addEventListener('click',async()=>{try{if('serviceWorker' in navigator){await Promise.all((await navigator.serviceWorker.getRegistrations()).map(r=>r.unregister()));}if('caches' in window){await Promise.all((await caches.keys()).map(k=>caches.delete(k)));}}catch(e){}location.href=location.pathname+'?ggv=2.6.0';});
 /* Vigilante de arranque (2.4.8): si algo falla antes de boot() o la respuesta
    de api('me') se queda colgada, la pantalla no puede quedarse en "Cargando…"
    para siempre. Un error no capturado muestra el diagnóstico, y a los 12 s sin
    arrancar aparece un botón para ir al login. */
 function ggBootFail(msg){try{var a=document.getElementById('app');if(!a||!a.querySelector('.boot-hint'))return;var d=document.createElement('div');d.className='card';var h1=document.createElement('h1');h1.textContent='GestGam';var box=document.createElement('div');box.className='bad-box';box.textContent=msg;var b=document.createElement('button');b.className='btn pri';b.type='button';b.textContent='Ir al login';b.onclick=function(){showLogin();};d.append(h1,box,b);a.replaceChildren(d);}catch(_){}}
-window.addEventListener('error',function(e){if(!e||!e.message)return;ggBootFail('No se pudo arrancar la app: '+e.message+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.5.2.');});
-window.addEventListener('unhandledrejection',function(e){var m=e&&e.reason&&e.reason.message?e.reason.message:'';if(!m)return;ggBootFail('No se pudo arrancar la app: '+m+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.5.2.');});
+window.addEventListener('error',function(e){if(!e||!e.message)return;ggBootFail('No se pudo arrancar la app: '+e.message+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.6.0.');});
+window.addEventListener('unhandledrejection',function(e){var m=e&&e.reason&&e.reason.message?e.reason.message:'';if(!m)return;ggBootFail('No se pudo arrancar la app: '+m+'. Recarga con Ctrl+F5 y comprueba que el .htaccess del servidor es el de la 2.6.0.');});
 setTimeout(function(){ggBootFail('GestGam no pudo conectar con el servidor (la respuesta de api.php no llega). Puedes entrar igualmente: al pulsar "Ir al login" se vuelve a intentar.');},12000);
 /* PWA: registra el service worker que sirve api.php (sin archivo extra). */
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('./api.php?action=sw').catch(()=>{}); }
@@ -524,7 +524,7 @@ const CA={
   'Derechos de las personas':'Drets de les persones',
   'Desactivar':'Desactivar',
   'Descargar':'Descarregar',
-  'Descargar CSV':'Descarregar CSV',
+  'Descargar CSV':'Descarregar CSV','Descargar PDF':'Descarregar PDF',
   'Descargar copia cifrada':'Descarregar còpia xifrada',
   'Desde':'Des de',
   'Detalle':'Detall',
@@ -1270,7 +1270,7 @@ function buildShell(){
   const doSearch=debounce(async()=>{const q=si.value.trim();if(q.length<2){res.classList.add('hide');return;}
     try{const r=await api('search',{params:{q}});res.replaceChildren(...(r.results.length?r.results.map(x=>h('a',{href:'#/c/'+x.col+'/'+x.id,onclick:()=>{res.classList.add('hide');si.value='';}},x.label,' ',h('small',{},S.schema[x.col]?S.schema[x.col].l:x.col))):[h('div',{class:'pad muted'},t('Sin resultados'))]));res.classList.remove('hide');}catch(e){}},300);
   si.addEventListener('input',doSearch);document.addEventListener('click',e=>{if(!e.target.closest('.top form'))res.classList.add('hide');});
-  const top=h('header',{class:'top'},h('span',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v'+(S.version||'2.5.2')))),h('form',{onsubmit:e=>e.preventDefault()},si,res),
+  const top=h('header',{class:'top'},h('span',{class:'brand'},h('img',{class:'brand-logo',src:LOGO,alt:'BojosXtu'}),h('div',{class:'brand-txt'},h('div',{class:'brand-name'},'GestGam'),h('div',{class:'brand-sub'},'BojosXtu · v'+(S.version||'2.6.0')))),h('form',{onsubmit:e=>e.preventDefault()},si,res),
     h('button',{class:'btn sm'+(deferredPrompt?'':' hide'),id:'install-btn',type:'button',onclick:instalarApp},t('Instalar app')),h('button',{class:'btn sm',type:'button',onclick:toggleTheme,title:'Cambiar tema'},t('Tema')),h('span',{class:'muted'},S.user.nombre),h('button',{class:'btn sm',type:'button',onclick:e=>withBusy(e.currentTarget,logout)},t('Salir')));
   let hideWarn=false;try{hideWarn=localStorage.getItem('gg_hide_webroot_warn')==='1';if(S.user&&S.user.roles&&S.user.roles.includes('Admin')&&!S.user.data_en_webroot)localStorage.removeItem('gg_hide_webroot_warn');}catch(e){} const banner=(S.user&&S.user.roles&&S.user.roles.includes('Admin')&&S.user.data_en_webroot&&!hideWarn)?h('div',{class:'warn-box'},'⚠ Los datos están dentro del webroot. Te recomendamos migrar la carpeta desde Ajustes. ',h('button',{class:'btn sm',type:'button',onclick:()=>{location.hash='#/ajustes';}},'Ir a Ajustes'),h('button',{class:'btn sm',type:'button','aria-label':t('Cerrar aviso'),onclick:e=>{try{localStorage.setItem('gg_hide_webroot_warn','1');}catch(err){} const b=e.currentTarget.closest('.warn-box');if(b)b.remove();}},'✕')):null;
   ggChipsEl=h('nav',{class:'gg-navchips','aria-label':t('Opciones de la categoría')});
@@ -1297,7 +1297,7 @@ async function route(){
   try{const[a,b,c]=hs.split('/');let node;
     if(a==='c')node=await Promise.race([viewCol(b,c),watchdog]);else{const fn=SCREENS[a];node=fn?await Promise.race([fn(),watchdog]):h('p',{},'Pantalla no encontrada.');}
     clearTimeout(to);
-    if(node==='__gg_timeout__'){ if(tok===navTok) main.replaceChildren(h('div',{class:'panel err'},'La pantalla tarda demasiado en cargar (más de 25 s). Puede ser la conexión o una cáscara en caché vieja: ',h('button',{class:'btn',type:'button',onclick:()=>route()},'Reintentar'),' ',h('button',{class:'btn',type:'button',onclick:()=>{try{if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(rs=>Promise.all(rs.map(r=>r.unregister())));}if('caches' in window){caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k))));}}catch(e){}location.href=location.pathname+'?ggv=2.5.2';}},'Forzar recarga limpia'))); return; }
+    if(node==='__gg_timeout__'){ if(tok===navTok) main.replaceChildren(h('div',{class:'panel err'},'La pantalla tarda demasiado en cargar (más de 25 s). Puede ser la conexión o una cáscara en caché vieja: ',h('button',{class:'btn',type:'button',onclick:()=>route()},'Reintentar'),' ',h('button',{class:'btn',type:'button',onclick:()=>{try{if('serviceWorker' in navigator){navigator.serviceWorker.getRegistrations().then(rs=>Promise.all(rs.map(r=>r.unregister())));}if('caches' in window){caches.keys().then(ks=>Promise.all(ks.map(k=>caches.delete(k))));}}catch(e){}location.href=location.pathname+'?ggv=2.6.0';}},'Forzar recarga limpia'))); return; }
     if(tok!==navTok)return;main.replaceChildren(node);main.focus();}
   catch(e){clearTimeout(to);if(tok===navTok)main.replaceChildren(h('div',{class:'panel err'},e.message));}
 }
@@ -1306,7 +1306,7 @@ async function boot(){
   const hs=location.hash.replace(/^#\/?/,'');
   if(hs.startsWith('set=')){const t=hs.slice(4);history.replaceState(null,'',location.pathname+location.search);return showSetPassword(t);}
   if(hs==='portal'&&!S.user)return showPortal();
-  try{if(!S.user){const r=await api('me');S.user=r.user;S.version=(r.user&&r.user.version)||'2.5.2';LANG=S.user.idioma||'es';document.documentElement.lang=LANG;}}catch(e){if(e.status===401)return showLogin();if(!e.status)return showLogin(t('No se pudo conectar con el servidor. Comprueba tu conexión y vuelve a intentar entrar.'));return showFatal(e.message);}
+  try{if(!S.user){const r=await api('me');S.user=r.user;S.version=(r.user&&r.user.version)||'2.6.0';LANG=S.user.idioma||'es';document.documentElement.lang=LANG;}}catch(e){if(e.status===401)return showLogin();if(!e.status)return showLogin(t('No se pudo conectar con el servidor. Comprueba tu conexión y vuelve a intentar entrar.'));return showFatal(e.message);}
   if(S.user.must_enroll_2fa)return showEnroll();
   try{S.schema=(await api('schema')).schema;}catch(e){if(e.code==='2fa_enroll')return;return showFatal(e.message);}
   applyTheme();buildShell();route();
@@ -2147,7 +2147,7 @@ async function editRecInner(col,rec,after){
   }
    const parts=[form];
   async function pushPart(p){try{parts.push(await p);}catch(e){parts.push(h('div',{class:'panel err'},t('Sección no disponible: ')+e.message));}}
-  parts.push(h('p',{class:'hint'},'GestGam v'+(S.version||'2.5.2')+' · '+t('Tu rol: ')+((S.user&&S.user.roles)||[]).join(', ')));parts.push(h('p',{class:'hint'},h('a',{href:'https://github.com/Lostmon/GestGam',target:'_blank',rel:'noopener'},t('Código en GitHub')),' · ',h('a',{href:'https://www.bojosxtu.org',target:'_blank',rel:'noopener'},t('Desarrollado por BojosXtu')),' · ',h('a',{href:'https://www.gnu.org/licenses/old-licenses/gpl-2.0.html',target:'_blank',rel:'noopener'},t('Licencia GPL-2.0'))));
+  parts.push(h('p',{class:'hint'},'GestGam v'+(S.version||'2.6.0')+' · '+t('Tu rol: ')+((S.user&&S.user.roles)||[]).join(', ')));parts.push(h('p',{class:'hint'},h('a',{href:'https://github.com/Lostmon/GestGam',target:'_blank',rel:'noopener'},t('Código en GitHub')),' · ',h('a',{href:'https://www.bojosxtu.org',target:'_blank',rel:'noopener'},t('Desarrollado por BojosXtu')),' · ',h('a',{href:'https://www.gnu.org/licenses/old-licenses/gpl-2.0.html',target:'_blank',rel:'noopener'},t('Licencia GPL-2.0'))));
   if(col==='tareas'&&rec&&S.schema.comentarios)parts.push(await comentariosBox(rec.id));if(col==='grupos'&&rec){await pushPart(documentosBoxGrupo(rec.id));await pushPart(economiaBox('grupo_id',rec.id,'Ingresos y gastos del grupo'));await pushPart(actividadesBox(rec.id));await pushPart(horasGrupoBox(rec.id));await pushPart(horasPersonaBox(rec.id));await pushPart(participacionGrupoBox(rec.id));await pushPart(capacidadGrupoBox(rec.id));await pushPart(sociosBox(rec.id));await pushPart(voluntariosGrupoBox(rec.id));await pushPart(asistenciaGrupoBox(rec.id));await pushPart(subvencionesBox('grupo_id',rec.id,'Subvenciones del grupo'));await pushPart(tareasBox('grupo_id',rec.id,'Tareas del grupo'));}
   if(col==='actividades'&&rec){await pushPart(documentosBox('Actividad',rec.id,'Documentos de la actividad'));await pushPart(economiaBox('actividad_id',rec.id,'Ingresos y gastos de la actividad'));await pushPart(asistenciaActividadBox(rec.id,rec.d.grupos||[]));await pushPart(tareasBox('actividad_id',rec.id,'Tareas de la actividad'));}
   if(col==='espacios'&&rec)parts.push(await espaciosBox(rec.id));
@@ -2520,8 +2520,8 @@ SCREENS.morosos=async()=>{
   return h('div',{},h('h1',{},'Morosos'),h('p',{class:'hint'},'Cuotas pendientes con vencimiento pasado y facturas emitidas pendientes o vencidas.'),box);
 };
 SCREENS.tesoreria=async()=>{
-  const t=await api('tesoreria');
-  const cuentas=t.cuentas||[];
+  const tes=await api('tesoreria');
+  const cuentas=tes.cuentas||[];
   const sel=h('select',{id:'tc'});
   const movsBox=h('div');
   async function showMovs(){
@@ -2542,20 +2542,20 @@ SCREENS.tesoreria=async()=>{
   sel.addEventListener('change',showMovs);
   const head=h('tr',{},h('th',{},'Cuenta'),h('th',{},'Tipo'),h('th',{},'Saldo inicial'),h('th',{},'Ingresos'),h('th',{},'Gastos'),h('th',{},'Saldo actual'),h('th',{},'Previsto'));
   const trs=cuentas.map(c=>h('tr',{},h('td',{},h('a',{href:'#/c/cuentas/'+c.id},c.nombre)),h('td',{},c.tipo),h('td',{},money(c.saldo_inicial)),h('td',{},money(c.ingresos)),h('td',{},money(c.gastos)),h('td',{},h('b',{},money(c.saldo))),h('td',{},money(c.prev_ingresos-c.prev_gastos))));
-  const aCobrar=Number(t.cuotas_pendientes||0)+Number(t.facturas_cobrar||0)+Number(t.donativos_pendientes||0);
-  const aPagar=Number(t.facturas_pagar||0);
-  const previsto=Number(t.saldo_total||0)+aCobrar-aPagar;
-  const sin=t.sin_cuenta||{};
+  const aCobrar=Number(tes.cuotas_pendientes||0)+Number(tes.facturas_cobrar||0)+Number(tes.donativos_pendientes||0);
+  const aPagar=Number(tes.facturas_pagar||0);
+  const previsto=Number(tes.saldo_total||0)+aCobrar-aPagar;
+  const sin=tes.sin_cuenta||{};
   showMovs();
   return h('div',{},h('h1',{},'Tesorería'),
     h('p',{class:'hint'},'Los saldos se calculan en vivo desde los movimientos confirmados de Economía. Solo cuentan los movimientos con cuenta asignada.'),
     h('div',{class:'panel'},h('h2',{},'Cuentas'),
-      cuentas.length?h('div',{class:'twrap'},h('table',{},h('thead',{},head),h('tbody',{},trs,h('tr',{},h('td',{},h('b',{},'Total')),h('td',{},''),h('td',{},''),h('td',{},''),h('td',{},''),h('td',{},h('b',{},money(t.saldo_total))),h('td',{},''))))):h('p',{class:'muted'},'Sin cuentas. Crea una en Economía → Cuentas.'),
+      cuentas.length?h('div',{class:'twrap'},h('table',{},h('thead',{},head),h('tbody',{},trs,h('tr',{},h('td',{},h('b',{},'Total')),h('td',{},''),h('td',{},''),h('td',{},''),h('td',{},''),h('td',{},h('b',{},money(tes.saldo_total))),h('td',{},''))))):h('p',{class:'muted'},'Sin cuentas. Crea una en Economía → Cuentas.'),
       h('p',{},h('a',{href:'#/c/cuentas'},'Gestionar cuentas'))),
     h('div',{class:'grid2'},
       h('section',{class:'panel'},h('h2',{},'Previsión'),
-        h('p',{},t('A cobrar: ')+money(aCobrar),h('br',{}),t('Cuotas pendientes: ')+money(t.cuotas_pendientes),h('br',{}),t('Facturas emitidas pendientes: ')+money(t.facturas_cobrar),h('br',{}),t('Donativos pendientes: ')+money(t.donativos_pendientes)),
-        h('p',{},t('A pagar: ')+money(aPagar),h('br',{}),t('Facturas recibidas pendientes: ')+money(t.facturas_pagar)),
+        h('p',{},t('A cobrar: ')+money(aCobrar),h('br',{}),t('Cuotas pendientes: ')+money(tes.cuotas_pendientes),h('br',{}),t('Facturas emitidas pendientes: ')+money(tes.facturas_cobrar),h('br',{}),t('Donativos pendientes: ')+money(tes.donativos_pendientes)),
+        h('p',{},t('A pagar: ')+money(aPagar),h('br',{}),t('Facturas recibidas pendientes: ')+money(tes.facturas_pagar)),
         h('p',{},h('b',{},t('Saldo previsto: ')+money(previsto)))),
       h('section',{class:'panel'},h('h2',{},'Movimientos sin cuenta asignada'),
         h('p',{},t('Ingresos confirmados: ')+money(sin.ingresos),h('br',{}),t('Gastos confirmados: ')+money(sin.gastos),h('br',{}),t('Previsto: ')+money(Number(sin.prev_ingresos||0)-Number(sin.prev_gastos||0))),
@@ -3139,7 +3139,7 @@ SCREENS.dde_documentos=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
     try{ const r=await api('dde_generar',{body:{plantilla_id:Number(tplSel.value),coleccion:colSel.value,registro_id:Number(sel.value)}}); out.replaceChildren(h('p',{class:'hint'},t('Documento generado')+(r.vacias&&r.vacias.length?(' · '+t('Variables vacías: ')+r.vacias.join(', ')):''))); ddePrint(r.html); location.hash='#/dde_documentos'; }catch(e){toast(e.message,'err');} };
   const docs=(await api('list',{params:{col:'dde_documentos',limit:200}})).rows;
   return h('div',{},h('h1',{},t('Documentos generados')),h('div',{class:'panel form'},h('h2',{},t('Generar documento')),h('div',{class:'field'},h('label',{},t('Colección')),colSel),h('div',{class:'field'},h('label',{},t('Plantilla')),tplSel),h('div',{class:'field'},h('label',{},t('Registro')),recBox),h('button',{class:'btn pri',type:'button',onclick:e=>withBusy(e.currentTarget,gen)},t('Generar documento')),out),
-    docs.length?h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},t('Plantilla')),h('th',{},t('Colección')),h('th',{},t('Fecha')),h('th',{},t('Generado por')),h('th',{},''))),h('tbody',{},...docs.map(r=>h('tr',{},h('td',{},r.d.plantilla_nombre||''),h('td',{},(S.schema[r.d.coleccion]&&S.schema[r.d.coleccion].l)||r.d.coleccion),h('td',{},r.d.fecha||''),h('td',{},r.d.generado_por||''),h('td',{},h('button',{class:'btn sm',type:'button',onclick:()=>ddePrint(r.d.contenido||'')},t('Ver / Imprimir')))))))):h('p',{class:'muted'},t('Aún no hay documentos generados.'))); };
+    docs.length?h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},t('Plantilla')),h('th',{},t('Colección')),h('th',{},t('Fecha')),h('th',{},t('Generado por')),h('th',{},''))),h('tbody',{},...docs.map(r=>h('tr',{},h('td',{},r.d.plantilla_nombre||''),h('td',{},(S.schema[r.d.coleccion]&&S.schema[r.d.coleccion].l)||r.d.coleccion),h('td',{},r.d.fecha||''),h('td',{},r.d.generado_por||''),h('td',{},h('button',{class:'btn sm',type:'button',onclick:()=>ddePrint(r.d.contenido||'')},t('Ver / Imprimir')),' ',h('button',{class:'btn sm',type:'button',onclick:async()=>{try{const res=await fetch('api.php?action=dde_documento_pdf&id='+r.id);if(!res.ok){let m='Error '+res.status;try{const j=await res.json();m=j.error||m;}catch(e){}throw new Error(m);}const blob=await res.blob();const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='documento-'+r.id+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}catch(e){toast(e.message,'err');}}},t('Descargar PDF')))))))):h('p',{class:'muted'},t('Aún no hay documentos generados.'))); };
 SCREENS.dde_importaciones=async()=>{ if(!isPriv())return h('div',{class:'panel'},t('Solo lo pueden hacer Admin y Editor.'));
   const rows=(await api('list',{params:{col:'dde_importaciones',limit:200}})).rows;
   const rev=async(id)=>{ if(!confirm(t('¿Revertir esta importación? Se borrarán los registros creados y se restaurarán los datos anteriores a los actualizados.')))return; try{ const r=await api('dde_import_revert',{body:{id}}); toast(t('Importación revertida: ')+r.revertidos+' '+t('cambios'),'ok'); location.hash='#/dde_importaciones'; }catch(e){toast(e.message,'err');} };

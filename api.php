@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.5.2 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.6.0 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.5.2';
+const GG_VERSION='2.6.0';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -2451,7 +2451,7 @@ function factura_sincronizar_movimiento(array $d,int $fid,int $uid):void{
   $tipo=(($d['tipo']??'')==='Emitida'&&!$esRectNeg)?'Ingreso':'Gasto'; $estado=($d['estado']??'')==='Pagada'?'Confirmado':'Previsto';
   $datos=['tipo'=>$tipo,'fecha'=>$d['fecha']??date('Y-m-d'),'concepto'=>'Factura '.($d['tipo']??'').' '.($d['serie']??'').($d['numero']??''),'importe'=>abs((float)($d['total']??0)),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>$estado,'notas'=>'Factura '.($d['numero']??''),'factura_id'=>$fid];
   if($neutralizar){ $datos['importe']=0; $datos['notas']=$notaConc; }
-  if(!$mov){ $nid=insert_rec('economia',$datos,$uid); $dd=rec_get('facturas',$fid); if($dd){ $fd=$dd['data']; $fd['economia_id']=$nid; q('UPDATE records SET data=? WHERE col=? AND id=?',[je($fd),'facturas',$fid]); } return; }
+  if(!$mov){ $nid=insert_rec('economia',$datos,$uid); $dd=rec_get('facturas',$fid); if($dd){ $fd=$dd['data']; $fd['economia_id']=$nid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd),time(),'facturas',$fid]); } return; }
   $dd=$mov['data']; $dd=array_merge($dd,$datos); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'economia',(int)$mov['id']]);
 }
 function factura_recalcular_valores(int $fid,float $base):void{
@@ -5703,16 +5703,7 @@ function dde_sanitize_html(string $html):string{
      dde_render o por plantilla_version). Los <style> embebidos se
      eliminan: la plantilla usa el estilo del documento. */
   if(trim($html)==='') return '';
-  if(!class_exists('DOMDocument')){
-    /* Respaldo si el hosting no tiene la extensión DOM: el filtro por
-       regex de la 2.5.0 RC. Menos robusto que la lista blanca, pero
-       mejor que no sanitizar. */
-    $h=preg_replace('#<(script|iframe|object|embed|form|base|link|meta|title|noscript|template)[^>]*>.*?</\\1\\s*>#is','',$html); if(is_string($h)) $html=$h;
-    $h=preg_replace('#<(script|iframe|object|embed|form|base|link|meta|title|noscript|template)[^>]*/?>#i','',$html); if(is_string($h)) $html=$h;
-    $h=preg_replace('/\\s+on[a-z]+\\s*=\\s*(?:"[^"]*"|\'[^\']*\'|[^\\s>]+)/i','',$html); if(is_string($h)) $html=$h;
-    $h=preg_replace('/\\s+style\\s*=\\s*(?:"[^"]*(?:expression|javascript|vbscript)[^"]*"|\'[^\']*(?:expression|javascript|vbscript)[^\']*\')/i','',$html); if(is_string($h)) $html=$h;
-    return $html;
-  }
+  if(!class_exists('DOMDocument')) fail('El servidor no tiene la extensión DOM de PHP, obligatoria desde 2.5.3 para sanitizar plantillas. Pide a tu hosting que la active (php-xml).',500);
   $allowed=[
     'p'=>[],'h1'=>[],'h2'=>[],'h3'=>[],'h4'=>[],'h5'=>[],'h6'=>[],
     'ul'=>[],'ol'=>[],'li'=>[],'dl'=>[],'dt'=>[],'dd'=>[],
@@ -5774,6 +5765,249 @@ function dde_render(string $html,array $ctx,array &$vacias):string{
   },$html);
   return dde_sanitize_html((string)$out);
 }
+/* ---------- 2.6.0: PDF generado por backend (PHP puro, sin librerías) ----------
+   Convierte el HTML sanitizado del documento a bloques (títulos,
+   párrafos, listas, tablas, citas) y los maqueta en A4 con Helvetica
+   (fuente core de PDF, sin incrustar). Orientación según la plantilla.
+   Las imágenes no se renderizan todavía. */
+function dde_pdf_w(string $s,float $size,bool $bold=false):float{
+  static $W=null;
+  if($W===null){
+    $W=array_fill(0,256,556);
+    $base=[32=>278,33=>278,34=>355,35=>556,36=>556,37=>889,38=>667,39=>191,40=>333,41=>333,42=>389,43=>584,44=>278,45=>333,46=>278,47=>278,
+    48=>556,49=>556,50=>556,51=>556,52=>556,53=>556,54=>556,55=>556,56=>556,57=>556,58=>278,59=>278,60=>584,61=>584,62=>584,63=>556,64=>1015,
+    65=>667,66=>667,67=>722,68=>722,69=>667,70=>611,71=>778,72=>722,73=>278,74=>500,75=>667,76=>556,77=>833,78=>722,79=>778,80=>667,81=>778,82=>722,83=>667,84=>611,85=>722,86=>667,87=>944,88=>667,89=>667,90=>611,
+    91=>278,92=>278,93=>278,94=>469,95=>556,96=>222,
+    97=>556,98=>556,99=>500,100=>556,101=>556,102=>278,103=>556,104=>556,105=>222,106=>222,107=>500,108=>222,109=>833,110=>556,111=>556,112=>556,113=>556,114=>333,115=>500,116=>278,117=>556,118=>500,119=>722,120=>500,121=>500,122=>500,
+    123=>334,124=>260,125=>334,126=>584,
+    128=>556,133=>1000,145=>222,146=>222,147=>400,148=>400,149=>500,150=>556,151=>1000,
+    160=>278,161=>333,162=>556,163=>556,164=>556,165=>556,166=>260,167=>556,168=>333,169=>737,170=>370,171=>556,172=>584,173=>333,174=>737,175=>333,
+    176=>400,177=>584,178=>333,179=>333,180=>333,181=>556,182=>537,183=>278,184=>333,185=>333,186=>365,187=>556,188=>834,189=>834,190=>834,191=>611,
+    192=>667,193=>667,194=>667,195=>667,196=>667,197=>667,198=>1000,199=>722,200=>667,201=>667,202=>667,203=>667,204=>278,205=>278,206=>278,207=>278,
+    208=>722,209=>722,210=>778,211=>778,212=>778,213=>778,214=>778,215=>584,216=>778,217=>722,218=>722,219=>722,220=>722,221=>667,222=>667,223=>611,
+    224=>556,225=>556,226=>556,227=>556,228=>556,229=>556,230=>889,231=>500,232=>556,233=>556,234=>556,235=>556,236=>278,237=>278,238=>278,239=>278,
+    240=>556,241=>556,242=>556,243=>556,244=>556,245=>556,246=>556,247=>584,248=>611,249=>556,250=>556,251=>556,252=>556,253=>500,254=>556,255=>500];
+    foreach($base as $k=>$v) $W[$k]=$v;
+  }
+  $w=0; $n=strlen($s);
+  for($i=0;$i<$n;$i++) $w+=$W[ord($s[$i])];
+  return $w*$size/1000*($bold?1.03:1);
+}
+function dde_pdf_enc(string $s):string{ return mb_convert_encoding($s,'Windows-1252','UTF-8'); }
+function dde_pdf_esc(string $s):string{
+  $o=''; $n=strlen($s);
+  for($i=0;$i<$n;$i++){ $c=$s[$i]; $b=ord($c);
+    if($c==='\\'||$c==='('||$c===')') $o.='\\'.$c;
+    elseif($b<32||$b>126) $o.='\\'.str_pad(decoct($b),3,'0',STR_PAD_LEFT);
+    else $o.=$c;
+  }
+  return $o;
+}
+function dde_html_blocks(string $html):array{
+  $doc=new DOMDocument('1.0','UTF-8');
+  $prev=libxml_use_internal_errors(true);
+  $doc->loadHTML('<?xml encoding="utf-8"?><div>'.$html.'</div>',LIBXML_HTML_NOIMPLIED|LIBXML_HTML_NODEFDTD);
+  libxml_clear_errors(); libxml_use_internal_errors($prev);
+  $root=$doc->getElementsByTagName('div')->item(0);
+  $blocks=[];
+  $runs=function(DOMNode $node,bool $b=false,bool $i=false) use(&$runs):array{
+    $out=[];
+    foreach($node->childNodes as $ch){
+      if($ch instanceof DOMText){
+        $t=preg_replace('/\s+/u',' ',$ch->nodeValue);
+        if($t!=='') $out[]=['t'=>$t,'b'=>$b,'i'=>$i];
+      } elseif($ch instanceof DOMElement){
+        $tag=strtolower($ch->tagName);
+        if($tag==='br'){ $out[]=['t'=>"\n",'b'=>$b,'i'=>$i]; continue; }
+        if($tag==='img') continue;
+        $nb=$b||in_array($tag,['strong','b'],true);
+        $ni=$i||in_array($tag,['em','i'],true);
+        foreach($runs($ch,$nb,$ni) as $r) $out[]=$r;
+      }
+    }
+    return $out;
+  };
+  $walk=function(DOMNode $node) use(&$walk,&$blocks,$runs){
+    foreach($node->childNodes as $ch){
+      if($ch instanceof DOMText){
+        $t=trim(preg_replace('/\s+/u',' ',$ch->nodeValue));
+        if($t!=='') $blocks[]=['type'=>'p','runs'=>[['t'=>$t,'b'=>false,'i'=>false]]];
+        continue;
+      }
+      if(!($ch instanceof DOMElement)) continue;
+      $tag=strtolower($ch->tagName);
+      if(in_array($tag,['h1','h2','h3','h4','h5','h6','p','blockquote','figcaption','address','pre'],true)){
+        $r=$runs($ch); if($r) $blocks[]=['type'=>$tag,'runs'=>$r];
+      } elseif($tag==='ul'||$tag==='ol'){
+        $n=0;
+        foreach($ch->childNodes as $li){
+          if($li instanceof DOMElement&&strtolower($li->tagName)==='li'){
+            $n++; $r=$runs($li);
+            array_unshift($r,['t'=>($tag==='ol'?$n.'. ':'• '),'b'=>false,'i'=>false]);
+            $blocks[]=['type'=>'li','runs'=>$r];
+          }
+        }
+      } elseif($tag==='table'){
+        $rows=[];
+        foreach($ch->getElementsByTagName('tr') as $tr){
+          $cells=[]; $head=false;
+          foreach($tr->childNodes as $td){
+            if($td instanceof DOMElement&&in_array(strtolower($td->tagName),['td','th'],true)){
+              if(strtolower($td->tagName)==='th') $head=true;
+              $cells[]=$runs($td);
+            }
+          }
+          if($cells) $rows[]=['cells'=>$cells,'head'=>$head];
+        }
+        if($rows) $blocks[]=['type'=>'table','rows'=>$rows];
+      } elseif($tag==='hr'){
+        $blocks[]=['type'=>'hr'];
+      } else {
+        $walk($ch);
+      }
+    }
+  };
+  if($root) $walk($root);
+  return $blocks;
+}
+function dde_pdf_lines(array $runs,float $size,float $maxW):array{
+  $words=[];
+  foreach($runs as $r){
+    $t=dde_pdf_enc($r['t']);
+    foreach(preg_split('/(\s+)/',$t,-1,PREG_SPLIT_DELIM_CAPTURE|PREG_SPLIT_NO_EMPTY) as $part){
+      if(strpos($part,"\n")!==false){ $words[]=['t'=>"\n",'b'=>$r['b'],'i'=>$r['i'],'w'=>0]; continue; }
+      $words[]=['t'=>$part,'b'=>$r['b'],'i'=>$r['i'],'w'=>dde_pdf_w($part,$size,$r['b'])];
+    }
+  }
+  $lines=[]; $line=[]; $lw=0;
+  foreach($words as $wd){
+    if($wd['t']==="\n"){ $lines[]=$line; $line=[]; $lw=0; continue; }
+    $isSpace=trim($wd['t'])==='';
+    if($lw+$wd['w']>$maxW&&$line){
+      while($line&&trim(end($line)['t'])==='') array_pop($line);
+      $lines[]=$line; $line=[]; $lw=0;
+      if($isSpace) continue;
+    }
+    $line[]=$wd; $lw+=$wd['w'];
+  }
+  if($line) $lines[]=$line;
+  if(!$lines) $lines[]=[];
+  return $lines;
+}
+function dde_pdf_build(array $blocks,string $orient):string{
+  $landscape=($orient==='Horizontal');
+  $PW=$landscape?841.89:595.28; $PH=$landscape?595.28:841.89;
+  $M=56.0; $maxW=$PW-2*$M; $top=$PH-$M; $bottom=$M+18;
+  $pages=[]; $ops=''; $y=$top;
+  $newPage=function() use(&$pages,&$ops,&$y,$top){ $pages[]=$ops; $ops=''; $y=$top; };
+  $text=function(float $x,float $yy,array $line,float $size) use(&$ops){
+    $cx=$x;
+    foreach($line as $r){
+      if($r['t']==='') continue;
+      $f=$r['b']&&$r['i']?'F4':($r['b']?'F2':($r['i']?'F3':'F1'));
+      $ops.='BT /'.$f.' '.number_format($size,1,'.','').' Tf '.number_format($cx,1,'.','').' '.number_format($yy,1,'.','').' Td ('.dde_pdf_esc($r['t']).") Tj ET\n";
+      $cx+=$r['w'];
+    }
+  };
+  foreach($blocks as $bl){
+    $type=$bl['type'];
+    if($type==='hr'){
+      if($y-18<$bottom) $newPage();
+      $y-=8; $ops.='0.75 g 0.6 w '.$M.' '.number_format($y,1,'.','').' m '.number_format($PW-$M,1,'.','').' '.number_format($y,1,'.','')." l S 0 g\n"; $y-=10; continue;
+    }
+    if($type==='table'){
+      $cols=0; foreach($bl['rows'] as $row) $cols=max($cols,count($row['cells']));
+      if($cols===0) continue;
+      $nat=array_fill(0,$cols,0);
+      foreach($bl['rows'] as $row) foreach($row['cells'] as $ci=>$cell){
+        $w=0; foreach($cell as $r) $w+=dde_pdf_w(dde_pdf_enc($r['t']),10,$r['b']||$row['head']);
+        $nat[$ci]=max($nat[$ci],$w);
+      }
+      $sum=array_sum($nat); if($sum<=0) $sum=1;
+      $widths=[]; foreach($nat as $n) $widths[]=max(40,$maxW*$n/$sum);
+      $tw=array_sum($widths); if($tw>$maxW){ $f=$maxW/$tw; foreach($widths as $i=>$w) $widths[$i]=$w*$f; }
+      $y-=6;
+      foreach($bl['rows'] as $row){
+        $cellLines=[]; $maxLines=1;
+        foreach($row['cells'] as $ci=>$cell){
+          $runs=$cell;
+          if($row['head']) foreach($runs as $ri=>$r) $runs[$ri]['b']=true;
+          $ls=dde_pdf_lines($runs,10,$widths[$ci]-8);
+          $cellLines[$ci]=$ls; $maxLines=max($maxLines,count($ls));
+        }
+        $rowH=$maxLines*13+6;
+        if($y-$rowH<$bottom) $newPage();
+        $x=$M;
+        foreach($cellLines as $ci=>$ls){
+          $ly=$y-13;
+          foreach($ls as $line){ $text($x+4,$ly,$line,10); $ly-=13; }
+          $x+=$widths[$ci];
+        }
+        $ops.='0.85 g 0.5 w '.$M.' '.number_format($y-$rowH+4,1,'.','').' m '.number_format($M+array_sum($widths),1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 g\n";
+        $y-=$rowH;
+      }
+      $y-=8; continue;
+    }
+    $size=['h1'=>20,'h2'=>16,'h3'=>13,'h4'=>12,'h5'=>11,'h6'=>11][$type]??11;
+    $before=['h1'=>14,'h2'=>12,'h3'=>10][$type]??0;
+    $after=['h1'=>8,'h2'=>6,'h3'=>5,'li'=>2][$type]??6;
+    $indent=$type==='li'?18:($type==='blockquote'?18:0);
+    $runs=$bl['runs'];
+    if(in_array($type,['h1','h2','h3','h4','h5','h6'],true)) foreach($runs as $ri=>$r) $runs[$ri]['b']=true;
+    if($type==='blockquote') foreach($runs as $ri=>$r) $runs[$ri]['i']=true;
+    $lines=dde_pdf_lines($runs,$size,$maxW-$indent);
+    $lh=$size*1.35;
+    $y-=$before;
+    foreach($lines as $line){
+      if($y-$lh<$bottom) $newPage();
+      $y-=$lh;
+      $text($M+$indent,$y+$size*0.35,$line,$size);
+    }
+    $y-=$after;
+  }
+  $pages[]=$ops;
+  $total=count($pages);
+  foreach($pages as $i=>$pg){
+    $foot=dde_pdf_enc('Página '.($i+1).' de '.$total);
+    $fw=dde_pdf_w($foot,8);
+    $pages[$i]=$pg.'BT /F1 8 Tf 0.45 g '.number_format(($PW-$fw)/2,1,'.','').' '.number_format($M-22,1,'.','').' Td ('.dde_pdf_esc($foot).") Tj ET 0 g\n";
+  }
+  $objs=[];
+  $objs[1]='<< /Type /Catalog /Pages 2 0 R >>';
+  $kids=''; $next=3; $pageIds=[];
+  foreach($pages as $i=>$pg){ $pageIds[]=$next; $kids.=$next.' 0 R '; $next+=2; }
+  $objs[2]='<< /Type /Pages /Kids ['.trim($kids).'] /Count '.$total.' >>';
+  $fontBase=$next;
+  foreach($pages as $i=>$pg){
+    $pid=$pageIds[$i]; $cid=$pid+1;
+    $objs[$pid]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '.number_format($PW,2,'.','').' '.number_format($PH,2,'.','').'] /Resources << /Font << /F1 '.$fontBase.' 0 R /F2 '.($fontBase+1).' 0 R /F3 '.($fontBase+2).' 0 R /F4 '.($fontBase+3).' 0 R >> >> /Contents '.$cid.' 0 R >>';
+    if(function_exists('gzcompress')){ $c=gzcompress($pg,9); if($c!==false){ $objs[$cid]='<< /Length '.strlen($c).' /Filter /FlateDecode >>'."\nstream\n".$c."\nendstream"; continue; } }
+    $objs[$cid]='<< /Length '.strlen($pg).' >>'."\nstream\n".$pg."\nendstream";
+  }
+  $objs[$fontBase]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  $objs[$fontBase+1]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  $objs[$fontBase+2]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>';
+  $objs[$fontBase+3]='<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-BoldOblique /Encoding /WinAnsiEncoding >>';
+  $pdf="%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+  $offsets=[]; ksort($objs);
+  foreach($objs as $id=>$body){ $offsets[$id]=strlen($pdf); $pdf.=$id." 0 obj\n".$body."\nendobj\n"; }
+  $xref=strlen($pdf); $maxId=max(array_keys($objs));
+  $pdf.="xref\n0 ".($maxId+1)."\n0000000000 65535 f \n";
+  for($i=1;$i<=$maxId;$i++) $pdf.=str_pad((string)($offsets[$i]??0),10,'0',STR_PAD_LEFT)." 00000 n \n";
+  $pdf.="trailer\n<< /Size ".($maxId+1)." /Root 1 0 R >>\nstartxref\n".$xref."\n%%EOF";
+  return $pdf;
+}
+function a_dde_documento_pdf(array $in,array $u){
+  need($u,PRIV);
+  $id=(int)($in['id']??0); $doc=rec_get('dde_documentos',$id); if(!$doc) fail('Documento no encontrado',404);
+  $pdf=dde_pdf_build(dde_html_blocks((string)($doc['data']['contenido']??'')),(string)($doc['data']['orientacion']??'Vertical'));
+  audit('dde_documento_pdf','dde_documentos',$id,[],$u);
+  header('Content-Type: application/pdf');
+  header('Content-Disposition: attachment; filename="documento-'.$id.'.pdf"');
+  header('Content-Length: '.strlen($pdf));
+  header('X-Content-Type-Options: nosniff');
+  echo $pdf; exit;
+}
 function dde_default_templates():array{
   return [
     ['nombre'=>'Certificado de socio','coleccion'=>'socios','orientacion'=>'Vertical','contenido'=>'<h1>Certificado</h1><p>{{org.nombre}} certifica que <strong>{{nombre}} {{apellidos}}</strong> es socio/a de la entidad.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
@@ -5789,12 +6023,17 @@ function dde_seed_defaults():void{
     if(isset($have[$t['nombre']])) continue;
     $d=['nombre'=>$t['nombre'],'coleccion'=>$t['coleccion'],'contenido'=>$t['contenido'],'orientacion'=>$t['orientacion'],'estado'=>'Activa','grupo_id'=>0,'version'=>1];
     $id=insert_rec('dde_plantillas',$d,null);
-    $d['grupo_id']=$id; q('UPDATE records SET data=? WHERE col=? AND id=?',[je($d),'dde_plantillas',$id]);
+    $d['grupo_id']=$id; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_plantillas',$id]);
   }
 }
 function dde_csv_safe(string $v):string{
-  /* 2.5.0 RC (CSV Injection): un valor que empiece por = + - @ | % lo interpretaría Excel como fórmula. Se prefija con apóstrofo: Excel lo trata como texto y no muestra el apóstrofo. */
-  if(preg_match('/^\s*[=+\-@|%]/',$v)) return "'".$v;
+  /* 2.5.0 RC (CSV Injection), reforzado en 2.5.3: un valor que empiece
+     por = + - @ | % lo interpretaría Excel como fórmula (=HYPERLINK,
+     @SUM, +123, -123…). Se prefija con apóstrofo: Excel lo trata como
+     texto y no muestra el apóstrofo. El prefijo cubre también
+     espacios, tabuladores y caracteres de control iniciales, que
+     algunos programas ignoran antes de la fórmula. */
+  if(preg_match('/^[\x00-\x20]*[=+\-@|%]/',$v)) return "'".$v;
   return $v;
 }
 function dde_export_val($v):string{ if(is_array($v)) return implode(', ',$v); if($v===true) return 'Sí'; if($v===false) return 'No'; if($v===null) return ''; return (string)$v; }
@@ -5847,9 +6086,12 @@ function a_dde_export(array $in,array $u){
    García», «MARIA  GARCIA» y «Maria Garcia» resuelven al mismo registro.
    Se admite clave compuesta «nombre+apellidos»: el Excel trae el nombre
    completo en una celda y se compara con nombre+' '+apellidos. La caché
-   se invalida cuando cambia el número de registros de la colección
-   destino, para que una ambigüedad creada en la misma importación no
-   quede oculta por una coincidencia cacheada. */
+   se invalida cuando cambia CUALQUIER cosa en la colección destino
+   (firma COUNT + SUM(version) + MAX(updated_at)): crear cambia el
+   COUNT, modificar un nombre cambia SUM(version) y MAX(updated_at),
+   borrar cambia el COUNT. Así, si durante la importación un grupo
+   pasa de «Voluntariado» a «Acompañamiento», la caché se reconstruye
+   y la fila siguiente resuelve con el nombre nuevo. */
 function dde_norm_clave(string $v):string{
   $v=trim(preg_replace('/\s+/u',' ',(string)$v));
   $v=mb_strtolower($v,'UTF-8');
@@ -5882,8 +6124,8 @@ function dde_resolve_ref(string $target,string $clave,string $valor):int{
   };
   static $cache=[];
   $ck=$target.'|'.$clave;
-  $n=(int)qv('SELECT COUNT(*) FROM records WHERE col=? AND deleted_at IS NULL',[$target]);
-  if(!isset($cache[$ck])||$cache[$ck]['n']!==$n) $cache[$ck]=['n'=>$n,'map'=>$buscar()];
+  $sig=(string)qv('SELECT COUNT(*)||"|"||COALESCE(SUM(version),0)||"|"||COALESCE(MAX(updated_at),0) FROM records WHERE col=? AND deleted_at IS NULL',[$target]);
+  if(!isset($cache[$ck])||$cache[$ck]['sig']!==$sig) $cache[$ck]=['sig'=>$sig,'map'=>$buscar()];
   $k=dde_norm_clave($valor);
   if(!isset($cache[$ck]['map'][$k])) fail('No se encontró «'.$valor.'» en '.$target.' (por '.$clave.')',422);
   if($cache[$ck]['map'][$k]===-1) fail('«'.$valor.'» es ambiguo en '.$target.' (por '.$clave.'): hay más de un registro',422);
@@ -6021,7 +6263,7 @@ function a_dde_generar(array $in,array $u){
   $rec=rec_get($col,$rid); if(!$rec) fail('Registro no encontrado',404);
   $scope=read_scope($col,$u); if(!can_see($col,$rec,$u,$scope)) fail('No tienes acceso a este registro',403);
   $ctx=dde_ctx($col,$rid); $vacias=[]; $html=dde_render((string)($tpl['data']['contenido']??''),$ctx,$vacias);
-  $id=0; tx(function() use($tpl,$col,$rid,$html,$u,&$id){ $id=insert_rec('dde_documentos',['plantilla_nombre'=>(string)($tpl['data']['nombre']??''),'coleccion'=>$col,'registro_id'=>$rid,'contenido'=>$html,'generado_por'=>(string)($u['email']??''),'fecha'=>date('Y-m-d')],(int)($u['id']??0)); audit('dde_generar','dde_documentos',$id,['plantilla'=>(int)$tpl['id'],'registro'=>$rid],$u); });
+  $id=0; tx(function() use($tpl,$col,$rid,$html,$u,&$id){ $id=insert_rec('dde_documentos',['plantilla_nombre'=>(string)($tpl['data']['nombre']??''),'coleccion'=>$col,'registro_id'=>$rid,'contenido'=>$html,'orientacion'=>(string)($tpl['data']['orientacion']??'Vertical'),'generado_por'=>(string)($u['email']??''),'fecha'=>date('Y-m-d')],(int)($u['id']??0)); audit('dde_generar','dde_documentos',$id,['plantilla'=>(int)$tpl['id'],'registro'=>$rid],$u); });
   return ['id'=>$id,'html'=>$html,'vacias'=>$vacias];
 }
 function a_dde_plantilla_version(array $in,array $u){
@@ -6102,7 +6344,7 @@ function routes():array{
   return [
   'login'=>['a_login','POST',false],'logout'=>['a_logout','POST',false],'set_password'=>['a_set_password','POST',false],'request_password_reset'=>['a_request_password_reset','POST',false],'public'=>['a_public','GET',false],
   'me'=>['a_me','GET',true],'schema'=>['a_schema','GET',true],
-   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
+   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'dde_documento_pdf'=>['a_dde_documento_pdf','GET',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
    'change_password'=>['a_change_password','POST',true],
   '2fa_setup'=>['a_2fa_setup','POST',true],'2fa_verify'=>['a_2fa_verify','POST',true],'2fa_disable'=>['a_2fa_disable','POST',true],
   'sessions'=>['a_sessions','GET',true],'session_revoke'=>['a_session_revoke','POST',true],

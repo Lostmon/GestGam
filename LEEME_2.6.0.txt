@@ -1,0 +1,520 @@
+BojosXtu GestGam 2.6.0 — LEEME
+=====================================
+
+HISTORIAL: 2.5.0 RC (Datos y documentos, 2026-12-15) -> 2.5.1
+(importación atómica, resolutor de relaciones) -> 2.5.2 (sanitizador
+DOM, normalización, concurrencia en reversión) -> 2.5.3 (DOM
+obligatorio, invalidación de caché total, CSV Injection reforzado,
+documentación coherente) -> 2.6.0 (PDF generado por backend). Este LEEME documenta las versiones
+sobre la 2.5.0; el manual.html incluye el capítulo «Novedades
+2.5.1 – 2.5.3» al final.
+
+QUÉ TRAE LA 2.5.0 (2026-12-15): DATOS Y DOCUMENTOS (DDE)
+Esta es la Release Candidate: salimos de las pruebas. El paquete
+RC no incluye los tests ni verificar.php. El instalador (install.php)
+deja la BBDD lista para la 2.5.0: migrate() crea todas las tablas
+(users, sessions, attempts, records, seq, audit, files, settings y
+las de VeriFactu/SEPA) y siembra las 5 plantillas por defecto del
+DDE. El DDE no necesita tablas nuevas: dde_plantillas,
+dde_documentos y dde_importaciones viven en records, como las
+demás colecciones.
+--------------------------------------------------------------------
+Nuevo grupo de menú «Datos y documentos» (Admin y Editor;
+Importar usuarios solo Admin). Todo vive DENTRO de los monolitos
+api.php e index.html: no hay dde.php ni dde.js sueltos que se puedan
+quedar sin subir. Esa era la objeción de este cambio: un archivo
+suelto es un archivo que se puede olvidar en el servidor.
+
+- Importar (CSV/XLSX, máx. 1 MB, máx. 1000 filas): 13 colecciones
+  (socios, voluntarios, grupos, actividades, contactos, entidades,
+  pertenencias, cuotas, donativos, facturas, proyectos, subvenciones,
+  eventos). Vista previa con columnas y muestra de filas; mapeo de
+  cada columna a un campo (se propone solo si la columna se llama
+  como el campo); modos Crear o actualizar / Solo crear /
+  Solo actualizar; botón Comprobar duplicados (clave por colección:
+  socios DNI o email, voluntarios y contactos email, grupos/entidades/
+  proyectos/subvenciones/eventos nombre, actividades título,
+  pertenencias grupo+socio, cuotas socio+concepto+vencimiento,
+  donativos email+fecha+importe, facturas serie+número).
+  En actualización, una celda vacía no cambia el campo.
+  Si hay errores y no se marca «Omitir errores», no se guarda nada.
+- Exportar (CSV/XLSX/XML/JSON): colección entera o solo lo que
+  coincida con la búsqueda. El IBAN sale enmascarado (••••1234),
+  como en los listados.
+- Plantillas de documento: editor con variables (campos de la
+  colección, {{org.nombre}} / {{org.email}} / {{org.direccion}} /
+  {{org.nif}}, {{fecha}}, {{fecha_larga}}, {{ejercicio}} y {{lineas}}
+  en facturas), vista previa con un registro real y aviso de
+  variables vacías. Editar una plantilla NO toca los documentos ya
+  generados: guarda una nueva versión y la anterior pasa a
+  Histórica. Botón «Plantillas por defecto» (5 plantillas listas;
+  si ya existen, no se duplican).
+- Documentos generados: genera desde el formulario o desde el
+  botón «Generar documento» de la fila en cualquier listado.
+  El documento guarda su propia copia del contenido y se abre
+  para imprimir. «Ver / Imprimir» abre el documento tal como se
+  generó, aunque la plantilla haya cambiado después.
+- Importaciones: cada importación queda registrada (archivo, modo,
+  filas, quién la hizo). Solo Admin puede revertirla: borra los
+  creados y restaura los datos anteriores en los actualizados;
+  los usuarios creados se bloquean y su invitación deja de valer.
+- Importar usuarios (solo Admin): CSV/XLSX con Nombre, Email y
+  Roles; pide tu contraseña para confirmar. Los usuarios se crean
+  en Pendiente, sin contraseña: nunca se importan contraseñas.
+  Cada uno recibe una invitación para activar su cuenta
+  (caduca en 72 h). Si el usuario ya existe, se omite.
+  Tras importar, cada fila muestra «Copiar invitación».
+
+- La pantalla vieja «Importar socios» (Administración) sigue
+  existiendo y es accesible por enlace directo, pero ya no está
+  en el menú: usa Datos y documentos → Importar.
+- Chatbot y manual actualizados con el DDE (capítulo 29 del
+  manual, entradas en es y ca).
+- Tres colecciones nuevas (dde_plantillas, dde_documentos,
+  dde_importaciones) que viven en la tabla records, como las
+  demás: ninguna migración nueva, misma base de datos.
+
+QUÉ NO SE PIERDE
+----------------
+Nada. Misma base de datos, mismos datos. Esta versión no añade
+ninguna migración nueva.
+
+CÓMO VERIFICAR
+--------------
+1) php verificar.php (debe salir todo OK).
+2) En la app: Datos y documentos → Importar: sube un CSV de 2
+   socios, mapea las columnas, pulsa Comprobar duplicados y luego
+   Importar. Debe crear 2 socios y registrar la importación en
+   Importaciones. Vuelve a importar el mismo archivo: con
+   «Crear o actualizar» debe actualizarlos, no duplicarlos.
+3) Plantillas → Plantillas por defecto: debe crear 5 plantillas.
+   Edita una: debe guardar una nueva versión y la anterior debe
+   quedar Histórica. Genera un documento con ella desde
+   Documentos generados: debe abrirse para imprimir.
+4) Importar usuarios (Admin): sube un CSV con 1 usuario, confirma
+   con tu contraseña: debe quedar en Pendiente con su invitación.
+
+QUÉ ARREGLA ESTA VERSIÓN (FINAL7, 2026-12-15)
+---------------------------------------------
+- Remata la revisión del commit 1edf94e: al borrar un grupo, la
+  guarda contaba las reservas de sus actividades en papelera, pero
+  no sus horas, tareas, movimientos de economía, documentos ni
+  asistencias. Ahora revisa todas esas dependencias (activas y en
+  papelera) de todas las actividades del grupo, incluidas las
+  eliminadas. Si una actividad eliminada tiene historia, el grupo
+  no se puede borrar: se da de baja. Si no tiene ninguna
+  dependencia, no bloquea el borrado: no hay trazabilidad que
+  perder.
+
+QUÉ ARREGLA ESTA VERSIÓN (FINAL6, 2026-12-15)
+---------------------------------------------
+- En el grupo, pestaña «Actividades del grupo»: cada actividad es
+  una tarjeta clicable (con su estado) que abre su ficha. Desde ahí
+  se puede darla de baja o eliminarla sin salir del grupo. Antes las
+  tarjetas no hacían nada.
+- Una actividad en un grupo, con usuarios y que HA TENIDO reservas,
+  no se puede eliminar: se da de baja. El bloqueo cuenta las
+  reservas y asistencias que ha tenido aunque ya estén en la
+  papelera: una reserva borrada sigue siendo historia de la
+  actividad. Lo mismo para las reservas en las actividades de un
+  grupo.
+- Corrige además un error de FINAL5: al botón «Dar de baja» le
+  faltaba una llave de cierre, lo que dejaba el script de la app
+  sin cerrar (la app no cargaba con FINAL5 tal cual).
+
+QUÉ ARREGLA ESTA VERSIÓN (FINAL5, 2026-12-15)
+---------------------------------------------
+Una actividad vinculada a grupos NO se puede borrar: se da de baja.
+Un grupo con actividades, usuarios o reservas NO se puede borrar:
+se da de baja. Motivo: el borrado hacía cascada (reservas de la
+actividad a la papelera) y limpiaba referencias (el grupo desaparecía
+de socios, voluntarios y actividades), perdiendo las vinculaciones.
+
+- Actividad: el borrado se bloquea si tiene grupos, voluntarios,
+  asistencias, reservas, horas, tareas, movimientos de economía o
+  documentos. El mensaje dice qué lo impide. La vía correcta es
+  Dar de baja: la actividad pasa a Cancelada y conserva todo.
+- Grupo: el borrado se bloquea si tiene actividades, socios,
+  voluntarios, pertenencias, lista de espera, asistencias, reservas
+  en sus actividades, tareas, movimientos de economía, subvenciones,
+  proyectos o documentos. La vía correcta es Dar de baja: el grupo
+  pasa a Inactivo, conserva todo y sus pertenencias activas se
+  finalizan con fecha de hoy (como hacía el borrado, pero sin
+  borrar nada).
+- Botón Dar de baja en la ficha de la actividad y del grupo (solo
+  Admin, con confirmación; desaparece si ya está dada de baja).
+- Un grupo o actividad SIN ninguna vinculación sí se puede borrar
+  como antes (papelera + restaurar).
+
+QUÉ ARREGLA ESTA VERSIÓN (FINAL4, auditoría de VeriFactu/SEPA del 2026-12-15)
+[STRIPPED 80 bytes] — VeriFactu (sin esto no se habilita el envío real):
+1) VF-01. La puerta del envío real exige ahora el manifiesto XSD
+   autenticado y completo (verificado_completo: con HMAC, sin legado,
+   sin errores). Un manifiesto legado sin HMAC ya no supera la puerta.
+2) VF-02. La subsanación genera Subsanacion y RechazoPrevio en el XML
+   del nuevo intento (solo cuando es S), con el motivo del rechazo en
+   el payload y en la auditoría. Antes el XML volvía a ser un alta
+   ordinaria.
+3) VF-03. La verificación de la cadena es obligatoria antes de crear
+   altas y anulaciones y antes de transmitir. Si la cadena está
+   comprometida, la operación se bloquea (409) y se audita con
+   verifactu_cadena_rota. La verificación manual sigue existiendo,
+   pero ya no es el único control.
+
+P1 — SEPA:
+4) SEPA-02. Confirmación explícita del cobro de una factura individual
+   (acción factura_sepa_cobrar + botón Confirmar cobro SEPA en el
+   historial). Marcar la factura como Pagada NO marca el mandato:
+   solo el cobro confirmado (o el cobro de remesa) hace que el
+   siguiente adeudo salga RCUR. Hay acción de devolución
+   (factura_sepa_devolver) que revierte el mandato si no queda ningún
+   cobro confirmado. Los cobros SEPA anteriores a este flag se
+   confirman con el cobro manual y el motivo.
+
+P2 — Robustecimiento:
+5) SEPA-03. La validación XSD de SEPA usaba $x en vez de $xml: la rama
+   nunca validaba. Ahora usa $xml con try/finally (restaura el modo
+   de errores de libxml) y LIBXML_NONET (sin acceso a red).
+6) SEPA-05. El cobro manual (remesas y facturas) exige motivo y
+   distingue el origen bancario del administrativo en la remesa, la
+   factura, el mandato y la auditoría. El botón Cobro manual de
+   remesas ya pide el motivo.
+7) Desglose fiscal: S2/N1/N2 exigen tipo y cuota 0; S3 ya no se
+   admite (la AEAT solo define S1/S2/N1/N2).
+8) verificar.php corregido: la línea 174 tenía interpolación
+   incorrecta de $man['hmac'] en una cadena de comillas dobles.
+   Ahora esa búsqueda es una cadena de comillas simples literal.
+9) Tests 252/253 actualizados a 2.4.10 (antes fallaban por versión)
+   y nuevo test_auditoria_254.php para FINAL4.
+
+QUÉ YA TRAÍA 2.4.10 (FINAL3)
+-----------------------------
+- Ciclo FRST/RCUR por huella de mandato SEPA (socio + referencia +
+  fecha + IBAN + esquema), con migración del flag legado, reversión
+  al devolver cobros y reinicio administrativo del mandato.
+- Desglose fiscal múltiple (hasta 20 entradas, S1/S2/N1/N2, cuota
+  S1 = base x tipo, suma de bases = base de la factura), congelado
+  en el payload y emitido como varios DetalleDesglose.
+- Tipo de factura fiscal F1/F2 explícito (vacío = inferir por
+  destinatario, por compatibilidad con facturas antiguas).
+- Instantánea de versión del sistema en el payload (actualizar
+  GestGam no cambia la versión declarada en registros históricos).
+- HMAC fail-closed en el manifiesto XSD, manifiesto legado
+  identificado, XML histórico inmutable, cola con revisión de
+  ambiguos, historial SEPA con el XML de cada generación.
+
+QUÉ NO SE PIERDE
+----------------
+Nada. Misma base de datos, mismos datos, mismos registros fiscales,
+misma cadena. Esta versión no añade ninguna migración nueva.
+
+CÓMO VERIFICAR
+--------------
+1) php verificar.php (debe salir todo OK).
+2) php test_auditoria_255.php (checks de FINAL5).
+3) En la app: abre una actividad con grupo > Eliminar: debe
+   bloquearse diciendo qué la vincula. Pulsa Dar de baja: pasa a
+   Cancelada y el grupo sigue vinculado. Igual con un grupo con
+   actividades o socios: Eliminar se bloquea, Dar de baja lo deja
+   Inactivo y finaliza sus pertenencias activas.
+4) VeriFactu: con un manifiesto legado sin HMAC, el envío real debe
+   bloquearse con manifiesto_no_verificado.
+PARCHES RC (auditoría del commit 3970a3c, 2026-12-15)
+------------------------------------------------------
+Se aplican 4 correcciones acotadas en api.php, sin subir versión:
+1. $modo en el cierre de tx() de a_dde_import_commit.
+2. Parser CSV con fgetcsv sobre flujo (campos multilínea).
+3. Reversión segura por versión, con 'revertidos' y 'conflictos'.
+4. Sanitización HTML (dde_sanitize_html) + CSV Injection (apóstrofo).
+Queda diferido a 2.5.1: atomicidad total y resolutor de relaciones.
+
+
+================================================================
+GESTGAM 2.5.1 — NOVEDADES (sobre la 2.5.0 RC)
+================================================================
+1. ATOMICIDAD REAL DE LA IMPORTACIÓN
+   Toda la importación (filas + registro en Historial de
+   importaciones + auditoría) va dentro de UNA sola transacción.
+   Si hay errores y no se marca «Omitir errores», SQLite hace
+   ROLLBACK de todo: no queda ni una fila a medias ni una
+   importación registrada. La pantalla muestra la lista de
+   errores (hasta 20 en el mensaje, el resto en el detalle).
+   La compensación manual ya no existe en ese camino.
+   El botón «Revertir importación» sigue existiendo y sigue
+   siendo seguro por versión (2.5.0 RC).
+
+2. RESOLUTOR DE RELACIONES
+   En Importar, al mapear una columna a un campo que es una
+   relación (Grupo, Socio, Voluntario/a, Actividad, Proyecto…),
+   aparece un tercer desplegable: «Buscar por».
+   El Excel ya no necesita traer IDs internos: trae el nombre
+   del grupo, el email o el DNI del socio, el título de la
+   actividad… y el importador resuelve el ID solo.
+   - Clave por defecto: nombre / título / email / DNI / código,
+     según lo que tenga la colección destino.
+   - Si la columna trae un ID numérico de un registro que
+     existe, se acepta tal cual (los Excel viejos con IDs
+     siguen funcionando).
+   - Si no se encuentra el valor o hay más de uno igual, la
+     fila es un error: nunca se guarda un ID inventado.
+   - Relaciones múltiples (campos «refs») aún no se resuelven:
+     hay que traer los IDs o dejar el campo sin mapear.
+   - La comprobación de duplicados usa los valores tal cual
+     vienen en el Excel; la resolución ocurre al importar.
+
+3. VERSIÓN
+   GG_VERSION = 2.5.1. Instalar en limpio con install.php
+   (siembra las mismas 5 plantillas por defecto).
+   El manual.html sigue siendo el de la 2.5.0; las novedades
+   de la 2.5.1 están documentadas aquí, en este LEEME.
+
+PRUEBAS RÁPIDAS RECOMENDADAS
+   - Importar pertenencias con columnas «Socio (email)» y
+     «Grupo (nombre)»: deben crearse con los IDs resueltos.
+   - Importar un CSV con 1 fila mala y sin «Omitir errores»:
+     no debe quedar NINGUNA fila nueva (atomicidad).
+   - Importar con un grupo que no existe: la fila debe salir
+     como error «No se encontró…» y no guardarse nada.
+   - Importar un Excel viejo con IDs numéricos en las
+     relaciones: debe seguir funcionando igual que antes.
+
+
+================================================================
+GESTGAM 2.5.2 — CIERRE DE LA REVISIÓN DEL COMMIT 24076c0
+================================================================
+Sin funcionalidades nuevas en el Data & Document Engine: esta
+versión cierra los puntos que la revisión dejó abiertos. Todo lo
+demás (VeriFactu, SEPA, navegación C, footer) queda intacto.
+
+1. SANITIZADOR HTML POR LISTA BLANCA (DOM)
+   dde_sanitize_html() ya no usa regex: parsea el HTML con
+   DOMDocument y solo deja pasar las etiquetas y atributos
+   necesarios para documentos (p, h1-h6, listas, tablas, strong,
+   em, a, img, br, hr, blockquote, div, span…).
+   - Se elimina el subárbol entero de script, style, iframe,
+     object, embed, formularios, SVG, vídeo, controles, etc.
+   - Las demás etiquetas no permitidas se «desenvuelven»: se
+     conserva su texto, no la etiqueta.
+   - Enlaces: solo http, https, mailto, tel, anclas (#) y
+     relativas sin esquema (se bloquean //dominio y
+     javascript:). Imágenes: solo http/https y data:image
+     base64. Se quitan los atributos style y los on*.
+   - La misma política se aplica al previsualizar, al guardar
+     la plantilla y al generar el documento (todo pasa por
+     dde_render o por plantilla_version).
+   - Ojo: los <style> embebidos en una plantilla se eliminan;
+     la plantilla usa el estilo del documento.
+
+2. RESOLUTOR DE RELACIONES: NORMALIZACIÓN Y CLAVES COMPUESTAS
+   - La clave se normaliza en los dos lados: minúsculas, sin
+     acentos, espacios colapsados. «María García», «MARIA  GARCIA»
+     y «Maria Garcia» resuelven al mismo registro.
+   - Clave compuesta «nombre+apellidos»: nueva opción en el
+     desplegable «Buscar por». El Excel trae el nombre completo
+     en una celda y se compara con nombre + apellidos.
+   - La caché se invalida cuando cambia el número de registros
+     de la colección destino: una ambigüedad creada en la misma
+     importación ya no queda oculta por una coincidencia
+     cacheada.
+
+3. CONCURRENCIA EN LA REVERSIÓN
+   La comprobación «¿ya está revertida?» se hace DENTRO de la
+   transacción, releyendo el registro. Como tx() usa BEGIN
+   IMMEDIATE, dos peticiones simultáneas se serializan: la
+   segunda ve la importación como «Revertida» y falla, en vez
+   de revertir dos veces.
+
+4. XLSX: CELDAS COMO TEXTO (verificado, sin cambios)
+   El exportador XLSX ya escribe todas las celdas como cadenas
+   compartidas (t="s"), sin elemento <f>: un valor «=2+2» se
+   abre como texto en Excel y en LibreOffice, no como fórmula.
+   En CSV sigue la protección con apóstrofo (dde_csv_safe).
+
+5. VERSIÓN
+   GG_VERSION = 2.5.2. install.php sin cambios de esquema.
+   El manual.html es el de la 2.5.0 más el capítulo «Novedades 2.5.1 – 2.5.3» al final; las novedades de la 2.5.1–2.5.3 también están documentadas en este LEEME.
+   Sin carpeta tests ni verificar.php (no se usan).
+
+BATERÍA DE PRUEBAS MANUAL (revisión 24076c0)
+   1. Importar 1.000 filas con relaciones entre varias
+      colecciones (pertenencias: socio por email + grupo por
+      nombre). Deben resolverse todas.
+   2. Dos socios con el mismo nombre y distinto DNI: importar
+      por «Nombre + Apellidos» debe dar error de ambigüedad;
+      importar por DNI debe resolver bien.
+   3. Nombres con tildes, espacios dobles y Unicode
+      («María  García», «Joan Solà»): deben resolver igual que
+      la forma normalizada.
+   4. Importar con errores y «Omitir errores» marcado: entran
+      las filas buenas, las malas quedan listadas, y la
+      importación queda registrada como Completada.
+   5. Importar, cambiar un socio a mano, y revertir: el socio
+      cambiado NO debe volver al valor importado; debe contar
+      como conflicto.
+   6. Revertir la misma importación dos veces seguidas (y si
+      puedes, dos clics a la vez): la segunda debe fallar con
+      «ya está revertida», sin revertir dos veces.
+   7. CSV con campos multilínea, comillas escapadas («""») y
+      separadores (punto y coma) dentro de los campos: debe
+      importar sin partir filas.
+   8. Plantilla con HTML malformado y contenido ejecutable
+      (<script>, <img onerror>, <a href="javascript:…">,
+      <style>, <iframe>): al previsualizar y al guardar, todo
+      lo ejecutable debe desaparecer y el documento debe
+      conservar solo el texto y el formato permitido.
+   9. Exportar a XLSX un campo con «=2+2» y abrirlo en Excel
+      y en LibreOffice: debe verse como texto, no calcularse.
+  10. Exportar a CSV un campo con «=2+2»: debe abrirse como
+      texto (apóstrofo), sin ejecutar fórmula.
+
+
+================================================================
+GESTGAM 2.5.3 — CIERRE DE LA REVISIÓN DE LA 2.5.2
+================================================================
+Sin funcionalidades nuevas: actualización pequeña y centrada en
+los dos puntos que la revisión no daba por cerrados. Todo lo
+demás queda intacto.
+
+P1. SANITIZADOR: DOM OBLIGATORIO, SIN FALLBACK
+   Se elimina el filtro por regex que se usaba cuando el servidor
+   no tenía DOMDocument: ese respaldo ya no conservaba la
+   comprobación de URLs peligrosas (dejaba pasar
+   <a href="javascript:…">). Ahora, sin la extensión DOM, la
+   sanitización falla de forma cerrada con un error 500 claro
+   («extensión DOM obligatoria»), en vez de degradar la
+   protección en silencio.
+   install.php exige la extensión «dom», igual que pdo_sqlite
+   y mbstring. Requisitos del servidor: PHP 8.1+, pdo_sqlite,
+   openssl, mbstring, json, fileinfo y dom.
+
+P2. CACHÉ DEL RESOLUTOR: INVALIDACIÓN TOTAL
+   La caché ya no se invalida solo por el número de registros,
+   sino por la firma COUNT(*) + SUM(version) + MAX(updated_at)
+   de la colección destino. Crear cambia el COUNT, modificar
+   un registro cambia SUM(version) y MAX(updated_at), borrar
+   cambia el COUNT. Ejemplo que antes fallaba: la caché tenía
+   un grupo «Voluntariado», durante la importación ese grupo
+   pasaba a llamarse «Acompañamiento», el número de grupos no
+   cambiaba y la caché conservaba el nombre viejo. Ahora la
+   firma cambia y la caché se reconstruye.
+   Para que la firma sea fiable, todas las escrituras en
+   records suben version y updated_at: se corrigieron las dos
+   que no lo hacían (el enlace factura→movimiento económico y
+   el grupo_id propio al sembrar plantillas).
+
+CSV INJECTION REFORZADO
+   dde_csv_safe() neutraliza = + - @ | % también cuando el
+   valor empieza con espacios, tabuladores o caracteres de
+   control (=HYPERLINK(…), @SUM(…), +123, -123, o un tabulador
+   seguido de =…). En XLSX las celdas ya salen como texto
+   (cadenas compartidas, sin <f>).
+
+DOCUMENTACIÓN COHERENTE
+   Cabecera de este LEEME con la versión real y el historial
+   2.5.0 -> 2.5.1 -> 2.5.2 -> 2.5.3. Comentario de fecha en
+   index.html corregido a 16 de diciembre de 2026. Manual con
+   el capítulo «Novedades 2.5.1 – 2.5.3».
+
+BATERÍA DE PRUEBAS MANUAL — AÑADIDOS 2.5.3
+  (la batería completa de la 2.5.2 sigue vigente)
+  11. XSS: plantilla con <a href="javascript:alert(1)">, con
+      href con espacios/tabuladores antes de «javascript:»,
+      <img onerror>, <svg><script>, <form>, <style> y HTML
+      malformado sin cerrar: al previsualizar y al guardar,
+      todo lo ejecutable debe desaparecer y el enlace debe
+      quedar sin href o con href seguro.
+  12. Caché con modificación: importar facturas con
+      autorreferencia (Factura original por nombre). La fila 1
+      crea la factura A; una fila posterior referencia a A por
+      su nombre. Debe resolver. Y si en medio de la importación
+      un registro destino cambia de nombre, la fila siguiente
+      debe resolver con el nombre nuevo, no con el viejo.
+  13. CSV: exportar campos con =HYPERLINK(…), +123, -123,
+      @SUM(…), un tabulador antes de «=» y un carácter de
+      control antes de «=». Abrir en Excel y LibreOffice: todo
+      debe verse como texto, sin ejecutar nada.
+  14. Sin DOM (solo si puedes probar en otro entorno):
+      install.php debe rechazar la instalación por falta de
+      la extensión «dom».
+
+
+================================================================
+GESTGAM 2.6.0 — PDF GENERADO POR BACKEND
+================================================================
+Primera entrega de la 2.6: una de las dos funcionalidades que
+la revisión dejaba pendientes. La exportación integral de
+módulos relacionados va en la siguiente entrega de la 2.6.
+Sin pruebas automatizadas (no se usan).
+
+PDF POR BACKEND (PHP puro, sin librerías)
+   En Datos y documentos -> Documentos generados, cada
+   documento tiene ahora el botón «Descargar PDF» junto a
+   «Ver / Imprimir». El PDF lo genera el servidor a partir
+   del HTML ya sanitizado del documento:
+   - Escritor PDF propio en api.php (dde_pdf_build), sin
+     dompdf/mpdf ni carpeta vendor: el monolito se mantiene.
+   - HTML -> bloques: títulos h1-h6, párrafos, listas con
+     viñetas o numeradas, tablas (cabecera en negrita,
+     columnas proporcionales, línea por fila), citas,
+     separadores, negrita y cursiva.
+   - A4, márgenes de 2 cm, Helvetica (fuente core de PDF,
+     sin incrustar), orientación según la plantilla
+     (Vertical/Horizontal), varias páginas con pie
+     «Página X de Y».
+   - Codificación WinAnsi: castellano y catalán completos
+     (á, é, ñ, ç, ·, €). Caracteres fuera de WinAnsi salen
+     como «?».
+   - Las imágenes de la plantilla NO se renderizan en el
+     PDF todavía. Los enlaces salen como texto.
+   - Al generar un documento se guarda también su
+     orientación; los documentos generados antes de la
+     2.6.0 salen en Vertical.
+   - La descarga queda registrada en auditoría
+     (dde_documento_pdf). Solo Admin y Editor, como el
+     resto del DDE.
+   - No toca VeriFactu ni SEPA: la factura en PDF sigue
+     saliendo por plantilla, ahora descargable como PDF
+     del servidor en vez de imprimir desde el navegador.
+
+BATERÍA DE PRUEBAS MANUAL — AÑADIDOS 2.6.0 (PDF)
+  18. Generar un documento con títulos, párrafos largos,
+      lista con viñetas y numerada, tabla con cabecera y
+      cita. Descargar el PDF: debe abrir en cualquier lector,
+      con acentos y ñ correctos, saltos de línea sin cortes
+      raros y pie con páginas.
+  19. Plantilla Horizontal: el PDF debe salir apaisado.
+      Documento antiguo (anterior a 2.6.0): debe salir en
+      Vertical sin error.
+  20. Documento de varias páginas (plantilla larga): el
+      texto no debe pisar el pie ni salirse de los márgenes;
+      la tabla que cruza de página debe continuar sin
+      perder filas.
+  21. Factura por plantilla con {{lineas}}: la tabla de
+      líneas debe salir completa, con importes y total.
+
+
+CORRECCIONES AUDITORIA TESORERIA (sin subir version, 2.6.0)
+- Detalle de movimientos por cuenta: pagina hasta agotar total
+  (antes se cortaba en 500 y podia no cuadrar con el saldo).
+- Saldo previsto global: incluye movimientos previstos de
+  Economia (nueva linea Movimientos previstos), excluyendo los
+  vinculados a factura para no duplicar facturas a cobrar/pagar.
+- Huella mandato SEPA de remesa: se guarda en cada recibo al
+  generar el XML y esa misma se marca al cobrar y se revierte
+  al devolver (total y parcial). Recibos antiguos sin huella:
+  se calcula como antes.
+
+
+RECIBOS -> FACTURA (sin subir version)
+- Menu Economia: Cuotas pasa a llamarse Recibos.
+- Estados del recibo: Pendiente, Pagado, Devuelto, Anulado.
+  La devolucion de remesa (total/parcial) deja Devuelto.
+- Facturar desde: listado de Recibos (marcar varios o boton
+  Facturar), ficha del recibo, ficha del socio y ficha del
+  voluntario vinculado a socio (pestana Recibos).
+- Nueva factura (una linea por recibo, IVA elegible, Pagada
+  si todos estan pagados) o vincular a factura existente
+  Pendiente/Vencida sin SEPA generado, del mismo socio.
+- Recibo facturado: columna Factura visible, no refacturable
+  salvo factura Anulada. La factura entra en VERI*FACTU y
+  rectificativas como cualquier otra.

@@ -524,7 +524,7 @@ const CA={
   'Derechos de las personas':'Drets de les persones',
   'Desactivar':'Desactivar',
   'Descargar':'Descarregar',
-  'Descargar CSV':'Descarregar CSV','Descargar PDF':'Descarregar PDF',
+  'Descargar CSV':'Descarregar CSV','Descargar PDF':'Descarregar PDF','Sin facturar':'Sense facturar','Facturar seleccionados':'Facturar seleccionats','Recibos':'Rebuts','Movimientos previstos: ':'Moviments previstos: ',
   'Descargar copia cifrada':'Descarregar còpia xifrada',
   'Desde':'Des de',
   'Detalle':'Detall',
@@ -1216,14 +1216,14 @@ async function logout(){try{await api('logout',{body:{}});}catch(e){}S.user=null
 /* ===== Estructura (menú, buscador, enrutado) ===== */
 const NAV=[
 ['Inicio',[['dashboard','Panel'],['estadisticas','Estadísticas']]],
-['Personas',[['c/socios','Socios']]],
-['Actividad',[['c/actividades','Actividades'],['c/grupos','Grupos'],['calendario','Calendario'],['asistencia','Pasar lista'],['c/espacios','Espacios'],['c/reservas','Reservas'],['c/lista_espera','Lista de espera'],['c/pertenencias','Pertenencias'],['c/eventos','Eventos'],['entradas','Entradas'],['c/campanas','Campañas']]],
-['Proyectos',[['c/proyectos','Proyectos'],['c/fases','Fases']]],['Voluntariado',[['c/voluntarios','Voluntarios'],['c/horas','Horas'],['c/tareas','Tareas'],['c/acompanamientos','Acompañamientos'],['c/acompanamiento_sesiones','Sesiones de acompañamiento']]],
+['Personas',[['c/socios','Socios'],['c/voluntarios','Voluntarios'],['usuarios','Usuarios']]],
+['Actividad',[['c/actividades','Actividades'],['c/grupos','Grupos'],['calendario','Calendario'],['asistencia','Pasar lista'],['c/asistencias','Asistencias'],['c/espacios','Espacios'],['c/reservas','Reservas'],['c/lista_espera','Lista de espera'],['c/pertenencias','Pertenencias'],['c/eventos','Eventos'],['entradas','Entradas'],['c/campanas','Campañas']]],
+['Proyectos',[['c/proyectos','Proyectos'],['c/fases','Fases']]],['Voluntariado',[['c/horas','Horas'],['c/tareas','Tareas'],['c/acompanamientos','Acompañamientos'],['c/acompanamiento_sesiones','Sesiones de acompañamiento']]],
 ['Comunicación',[['c/mensajes','Mensajes'],['c/notificaciones','Avisos'],['c/ideas','Ideas'],['c/documentos','Documentos'],['c/contenidos','Portal público']]],
-['Economía',[['c/pagos','Cuotas'],['cuotas','Generar cuotas'],['c/donativos','Donativos'],['c/proveedores','Proveedores'],['c/facturas','Facturas'],['tesoreria','Tesorería'],['c/cuentas','Cuentas'],['c/remesas','Remesas'],['sepa','SEPA'],['morosos','Morosos'],['justificacion','Justificación'],['certificados','Certificados'],['c/economia','Ingresos y gastos'],['c/presupuestos','Presupuestos'],['c/subvenciones','Subvenciones'],['informe','Informe y memoria'],['informes','Informes por categoría']]],
+['Economía',[['c/economia','Ingresos y gastos'],['tesoreria','Tesorería'],['c/pagos','Recibos'],['cuotas','Generar cuotas'],['c/facturas','Facturas'],['c/donativos','Donativos'],['c/proveedores','Proveedores'],['c/cuentas','Cuentas'],['c/remesas','Remesas'],['sepa','SEPA'],['morosos','Morosos'],['justificacion','Justificación'],['certificados','Certificados'],['c/presupuestos','Presupuestos'],['c/subvenciones','Subvenciones'],['informe','Informe y memoria'],['informes','Informes por categoría']]],
 ['Relaciones',[['c/contactos','Contactos'],['c/entidades','Entidades'],['c/automatizaciones','Automatizaciones']]],
 ['Mi espacio',[['c/recordatorios','Recordatorios'],['seguridad','Seguridad de mi cuenta'],['ayuda','Ayuda']]],
-['Datos y documentos',[['dde_import','Importar'],['dde_export','Exportar'],['dde_plantillas','Plantillas'],['dde_documentos','Documentos generados'],['dde_importaciones','Importaciones'],['dde_import_usuarios','Importar usuarios']]],['Administración',[['usuarios','Usuarios'],['auditoria','Auditoría'],['privacidad','Privacidad (RGPD)'],['copias','Copias y estado'],['ajustes','Ajustes']]]];
+['Datos y documentos',[['dde_import','Importar'],['dde_export','Exportar'],['dde_plantillas','Plantillas'],['dde_documentos','Documentos generados'],['dde_importaciones','Importaciones'],['dde_import_usuarios','Importar usuarios']]],['Administración',[['auditoria','Auditoría'],['privacidad','Privacidad (RGPD)'],['copias','Copias y estado'],['ajustes','Ajustes']]]];
 function canNav(p){
   if(p.startsWith('c/')){const s=S.schema[p.slice(2)];return !!s&&(s.read||s.c);}
   const A=isAdmin(),P=isPriv(),V=ROLEHAS(['Admin','Editor','Voluntario']);
@@ -1922,6 +1922,49 @@ function facturaLineasBox(fid){
     h('p',{class:'hint'},'Los totales (base, IVA y total) se recalculan solos a partir de las líneas.'));
   return h('div',{},h('h3',{},'Líneas de factura'),tot,list,formBox);
 }
+
+/* Recibos -> factura: modal comun (listado, ficha socio/voluntario, recibo). */
+async function facturarRecibos(recibos,after){
+  const validos=recibos.filter(r=>!r.d.factura_id&&['Pendiente','Pagado'].includes(r.d.estado));
+  if(!validos.length){toast('No hay recibos facturables seleccionados (sin facturar, Pendiente o Pagado)','err');return;}
+  const socioId=Number(validos[0].d.socio_id||0);
+  if(validos.some(r=>Number(r.d.socio_id||0)!==socioId)){toast('Todos los recibos deben ser del mismo socio','err');return;}
+  const total=validos.reduce((a,r)=>a+Number(r.d.importe||0),0);
+  let facturas=[];
+  try{facturas=(await api('list',{params:{col:'facturas',limit:500}})).rows.filter(f=>Number(f.d.socio_id||0)===socioId&&f.d.tipo==='Emitida'&&['Pendiente','Vencida'].includes(f.d.estado)&&!f.d.sepa_fichero&&!f.d.tipo_rectificativa&&!f.d.sustituida_por);}catch(e){}
+  const destino=h('select',{},h('option',{value:''},'Nueva factura'),facturas.map(f=>h('option',{value:String(f.id)},'Vincular a '+(f.d.serie||'A')+'/'+(f.d.numero||f.id)+' · '+money(f.d.total)+' · '+f.d.estado)));
+  const iva=h('input',{type:'number',min:'0',max:'100',step:'0.01',value:'0'});
+  await modal('Facturar recibos',h('div',{class:'form'},
+    h('p',{},validos.length+' recibo(s) · '+money(total)),
+    h('div',{class:'field'},h('label',{},'Destino'),destino),
+    h('div',{class:'field'},h('label',{},'IVA % (solo factura nueva)'),iva),
+    h('p',{class:'hint'},'Cada recibo entra como una línea. Un recibo facturado no se puede facturar otra vez. A una factura existente solo se vincula si está Pendiente o Vencida y no se ha generado/enviado su SEPA.')),
+    [{label:'Cancelar',value:null},{label:'Facturar',cls:'pri',fn:async c=>{
+      try{const r=await api('recibos_facturar',{body:{pagos:validos.map(x=>x.id),factura_id:destino.value?Number(destino.value):0,iva_pct:Number(iva.value||0)}});
+      toast('Factura '+(r.serie||'A')+'/'+(r.numero||r.factura_id)+' · '+money(r.total),'ok');c(true);if(after)after();
+      }catch(e){toast(e.message,'err');}
+    }}]);
+}
+async function recibosBox(socioId){
+  const box=h('div');
+  async function load(){
+    try{
+      const rows=(await api('list',{params:{col:'pagos',limit:500}})).rows.filter(r=>Number(r.d.socio_id||0)===Number(socioId));
+      if(!rows.length){box.replaceChildren(h('h3',{},'Recibos'),h('p',{class:'muted'},'Sin recibos.'));return;}
+      const checks=[];
+      const trs=rows.map(r=>{
+        const facturable=!r.d.factura_id&&['Pendiente','Pagado'].includes(r.d.estado);
+        const cb=facturable?h('input',{type:'checkbox'}):null; if(cb)checks.push([cb,r]);
+        return h('tr',{},h('td',{},cb||''),h('td',{},'R-'+(r.d.anio||'')+'-'+r.id),h('td',{},r.d.concepto||''),h('td',{},money(r.d.importe)),h('td',{},r.d.estado||''),
+          h('td',{},r.d.factura_id?h('a',{href:'#/c/facturas/'+r.d.factura_id},'Facturado ✓'):t('Sin facturar')));
+      });
+      box.replaceChildren(h('h3',{},'Recibos'),
+        h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},''),h('th',{},'Recibo'),h('th',{},'Concepto'),h('th',{},'Importe'),h('th',{},'Estado'),h('th',{},'Factura'))),h('tbody',{},trs))),
+        h('button',{class:'btn pri',type:'button',onclick:()=>{const sel=checks.filter(([cb])=>cb.checked).map(([,r])=>r);if(!sel.length){toast('Marca al menos un recibo','err');return;}facturarRecibos(sel,load);}},'Facturar seleccionados'));
+    }catch(e){box.replaceChildren(h('div',{class:'panel err'},e.message));}
+  }
+  load(); return box;
+}
 /* ERP Fase 3 · Recibo imprimible de un pago (misma idea que el certificado). */
 async function reciboPrint(r){
   const d=r.d;
@@ -2152,9 +2195,10 @@ async function editRecInner(col,rec,after){
   if(col==='actividades'&&rec){await pushPart(documentosBox('Actividad',rec.id,'Documentos de la actividad'));await pushPart(economiaBox('actividad_id',rec.id,'Ingresos y gastos de la actividad'));await pushPart(asistenciaActividadBox(rec.id,rec.d.grupos||[]));await pushPart(tareasBox('actividad_id',rec.id,'Tareas de la actividad'));}
   if(col==='espacios'&&rec)parts.push(await espaciosBox(rec.id));
    if(col==='proyectos'&&rec){parts.push(await economiaBox('proyecto_id',rec.id,'Ingresos y gastos del proyecto'));parts.push(await subvencionesBox('proyecto_id',rec.id,'Subvenciones del proyecto'));parts.push(await tareasBox('proyecto_id',rec.id,'Tareas del proyecto'));parts.push(await donativosBox('proyecto_id',rec.id,'Donativos del proyecto'));parts.push(await documentosBox('Proyecto',rec.id,'Documentos del proyecto'));}
-   if(col==='voluntarios'&&rec){parts.push(await voluntarioResumenBox(rec));parts.push(await economiaBox('voluntario_id',rec.id,'Gastos del voluntario/a'));parts.push(await documentosBox('Voluntario',rec.id,'Documentos del voluntario/a'));}
-   if(col==='socios'&&rec){parts.push(await socioResumenBox(rec));parts.push(await economiaBox('socio_id',rec.id,'Movimientos del socio'));parts.push(await documentosBox('Socio',rec.id,'Documentos del socio'));}
-   if(col==='subvenciones'&&rec){parts.push(await justificacionBox(rec.id));parts.push(await economiaBox('subvencion_id',rec.id,'Movimientos imputados'));parts.push(await documentosBox('Subvención',rec.id,'Documentos de la subvención'));}
+   if(col==='voluntarios'&&rec){parts.push(await voluntarioResumenBox(rec));if(rec.d.socio_id)parts.push(await recibosBox(rec.d.socio_id));parts.push(await economiaBox('voluntario_id',rec.id,'Gastos del voluntario/a'));parts.push(await documentosBox('Voluntario',rec.id,'Documentos del voluntario/a'));}
+   if(col==='socios'&&rec){parts.push(await socioResumenBox(rec));parts.push(await recibosBox(rec.id));parts.push(await economiaBox('socio_id',rec.id,'Movimientos del socio'));parts.push(await documentosBox('Socio',rec.id,'Documentos del socio'));}
+   if(col==='pagos'&&rec){parts.push(h('div',{},h('h3',{},'Factura'),rec.d.factura_id?h('p',{},h('a',{href:'#/c/facturas/'+rec.d.factura_id},'Facturado ✓ Ver factura')):h('button',{class:'btn pri',type:'button',onclick:()=>facturarRecibos([rec],()=>location.reload())},'Facturar o vincular a una factura')));}
+    if(col==='subvenciones'&&rec){parts.push(await justificacionBox(rec.id));parts.push(await economiaBox('subvencion_id',rec.id,'Movimientos imputados'));parts.push(await documentosBox('Subvención',rec.id,'Documentos de la subvención'));}
    if(col==='acompanamientos'&&rec)parts.push(await acompanamientoBox(rec.id));
    if(col==='campanas'&&rec)parts.push(await donativosBox('campana_id',rec.id,'Donativos de la campaña'));
    if(col==='facturas'&&rec)parts.push(await facturaLineasBox(rec.id));
@@ -2307,6 +2351,8 @@ function extras(col,r,reload){
   if(col==='reservas'&&P&&d.estado==='Pendiente')act('Confirmar',()=>patch({estado:'Confirmada'}),'pri');
   if(col==='pagos'&&P&&d.estado==='Pendiente')act('Cobrado',()=>patch({estado:'Pagado'}),'pri');
   if(col==='pagos'&&P&&d.estado==='Pagado')b.push(h('button',{class:'btn sm',type:'button',onclick:e=>{e.stopPropagation();reciboPrint(r);}},'Recibo'));
+   if(col==='pagos'&&P&&!d.factura_id&&['Pendiente','Pagado'].includes(d.estado))b.push(h('button',{class:'btn sm',type:'button',onclick:e=>{e.stopPropagation();facturarRecibos([r],reload);}},'Facturar'));
+   if(col==='pagos'&&d.factura_id)b.push(h('button',{class:'btn sm',type:'button',onclick:e=>{e.stopPropagation();location.hash='#/c/facturas/'+d.factura_id;}},'Ver factura'));
   if(col==='tareas'&&sc.u&&d.estado!=='Hecha')act('Hecha',()=>patch({estado:'Hecha'}));
   if(col==='mensajes'&&!d.leido&&String(d.para_email||'').toLowerCase()===me)act('Leído',()=>patch({leido:true}));
   if(col==='remesas'&&P){
@@ -2342,17 +2388,18 @@ async function viewCol(col,openId){
   const sc=S.schema[col];if(!sc)return h('div',{class:'panel'},'No tienes acceso a esta sección.');
   await Promise.all(refCols(sc).map(loadMap));
   const keys=Object.keys(sc.f).filter(k=>!['x','f'].includes(sc.f[k].t)).slice(0,7);
-  let rows=[],total=0,q='',trash=false,sort=null,dir=1;const body=h('div');
+  let rows=[],total=0,q='',trash=false,sort=null,dir=1;const body=h('div');const selPagos=new Set();
   const qi=h('input',{type:'search',class:'sm',placeholder:'Buscar…','aria-label':'Buscar en esta lista',oninput:debounce(()=>{q=qi.value;load();},300)});
   const trChk=isAdmin()?h('label',{class:'chk'},h('input',{type:'checkbox',onchange:e=>{trash=e.target.checked;load();}}),'Papelera'):null;
   async function load(){if(col==='voluntarios')delete pickCache.voluntarios;try{const r=await api('list',{params:{col,q,limit:500,deleted:trash?1:''}});rows=r.rows;total=r.total;draw();}catch(e){body.replaceChildren(h('div',{class:'panel err'},e.message));}}
   function draw(){
     const rs=rows.slice();
     if(sort)rs.sort((a,b)=>{const x=a.d[sort],y=b.d[sort];return(x==null?-1:y==null?1:String(x).localeCompare(String(y),'es',{numeric:true}))*dir;});
-    const head=h('tr',{},keys.map(k=>h('th',{},h('button',{class:'th',type:'button',onclick:()=>{if(sort===k)dir=-dir;else{sort=k;dir=1;}draw();}},sc.f[k].l+(sort===k?(dir>0?' ↑':' ↓'):'')))),h('th',{},''));
+    const head=h('tr',{},col==='pagos'?h('th',{},''):null,keys.map(k=>h('th',{},h('button',{class:'th',type:'button',onclick:()=>{if(sort===k)dir=-dir;else{sort=k;dir=1;}draw();}},sc.f[k].l+(sort===k?(dir>0?' ↑':' ↓'):'')))),h('th',{},''));
     const trs=rs.map(r=>h('tr',{class:'row',tabindex:'0',
-      onclick:e=>{if(trash||e.target.closest('button'))return;editRec(col,r,load);},
+      onclick:e=>{if(trash||e.target.closest('button')||e.target.closest('input'))return;editRec(col,r,load);},
       onkeydown:e=>{if(e.key==='Enter'&&e.target===e.currentTarget&&!trash)editRec(col,r,load);}},
+      col==='pagos'?h('td',{},(!r.d.factura_id&&['Pendiente','Pagado'].includes(r.d.estado))?h('input',{type:'checkbox',checked:selPagos.has(r.id)?'checked':null,onchange:e=>{if(e.target.checked)selPagos.add(r.id);else selPagos.delete(r.id);}}):''):null,
       keys.map(k=>h('td',{},cellNode(sc.f[k],r.d[k]))),
       h('td',{class:'act'},trash?h('button',{class:'btn sm',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{const rr=await api('restore',{body:{col,id:r.id}});toast(t('Restaurado')+((rr.relaciones_restauradas||rr.relaciones_no_restauradas)?(' · '+rr.relaciones_restauradas+t(' relaciones recuperadas, ')+rr.relaciones_no_restauradas+t(' no recuperadas')):'') ,'ok');load();}catch(e){toast(e.message,'err');}})},'Restaurar'):extras(col,r,load))));
     const kids=[rows.length?h('div',{class:'twrap'},h('table',{},h('thead',{},head),h('tbody',{},trs))):h('p',{class:'muted pad'},trash?'La papelera está vacía.':'No hay registros.')];
@@ -2379,7 +2426,7 @@ async function viewCol(col,openId){
   await load();
   if(openId){try{const g=await api('get',{params:{col,id:openId}});editRec(col,g.rec,load);}catch(e){toast(e.message,'err');}}
   return h('div',{},h('h1',{},sc.l),sc.sens?h('p',{class:'hint'},'Datos sensibles: los accesos a esta sección quedan registrados en la auditoría. No registres datos clínicos.'):null,
-    h('div',{class:'tools'},qi,sc.c?h('button',{class:'btn pri',type:'button',onclick:()=>editRec(col,null,load)},'Nuevo'):null,csv,trChk,repBtn,backfillBtn,remBtn),body);
+    h('div',{class:'tools'},qi,sc.c?h('button',{class:'btn pri',type:'button',onclick:()=>editRec(col,null,load)},'Nuevo'):null,csv,trChk,repBtn,backfillBtn,remBtn,col==='pagos'?h('button',{class:'btn pri',type:'button',onclick:()=>{const sel=rows.filter(r=>selPagos.has(r.id));if(!sel.length){toast('Marca al menos un recibo','err');return;}facturarRecibos(sel,()=>{selPagos.clear();load();});}},'Facturar seleccionados'):null),body);
 }
 /* ===== Pantallas ===== */
 SCREENS.dashboard=async()=>{
@@ -2527,7 +2574,9 @@ SCREENS.tesoreria=async()=>{
   async function showMovs(){
     const v=sel.value;
     try{
-      const rows=(await api('list',{params:{col:'economia',limit:500}})).rows.filter(x=>v==='0'?!x.d.cuenta_id:Number(x.d.cuenta_id)===Number(v));
+      let allRows=[],off=0,totalRows=Infinity;
+      while(allRows.length<totalRows){ const page=await api('list',{params:{col:'economia',limit:500,offset:off}}); totalRows=Number(page.total||0); if(!page.rows.length) break; allRows=allRows.concat(page.rows); off+=page.rows.length; }
+      const rows=allRows.filter(x=>v==='0'?!x.d.cuenta_id:Number(x.d.cuenta_id)===Number(v));
       let ing=0,gas=0,ingP=0,gasP=0;
       rows.forEach(x=>{const imp=Number(x.d.importe||0);if(x.d.estado==='Confirmado'){if(x.d.tipo==='Ingreso')ing+=imp;else gas+=imp;}else{if(x.d.tipo==='Ingreso')ingP+=imp;else gasP+=imp;}});
       const tot=h('p',{class:'muted'},t('Ingresos: ')+money(ing)+t(' · Gastos: ')+money(gas)+t(' · Previsto: ')+money(ingP-gasP));
@@ -2544,7 +2593,7 @@ SCREENS.tesoreria=async()=>{
   const trs=cuentas.map(c=>h('tr',{},h('td',{},h('a',{href:'#/c/cuentas/'+c.id},c.nombre)),h('td',{},c.tipo),h('td',{},money(c.saldo_inicial)),h('td',{},money(c.ingresos)),h('td',{},money(c.gastos)),h('td',{},h('b',{},money(c.saldo))),h('td',{},money(c.prev_ingresos-c.prev_gastos))));
   const aCobrar=Number(tes.cuotas_pendientes||0)+Number(tes.facturas_cobrar||0)+Number(tes.donativos_pendientes||0);
   const aPagar=Number(tes.facturas_pagar||0);
-  const previsto=Number(tes.saldo_total||0)+aCobrar-aPagar;
+  const previsto=Number(tes.saldo_total||0)+aCobrar-aPagar+Number(tes.prev_movimientos_neto||0);
   const sin=tes.sin_cuenta||{};
   showMovs();
   return h('div',{},h('h1',{},'Tesorería'),
@@ -2556,6 +2605,7 @@ SCREENS.tesoreria=async()=>{
       h('section',{class:'panel'},h('h2',{},'Previsión'),
         h('p',{},t('A cobrar: ')+money(aCobrar),h('br',{}),t('Cuotas pendientes: ')+money(tes.cuotas_pendientes),h('br',{}),t('Facturas emitidas pendientes: ')+money(tes.facturas_cobrar),h('br',{}),t('Donativos pendientes: ')+money(tes.donativos_pendientes)),
         h('p',{},t('A pagar: ')+money(aPagar),h('br',{}),t('Facturas recibidas pendientes: ')+money(tes.facturas_pagar)),
+        h('p',{},t('Movimientos previstos: ')+money(tes.prev_movimientos_neto)),
         h('p',{},h('b',{},t('Saldo previsto: ')+money(previsto)))),
       h('section',{class:'panel'},h('h2',{},'Movimientos sin cuenta asignada'),
         h('p',{},t('Ingresos confirmados: ')+money(sin.ingresos),h('br',{}),t('Gastos confirmados: ')+money(sin.gastos),h('br',{}),t('Previsto: ')+money(Number(sin.prev_ingresos||0)-Number(sin.prev_gastos||0))),

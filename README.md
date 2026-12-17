@@ -8,7 +8,7 @@ Instalación limpia, sin migración desde 1.x.
 Un archivo por capa: `api.php` (backend) + `index.html` (frontend).
 Pensado para **hosting compartido sin terminal**.
 
-Si eres una asociación y estás valorando adoptarlo, lee primero [PARA_ASOCIACIONES.md](PARA_ASOCIACIONES.md): costes reales, requisitos previos y primera semana.
+Si eres una asociación y estás valorando adoptarlo, gracias por tu interés en GestGam.
 
 ## Características
 
@@ -104,7 +104,7 @@ exportación del socio en JSON.
 
 ## Versiones
 
-La referencia de última versión es [`MANIFIESTO.md`](MANIFIESTO.md):
+La referencia de última versión es [`LEEME.md`](LEEME.md):
 marcadores de código + hashes SHA-256. Si un archivo no tiene sus marcadores,
 no es la última versión: no se edita encima.
 

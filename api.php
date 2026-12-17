@@ -4473,7 +4473,7 @@ function a_remesa_cobrar(array $in,array $u){
     $d['estado']='Cobrada'; $d['total']=round($total,2); $d['economia_id']=$movId; $d['fecha_cobro']=$today; $d['sepa_cobro_origen']=$manual?'manual':'bancaria'; if($manual) $d['sepa_cobro_motivo']=$motivoCobro;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
     audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total,'facturas_conciliadas'=>$facCobradas,'manual'=>$manual,'origen'=>$manual?'manual':'bancaria','motivo'=>$manual?$motivoCobro:''],$u);
-    return ['ok'=>true,'recibos'=>$n,'total'=>round($total,2),'facturas_conciliadas'=>$facCobradas];
+    return ['ok'=>true,'recibos'=>$n,'total'=>round($total,2)];
   });
 }
 /* P1 auditoría: devolución de una remesa cobrada (el banco la devuelve o la rechaza).
@@ -4489,20 +4489,14 @@ function a_remesa_cobrar(array $in,array $u){
    $dev: lista de ['factura_id'=>,'importe'=>,'contabilizado'=>bool]
    contabilizado = el cobro estaba en el movimiento de la remesa
    (recibo con economia_id), luego forma parte de cobro_previo. */
-/* 2.6.1 TES-06: cobro de remesa con recibos ya facturados.
-   El importe ya esta en el movimiento de la remesa; se suma al
-   cobro previo de la factura y su movimiento se sincroniza
-   reducido en esa cantidad: un solo ingreso. Si el cobro previo
-   cubre el total, la factura pasa a Pagada. */
+/* 2.6.1 TES-06: cobro de remesa con recibos ya facturados. */
 function remesa_cobro_conciliar_facturas(array $porFactura,int $uid):array{
   $afectadas=[];
   foreach($porFactura as $fid=>$importe){
     $f=rec_get('facturas',(int)$fid); if(!$f) fail('La factura '.(int)$fid.' de un recibo de la remesa ya no existe',422);
     $fd=$f['data'];
     if(($fd['estado']??'')==='Anulada') fail('Un recibo de la remesa esta facturado en una factura Anulada: revisalo antes de cobrar',422);
-    /* 2.6.1 TES-07: factura ya Pagada por otro medio (no reflejado
-       en cobro_previo): cobrar tambien el recibo duplicaria el
-       ingreso. Se bloquea y se exige conciliacion explicita. */
+    /* 2.6.1 TES-07: factura ya Pagada por otro medio: bloquear. */
     if(($fd['estado']??'')==='Pagada') fail('La factura '.($fd['serie']??'').'/'.($fd['numero']??'').' ya esta Pagada y un recibo suyo sigue pendiente en esta remesa: no se cobra dos veces. Revisa el recibo y la factura antes de cobrar la remesa.',422);
     $nuevo=round((float)($fd['cobro_previo_importe']??0)+(float)$importe,2);
     if($nuevo>round((float)($fd['total']??0),2)+0.005) fail('El cobro de la remesa superaria el total de la factura '.($fd['serie']??'').'/'.($fd['numero']??'').': revisa recibos y cobros previos',422);
@@ -4526,9 +4520,7 @@ function remesa_devolucion_conciliar_facturas(array $dev,int $uid):array{
     $f=rec_get('facturas',$fid); if(!$f) continue; $fd=$f['data'];
     if(($fd['estado']??'')==='Anulada') continue;
     $fd['cobro_previo_importe']=max(0,round((float)($fd['cobro_previo_importe']??0)-$sum['contabilizado'],2));
-    /* TES-06: el estado se recalcula con el cobro que queda, no
-       solo con lo devuelto: si el cobro previo aun cubre el total
-       (otras remesas/medios), la factura sigue Pagada. */
+    /* TES-06: el estado se recalcula con el cobro que queda. */
     if(($fd['estado']??'')==='Pagada'&&$sum['contabilizado']>0&&$fd['cobro_previo_importe']<round((float)($fd['total']??0),2)-0.005) $fd['estado']='Pendiente';
     $fd['notas']=trim((string)($fd['notas']??'')."\n".'Devolucion de remesa '.date('Y-m-d').': '.number_format($sum['importe'],2,',','.').' EUR de recibos devueltos; la factura vuelve a Pendiente.');
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd),time(),'facturas',$fid]);

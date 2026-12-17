@@ -4457,20 +4457,23 @@ function a_remesa_cobrar(array $in,array $u){
       $lastCob=$histCob?end($histCob):null;
       if(!$lastCob||($lastCob['estado']??'')!=='enviado') fail('La última generación SEPA debe estar marcada como enviada al banco para marcar la remesa cobrada',422);
     }
-    $n=0; $total=0.0; $totalMov=0.0; $today=date('Y-m-d'); $sids=[]; $idsMov=[];
+    $n=0; $total=0.0; $totalMov=0.0; $today=date('Y-m-d'); $sids=[]; $idsMov=[]; $cobroFact=[];
     foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pendiente') continue; $x['estado']='Pagado'; $x['fecha_pago']=$today; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1;
-      /* 2.6.1 TES-02: recibo ya facturado cobra por su factura;
-         no entra en el movimiento de la remesa. */
-      if(empty($x['factura_id'])){ $totalMov+=(float)($x['importe']??0); $idsMov[]=(int)$r['id']; } }
+      /* 2.6.1 TES-06: el recibo facturado antes del cobro entra en
+         el movimiento de la remesa y se concilia contra su factura
+         (cobro_previo), para que no se duplique ni quede Pendiente. */
+      $totalMov+=(float)($x['importe']??0); $idsMov[]=(int)$r['id'];
+      if(!empty($x['factura_id'])) $cobroFact[(int)$x['factura_id']]=($cobroFact[(int)$x['factura_id']]??0)+(float)($x['importe']??0); }
     if($n===0) fail('La remesa no tiene recibos pendientes',422);
     /* Primer cobro real POR MANDATO: solo un cobro SEPA confirmado marca el mandato. Se guarda la huella en cada recibo para que una devolución posterior sepa qué mandato revertir. */
     foreach(rec_all('pagos') as $pp){ if((int)($pp['data']['remesa_id']??0)!==$rid) continue; if(($pp['data']['estado']??'')!=='Pagado') continue; $sid2=(int)($pp['data']['socio_id']??0); if(!$sid2) continue; $s2=rec_get('socios',$sid2); if(!$s2) continue; $h2=(string)($pp['data']['sepa_mandato_huella']??''); if($h2===''){ $esq2=strtoupper((string)($s2['data']['mandato_tipo']??'CORE')); $h2=sepa_mandato_huella($sid2,$s2['data'],$esq2); } $pd=$pp['data']; $pd['sepa_mandato_huella']=$h2; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($pd),time(),'pagos',(int)$pp['id']]); sepa_mandato_marcar($h2,true,$manual?'remesa_cobrar_manual':'remesa_cobrar_bancaria'); }
-    $movId=insert_rec('economia',['tipo'=>'Ingreso','fecha'=>$today,'concepto'=>'Remesa '.($d['fecha']??'').' ('.$n.' recibos)','importe'=>round($totalMov,2),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Confirmado','notas'=>'Cobro de remesa SEPA'.($totalMov<$total?' (recibos facturados excluidos: cobran por su factura)':'')],(int)$u['id']);
+    $movId=insert_rec('economia',['tipo'=>'Ingreso','fecha'=>$today,'concepto'=>'Remesa '.($d['fecha']??'').' ('.$n.' recibos)','importe'=>round($totalMov,2),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Confirmado','notas'=>'Cobro de remesa SEPA'.($cobroFact?' (incluye recibos facturados, conciliados en su factura)':'')],(int)$u['id']);
     foreach($idsMov as $pidMov){ $pr=rec_get('pagos',$pidMov); if($pr){ $pd2=$pr['data']; $pd2['economia_id']=$movId; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($pd2),time(),'pagos',$pidMov]); } }
+    $facCobradas=remesa_cobro_conciliar_facturas($cobroFact,(int)$u['id']);
     $d['estado']='Cobrada'; $d['total']=round($total,2); $d['economia_id']=$movId; $d['fecha_cobro']=$today; $d['sepa_cobro_origen']=$manual?'manual':'bancaria'; if($manual) $d['sepa_cobro_motivo']=$motivoCobro;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
-    audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total,'manual'=>$manual,'origen'=>$manual?'manual':'bancaria','motivo'=>$manual?$motivoCobro:''],$u);
-    return ['ok'=>true,'recibos'=>$n,'total'=>round($total,2)];
+    audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total,'facturas_conciliadas'=>$facCobradas,'manual'=>$manual,'origen'=>$manual?'manual':'bancaria','motivo'=>$manual?$motivoCobro:''],$u);
+    return ['ok'=>true,'recibos'=>$n,'total'=>round($total,2),'facturas_conciliadas'=>$facCobradas];
   });
 }
 /* P1 auditoría: devolución de una remesa cobrada (el banco la devuelve o la rechaza).
@@ -4486,6 +4489,28 @@ function a_remesa_cobrar(array $in,array $u){
    $dev: lista de ['factura_id'=>,'importe'=>,'contabilizado'=>bool]
    contabilizado = el cobro estaba en el movimiento de la remesa
    (recibo con economia_id), luego forma parte de cobro_previo. */
+/* 2.6.1 TES-06: cobro de remesa con recibos ya facturados.
+   El importe ya esta en el movimiento de la remesa; se suma al
+   cobro previo de la factura y su movimiento se sincroniza
+   reducido en esa cantidad: un solo ingreso. Si el cobro previo
+   cubre el total, la factura pasa a Pagada. */
+function remesa_cobro_conciliar_facturas(array $porFactura,int $uid):array{
+  $afectadas=[];
+  foreach($porFactura as $fid=>$importe){
+    $f=rec_get('facturas',(int)$fid); if(!$f) fail('La factura '.(int)$fid.' de un recibo de la remesa ya no existe',422);
+    $fd=$f['data'];
+    if(($fd['estado']??'')==='Anulada') fail('Un recibo de la remesa esta facturado en una factura Anulada: revisalo antes de cobrar',422);
+    $nuevo=round((float)($fd['cobro_previo_importe']??0)+(float)$importe,2);
+    if($nuevo>round((float)($fd['total']??0),2)+0.005) fail('El cobro de la remesa superaria el total de la factura '.($fd['serie']??'').'/'.($fd['numero']??'').': revisa recibos y cobros previos',422);
+    $fd['cobro_previo_importe']=$nuevo;
+    if($nuevo>=round((float)($fd['total']??0),2)-0.005) $fd['estado']='Pagada';
+    $fd['notas']=trim((string)($fd['notas']??'')."\n".'Cobro de remesa '.date('Y-m-d').': '.number_format((float)$importe,2,',','.').' EUR de recibos facturados conciliados.');
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd),time(),'facturas',(int)$fid]);
+    factura_sincronizar_movimiento($fd,(int)$fid,$uid);
+    $afectadas[]=(int)$fid;
+  }
+  return $afectadas;
+}
 function remesa_devolucion_conciliar_facturas(array $dev,int $uid):array{
   $porFactura=[];
   foreach($dev as $x){ $fid=(int)($x['factura_id']??0); if(!$fid) continue;
@@ -4497,7 +4522,10 @@ function remesa_devolucion_conciliar_facturas(array $dev,int $uid):array{
     $f=rec_get('facturas',$fid); if(!$f) continue; $fd=$f['data'];
     if(($fd['estado']??'')==='Anulada') continue;
     $fd['cobro_previo_importe']=max(0,round((float)($fd['cobro_previo_importe']??0)-$sum['contabilizado'],2));
-    if(($fd['estado']??'')==='Pagada') $fd['estado']='Pendiente';
+    /* TES-06: el estado se recalcula con el cobro que queda, no
+       solo con lo devuelto: si el cobro previo aun cubre el total
+       (otras remesas/medios), la factura sigue Pagada. */
+    if(($fd['estado']??'')==='Pagada'&&$sum['contabilizado']>0&&$fd['cobro_previo_importe']<round((float)($fd['total']??0),2)-0.005) $fd['estado']='Pendiente';
     $fd['notas']=trim((string)($fd['notas']??'')."\n".'Devolucion de remesa '.date('Y-m-d').': '.number_format($sum['importe'],2,',','.').' EUR de recibos devueltos; la factura vuelve a Pendiente.');
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd),time(),'facturas',$fid]);
     factura_sincronizar_movimiento($fd,$fid,$uid);

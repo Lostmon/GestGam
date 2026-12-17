@@ -84,6 +84,10 @@ Si eres una asociación y estás valorando adoptarlo, gracias por tu interés en
 | `INSTALACION.md` | Guía paso a paso: requisitos, instalación, email, cron, copias. |
 | `MANIFIESTO.md` | Marcadores y hashes de las últimas versiones. |
 | `ANALISIS_Y_ADOPCION.md` | Registro de fases, revisión externa y correcciones. |
+| `DISCLAIMER.md` | Descargo de responsabilidad: software de pruebas, tal cual. |
+| `SECURITY.md` | Política de seguridad y reporte de vulnerabilidades. |
+| `SEPA-VALIDACION.md` | Validación SEPA pain.008 y conciliación recibos/facturas/remesas. |
+| `SHA256SUMS.txt` | Hashes SHA-256 del paquete. |
 
 ## Instalación (hosting compartido)
 

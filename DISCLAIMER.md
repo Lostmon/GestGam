@@ -1,11 +1,10 @@
-# Aviso legal / Descargo de responsabilidad — GestGam 2.0
+## Aviso legal / Descargo de responsabilidad — GestGam 2.6.1
 
 **Lee esto antes de usar GestGam.**
 
 ## Software de pruebas, entregado «tal cual»
 
-GestGam 2.0 es un **software de pruebas**. Se entrega **«tal cual»**
-(*as is*), **sin garantías de ningún tipo**, expresas o implícitas,
+GestGam 2.6.1 es un **software de pruebas**. Se entrega **«tal cual»** (*as is*), **sin garantías de ningún tipo**, expresas o implícitas,
 incluidas, sin limitación, las garantías de comerciabilidad, idoneidad
 para un fin concreto, disponibilidad, seguridad o ausencia de errores.
 
@@ -28,6 +27,8 @@ o consecuencia derivada del uso de GestGam, incluidos, entre otros:
 - interrupciones del servicio o de la actividad de la asociación;
 - accesos no autorizados, fugas de datos o brechas de seguridad;
 - decisiones tomadas a partir de la información que muestra la aplicación;
+- errores en facturación, registros VERI*FACTU, remesas SEPA o
+  conciliaciones económicas, y sus consecuencias fiscales o bancarias;
 - costes, sanciones o reclamaciones de terceros.
 
 ## Uso bajo tu propia responsabilidad
@@ -38,7 +39,10 @@ asume todos los riesgos. En particular, es responsabilidad de quien lo usa:
 - hacer **copias de seguridad** periódicas (`gestgam.sqlite` + `app.key`);
 - mantener el servidor, el HTTPS y el acceso actualizados y protegidos;
 - no introducir datos sensibles ni datos de salud;
-- cumplir la normativa aplicable (incluida la de protección de datos);
+- cumplir la normativa aplicable (incluida la de protección de datos,
+  la fiscal y la de domiciliaciones SEPA);
+- revisar facturas, remesas y movimientos antes de enviarlos al banco
+  o a la AEAT;
 - probar el software antes de usarlo con datos reales.
 
 ## Sin promesas de futuro
@@ -49,5 +53,4 @@ momento, sin aviso.
 
 ---
 
-**Al descargar, instalar o usar GestGam, aceptas este descargo.**
-Si no estás de acuerdo, no lo uses.
+**Al descargar, instalar o usar GestGam, aceptas este descargo.** Si no estás de acuerdo, no lo uses.

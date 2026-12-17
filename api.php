@@ -4192,7 +4192,7 @@ function a_remesa_crear(array $in,array $u){   need($u,PRIV);   $cuenta=(int)($i
      IMMEDIATE). Dos remesas simultáneas con los mismos pagos ya no
      pueden calcular el total sobre recibos que la otra se lleva. */
   return tx(function() use($cuenta,$fecha,$u){
-    $socios=[]; foreach(rec_all('socios') as $s) $socios[(int)$s['id']]=$s['data'];   $ids=[]; $total=0.0;   foreach(rec_all('pagos') as $r){     $x=$r['data'];     if(($x['estado']??'')!=='Pendiente') continue;     if(($x['metodo']??'')!=='Domiciliación') continue;     if(!empty($x['remesa_id'])) continue;     $s=$socios[(int)($x['socio_id']??0)]??null;     if(!$s||empty($s['iban'])||empty($s['domiciliacion'])) continue;     $ids[]=(int)$r['id']; $total+=(float)($x['importe']??0);   }   if(!$ids) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
+    $socios=[]; foreach(rec_all('socios') as $s) $socios[(int)$s['id']]=$s['data'];   $ids=[]; $total=0.0;   foreach(rec_all('pagos') as $r){     $x=$r['data'];     if(($x['estado']??'')!=='Pendiente') continue;     if(($x['metodo']??'')!=='Domiciliación') continue;     if(!empty($x['remesa_id'])) continue;     /* TES-07: recibo de factura ya Pagada/Anulada no entra en remesa. */ if(!empty($x['factura_id'])){ $fx7=rec_get('facturas',(int)$x['factura_id']); if($fx7&&in_array($fx7['data']['estado']??'',['Pagada','Anulada'],true)) continue; }     $s=$socios[(int)($x['socio_id']??0)]??null;     if(!$s||empty($s['iban'])||empty($s['domiciliacion'])) continue;     $ids[]=(int)$r['id']; $total+=(float)($x['importe']??0);   }   if(!$ids) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
     $rid=insert_rec('remesas',['fecha'=>$fecha,'cuenta_id'=>$cuenta,'estado'=>'Preparada','total'=>round($total,2)],(int)$u['id']); $asig=0; $totalReal=0.0;
     foreach($ids as $pid){ $row=rec_get('pagos',$pid); if(!$row) continue; $d=$row['data']; if(($d['estado']??'')!=='Pendiente'||($d['metodo']??'')!=='Domiciliación'||!empty($d['remesa_id'])) continue; $d['remesa_id']=$rid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'pagos',$pid]); $asig++; $totalReal+=(float)($d['importe']??0); }
     if($asig===0) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
@@ -4500,6 +4500,10 @@ function remesa_cobro_conciliar_facturas(array $porFactura,int $uid):array{
     $f=rec_get('facturas',(int)$fid); if(!$f) fail('La factura '.(int)$fid.' de un recibo de la remesa ya no existe',422);
     $fd=$f['data'];
     if(($fd['estado']??'')==='Anulada') fail('Un recibo de la remesa esta facturado en una factura Anulada: revisalo antes de cobrar',422);
+    /* 2.6.1 TES-07: factura ya Pagada por otro medio (no reflejado
+       en cobro_previo): cobrar tambien el recibo duplicaria el
+       ingreso. Se bloquea y se exige conciliacion explicita. */
+    if(($fd['estado']??'')==='Pagada') fail('La factura '.($fd['serie']??'').'/'.($fd['numero']??'').' ya esta Pagada y un recibo suyo sigue pendiente en esta remesa: no se cobra dos veces. Revisa el recibo y la factura antes de cobrar la remesa.',422);
     $nuevo=round((float)($fd['cobro_previo_importe']??0)+(float)$importe,2);
     if($nuevo>round((float)($fd['total']??0),2)+0.005) fail('El cobro de la remesa superaria el total de la factura '.($fd['serie']??'').'/'.($fd['numero']??'').': revisa recibos y cobros previos',422);
     $fd['cobro_previo_importe']=$nuevo;

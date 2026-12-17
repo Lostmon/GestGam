@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.6.0 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.6.1 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.6.0';
+const GG_VERSION='2.6.1';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -585,8 +585,8 @@ function schema():array{
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'pagos'=>['l'=>'Cuotas y pagos','title'=>['concepto'],'f'=>[
      'socio_id'=>$ref('Socio','socios',1),'concepto'=>$s('Concepto',120,1),'anio'=>$i('Año',2000,2100),'importe'=>$n('Importe (€)',0,100000,1),
-     'estado'=>$en('Estado',['Pendiente','Pagado','Devuelto','Anulado'],'Pendiente',1),'factura_id'=>$ref('Factura','facturas'),'fecha_pago'=>$d('Fecha de pago'),'metodo'=>$en('Método',['Efectivo','Transferencia','Domiciliación','Bizum']),'vencimiento'=>$d('Vencimiento'),'remesa_id'=>$ref('Remesa','remesas'),'sepa_mandato_huella'=>$s('Huella del mandato SEPA',64)],
-      'ro'=>['remesa_id','sepa_mandato_huella','factura_id'],
+     'estado'=>$en('Estado',['Pendiente','Pagado','Devuelto','Anulado'],'Pendiente',1),'factura_id'=>$ref('Factura','facturas'),'fecha_pago'=>$d('Fecha de pago'),'metodo'=>$en('Método',['Efectivo','Transferencia','Domiciliación','Bizum']),'vencimiento'=>$d('Vencimiento'),'remesa_id'=>$ref('Remesa','remesas'),'economia_id'=>$ref('Movimiento de cobro','economia'),'sepa_mandato_huella'=>$s('Huella del mandato SEPA',64)],
+      'ro'=>['remesa_id','sepa_mandato_huella','factura_id','economia_id'],
      'ownsoc'=>'socio_id','r'=>P('all','all','','own',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'donativos'=>['l'=>'Donativos','title'=>['donante_nombre'],'f'=>[
      'donante_nombre'=>$s('Nombre',120,1),'donante_dni'=>$nif('DNI/NIF (para el certificado)'),'donante_email'=>$em('Email'),'importe'=>$n('Importe (€)',0.01,1000000,1),
@@ -611,8 +611,8 @@ function schema():array{
       'concepto'=>$s('Concepto',200,1),'base'=>$n('Base imponible (€)',-10000000,10000000,1),
       'iva_pct'=>$n('IVA (%)',0,100,1),'iva'=>$n('Cuota IVA (€)',-10000000,10000000),'total'=>$n('Total (€)',-10000000,10000000),
       'estado'=>$en('Estado',['Pendiente','Pagada','Vencida','Anulada'],'Pendiente',1),
-      'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA'),'sepa_mandato_huella'=>$s('Huella del mandato SEPA',64),'sepa_cobro_confirmado'=>$s('Cobro SEPA confirmado',1),'sepa_cobro_origen'=>$s('Origen de la confirmación de cobro SEPA',40),'sepa_cobro_fecha'=>$d('Fecha de confirmación del cobro SEPA'),'sepa_cobro_motivo'=>$x('Motivo del cobro manual SEPA',500),       'rectifica_id'=>$ref('Factura original','facturas'),'sustituida_por'=>$ref('Rectificativa por sustitución (R2)','facturas'),'tipo_rectificativa'=>$en('Tipo de rectificativa',['R1','R2','R3','R4','R5']),'tipo_fiscal'=>$en('Tipo de factura fiscal (F1 completa / F2 simplificada; vacío = inferir por destinatario)',['F1','F2']),'clase_rectificativa'=>$en('Clase de rectificativa (S sustitutiva / I por diferencias)',['S','I']),'motivo_rectificativa'=>$x('Motivo de la rectificación',500),'conciliacion_r2'=>$s('Conciliación R2',80),'desglose_fiscal'=>$x('Desglose fiscal (JSON: [{impuesto, clave_regimen, calificacion, tipo_impositivo, base, cuota}]; vacío = desglose único)',8000)],
-      'ro'=>['numero','iva','total','economia_id','sepa_fichero','sepa_fecha','sepa_mandato_huella','sepa_cobro_confirmado','sepa_cobro_origen','sepa_cobro_fecha','sepa_cobro_motivo','sustituida_por','conciliacion_r2'], /* 2.4.5: conciliacion_r2 solo la escribe a_factura_conciliar_r2() con UPDATE directo; en 'f' para que build_data() no la borre en un update genérico, en 'ro' para que el CRUD no la toque. */ /* Auditoría 2.4.2: sustituida_por solo la escribe a_factura_rectificar() con UPDATE directo (bypass rec_write); el CRUD genérico ya no puede fijar una sustitución falsa. */
+      'economia_id'=>$ref('Movimiento económico','economia'),'archivo'=>$f('Archivo (PDF)'),'notas'=>$x('Notas',500),'sepa_fichero'=>$s('Fichero SEPA',80),'sepa_fecha'=>$d('Fecha del fichero SEPA'),'sepa_mandato_huella'=>$s('Huella del mandato SEPA',64),'sepa_cobro_confirmado'=>$s('Cobro SEPA confirmado',1),'sepa_cobro_origen'=>$s('Origen de la confirmación de cobro SEPA',40),'sepa_cobro_fecha'=>$d('Fecha de confirmación del cobro SEPA'),'sepa_cobro_motivo'=>$x('Motivo del cobro manual SEPA',500),       'rectifica_id'=>$ref('Factura original','facturas'),'sustituida_por'=>$ref('Rectificativa por sustitución (R2)','facturas'),'tipo_rectificativa'=>$en('Tipo de rectificativa',['R1','R2','R3','R4','R5']),'tipo_fiscal'=>$en('Tipo de factura fiscal (F1 completa / F2 simplificada; vacío = inferir por destinatario)',['F1','F2']),'clase_rectificativa'=>$en('Clase de rectificativa (S sustitutiva / I por diferencias)',['S','I']),'motivo_rectificativa'=>$x('Motivo de la rectificación',500),'conciliacion_r2'=>$s('Conciliación R2',80),'cobro_previo_importe'=>$n('Cobro ya contabilizado en recibos (€)',0,10000000),'desglose_fiscal'=>$x('Desglose fiscal (JSON: [{impuesto, clave_regimen, calificacion, tipo_impositivo, base, cuota}]; vacío = desglose único)',8000)],
+      'ro'=>['numero','iva','total','economia_id','sepa_fichero','sepa_fecha','sepa_mandato_huella','sepa_cobro_confirmado','sepa_cobro_origen','sepa_cobro_fecha','sepa_cobro_motivo','sustituida_por','conciliacion_r2','cobro_previo_importe'], /* 2.4.5: conciliacion_r2 solo la escribe a_factura_conciliar_r2() con UPDATE directo; en 'f' para que build_data() no la borre en un update genérico, en 'ro' para que el CRUD no la toque. */ /* Auditoría 2.4.2: sustituida_por solo la escribe a_factura_rectificar() con UPDATE directo (bypass rec_write); el CRUD genérico ya no puede fijar una sustitución falsa. */
       'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
       'cf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','tipo_fiscal','desglose_fiscal','concepto','base','iva_pct','estado','cuenta_id','archivo','notas'],
       'uf'=>['tipo','serie','fecha','vencimiento','proveedor_id','socio_id','cliente_nombre','cliente_dni','concepto','base','iva_pct','estado','cuenta_id','archivo','notas']], /* Auditoría 2.4.1: rectifica_id/tipo/motivo fuera de uf: la única vía para crear rectificativas es a_factura_rectificar(). */
@@ -2430,6 +2430,10 @@ function a_sepa_mandato_reset(array $in,array $u){ need($u,PRIV); $sid=(int)($in
     $esq=strtoupper((string)($s['data']['mandato_tipo']??'CORE')); $h=sepa_mandato_huella($sid,$s['data'],$esq);
     sepa_mandato_marcar($h,false); $sd=$s['data']; if(!empty($sd['sepa_primer_cobro'])){ unset($sd['sepa_primer_cobro']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($sd),time(),'socios',$sid]); }
     audit('sepa_mandato_reset','socios',$sid,['huella'=>$h],$u); return ['ok'=>true,'huella'=>$h,'siguiente'=>'FRST']; }); }
+function factura_tiene_registro_fiscal(int $fid):bool{
+  try{ return (int)qv("SELECT COUNT(*) FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=?",[$fid])>0; }
+  catch(Throwable $e){ return false; }
+}
 function factura_sincronizar_movimiento(array $d,int $fid,int $uid):void{
   $mov=null; if(!empty($d['economia_id'])) $mov=rec_get('economia',(int)$d['economia_id']);
   /* Conciliación R2 (2.4.5): en un par conciliado, uno de los dos
@@ -2451,6 +2455,10 @@ function factura_sincronizar_movimiento(array $d,int $fid,int $uid):void{
   $tipo=(($d['tipo']??'')==='Emitida'&&!$esRectNeg)?'Ingreso':'Gasto'; $estado=($d['estado']??'')==='Pagada'?'Confirmado':'Previsto';
   $datos=['tipo'=>$tipo,'fecha'=>$d['fecha']??date('Y-m-d'),'concepto'=>'Factura '.($d['tipo']??'').' '.($d['serie']??'').($d['numero']??''),'importe'=>abs((float)($d['total']??0)),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>$estado,'notas'=>'Factura '.($d['numero']??''),'factura_id'=>$fid];
   if($neutralizar){ $datos['importe']=0; $datos['notas']=$notaConc; }
+  /* 2.6.1 TES-02: parte del total ya cobrada y contabilizada via
+     recibos/remesa no se vuelve a contar en el movimiento. */
+  $cobroPrevio=(float)($d['cobro_previo_importe']??0);
+  if($cobroPrevio>0&&!$neutralizar){ $datos['importe']=max(0,round($datos['importe']-$cobroPrevio,2)); $datos['notas']='Factura '.($d['numero']??'').'. Cobro previo en recibos: '.number_format($cobroPrevio,2,',','.').' EUR ya contabilizados, no se duplican.'; }
   if(!$mov){ $nid=insert_rec('economia',$datos,$uid); $dd=rec_get('facturas',$fid); if($dd){ $fd=$dd['data']; $fd['economia_id']=$nid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd),time(),'facturas',$fid]); } return; }
   $dd=$mov['data']; $dd=array_merge($dd,$datos); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($dd),time(),'economia',(int)$mov['id']]);
 }
@@ -2612,6 +2620,11 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
       /* Auditoría SEPA: marcar Pagada NO prueba cobro SEPA (puede ser transferencia o efectivo). Solo un cobro SEPA confirmado (remesa cobrada) marca el primer cobro del mandato. */
      break;
   case 'factura_lineas':
+     /* 2.6.1 VF-01: con registro VERI*FACTU el importe fiscal es
+        inmutable; cambiar lineas desincronizaria factura y XML.
+        Excepcion: flujo interno de recibos al crear la factura,
+        donde las lineas suman el total ya registrado. */
+     if(empty($GLOBALS['GG_RECIBOS_FACTURAR'])&&(int)($d['factura_id']??0)&&factura_tiene_registro_fiscal((int)$d['factura_id'])) fail('La factura ya tiene registro VERI*FACTU: no se pueden cambiar sus lineas ni su importe. Usa una rectificativa.',422);
      /* ERP Fase 1: importe de la línea y recálculo de la factura padre. */
      $d['importe']=round((float)($d['cantidad']??0)*(float)($d['precio']??0),2);
      $fid=(int)($d['factura_id']??0);
@@ -3379,6 +3392,8 @@ function a_list(array $in,array $u){
     $d=project($col,$r,$u); if($qs!==''&&strpos(mb_strtolower(je($d)),$qs)===false) continue; $rows[]=out_rec($r,$d);
   }
   if($col==='remesas'&&!$del) foreach($rows as &$rr){ $rr['d']['estado']=sepa_remesa_estado($rr['d']); } unset($rr);
+  if($col==='pagos'&&!$del){ $fe=[]; foreach(rec_all('facturas') as $fr) $fe[(int)$fr['id']]=(string)($fr['data']['estado']??'');
+    foreach($rows as &$rr){ $fidL=(int)($rr['d']['factura_id']??0); if($fidL) $rr['d']['factura_estado']=$fe[$fidL]??'Anulada'; } unset($rr); }
   if($col==='voluntarios'&&!$del){
     // Fila virtual para usuarios con rol Voluntario sin ficha (Belén): aparece en el
     // listado y en el selector de actividades (que guarda el email). Se materializa
@@ -3408,7 +3423,9 @@ function a_get(array $in,array $u){
   $col=(string)($in['col']??''); $S=schema()[$col]??fail('Colección desconocida',404); $r=rec_get($col,(int)($in['id']??0));
   if(!$r||!can_see($col,$r,$u,read_scope($col,$u))) fail('Registro no encontrado',404);
   if(!empty($S['sens'])) audit('read',$col,$r['id'],null,$u);
-  return ['rec'=>out_rec($r,project($col,$r,$u))];
+  $d=project($col,$r,$u);
+  if($col==='pagos'&&!empty($d['factura_id'])){ $fr=rec_get('facturas',(int)$d['factura_id']); $d['factura_estado']=$fr?(string)($fr['data']['estado']??''):'Anulada'; }
+  return ['rec'=>out_rec($r,$d)];
 }
 function a_create(array $in,array $u){ return ['rec'=>rec_write((string)($in['col']??''),'create',null,(array)($in['d']??[]),$u)]; }
 function a_update(array $in,array $u){ return ['rec'=>rec_write((string)($in['col']??''),'update',(int)($in['id']??0),array_merge((array)($in['d']??[]),['version'=>$in['version']??null]),$u)]; }
@@ -4068,6 +4085,14 @@ function a_recibos_facturar(array $in,array $u){
       $socioId=$sid; $total+=(float)($x['importe']??0); $recibos[]=['id'=>$pid,'d'=>$x];
     }
     if($total<=0) fail('El total de los recibos debe ser mayor que cero',422);
+    $socioRec=rec_get('socios',$socioId); if(!$socioRec) fail('El socio de los recibos ya no existe',404);
+    /* 2.6.1 TES-02: cobro ya contabilizado (movimiento de remesa). */
+    $cobroPrevio=0.0;
+    foreach($recibos as $r){ if(($r['d']['estado']??'')!=='Pagado') continue;
+      if(!empty($r['d']['economia_id'])){ $cobroPrevio+=(float)($r['d']['importe']??0); continue; }
+      $remId=(int)($r['d']['remesa_id']??0);
+      if($remId){ $rem=rec_get('remesas',$remId); if($rem&&($rem['data']['estado']??'')==='Cobrada') $cobroPrevio+=(float)($r['d']['importe']??0); } }
+    $cobroPrevio=round($cobroPrevio,2);
     if($facturaId){
       $f=rec_get('facturas',$facturaId); if(!$f) fail('Factura no encontrada',404);
       $fd=$f['data'];
@@ -4076,9 +4101,10 @@ function a_recibos_facturar(array $in,array $u){
       if(!empty($fd['sepa_fichero'])) fail('La factura ya tiene un fichero SEPA generado/enviado: no se le pueden anadir recibos',422);
       if(!empty($fd['tipo_rectificativa'])||!empty($fd['sustituida_por'])||!empty($fd['conciliacion_r2'])) fail('No se pueden vincular recibos a una rectificativa, sustituida o conciliada',422);
       if((int)($fd['socio_id']??0)!==$socioId) fail('La factura es de otro socio',422);
+      if(factura_tiene_registro_fiscal($facturaId)) fail('La factura ya tiene registro VERI*FACTU: no se le pueden anadir recibos porque cambiaria su importe fiscal. Genera una factura nueva o una rectificativa.',422);
       $fid=$facturaId;
     } else {
-      $s=rec_get('socios',$socioId); $sd=$s?$s['data']:[];
+      $sd=$socioRec['data'];
       $conceptos=array_map(fn($r)=>(string)($r['d']['concepto']??'Recibo'),$recibos);
       $creada=rec_write('facturas','create',null,[
         'tipo'=>'Emitida','serie'=>'A','fecha'=>date('Y-m-d'),'socio_id'=>$socioId,
@@ -4086,12 +4112,14 @@ function a_recibos_facturar(array $in,array $u){
         'cliente_dni'=>(string)($sd['dni']??''),
         'concepto'=>mb_substr(implode('; ',$conceptos),0,200),
         'base'=>round($total,2),'iva_pct'=>$ivaPct,
-        'estado'=>$todosPagados?'Pagada':'Pendiente',
+        'estado'=>$todosPagados?'Pagada':'Pendiente','cobro_previo_importe'=>$cobroPrevio,
         'notas'=>'Generada desde recibos: '.implode(', ',$ids),
       ],$u);
       $fid=(int)$creada['id'];
     }
-    foreach($recibos as $r){
+    if($facturaId&&$cobroPrevio>0){ $fx=rec_get('facturas',$fid); if($fx){ $fd3=$fx['data']; $fd3['cobro_previo_importe']=round((float)($fd3['cobro_previo_importe']??0)+$cobroPrevio,2); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($fd3),time(),'facturas',$fid]); } }
+    $GLOBALS['GG_RECIBOS_FACTURAR']=true;
+    try{ foreach($recibos as $r){
       rec_write('factura_lineas','create',null,[
         'factura_id'=>$fid,
         'descripcion'=>mb_substr('Recibo '.($r['d']['anio']??'').'-'.$r['id'].': '.(string)($r['d']['concepto']??''),0,200),
@@ -4099,7 +4127,7 @@ function a_recibos_facturar(array $in,array $u){
       ],$u);
       $pd=$r['d']; $pd['factura_id']=$fid;
       q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($pd),time(),'pagos',$r['id']]);
-    }
+    } } finally{ unset($GLOBALS['GG_RECIBOS_FACTURAR']); }
     $f2=rec_get('facturas',$fid);
     if($f2) factura_sincronizar_movimiento($f2['data'],$fid,(int)$u['id']);
     audit('recibos_facturar','facturas',$fid,['recibos'=>$ids,'total'=>round($total,2),'vinculada'=>$facturaId>0],$u);
@@ -4129,7 +4157,13 @@ function a_tesoreria(array $in,array $u){
     if($est==='Confirmado'){ if($tipo==='Ingreso') $sin['ingresos']+=$imp; else $sin['gastos']+=$imp; }
     else { if($tipo==='Ingreso') $sin['prev_ingresos']+=$imp; else $sin['prev_gastos']+=$imp; }
   }
-  $cuotasPend=0.0; foreach(rec_all('pagos') as $r){ if(($r['data']['estado']??'')==='Pendiente') $cuotasPend+=(float)($r['data']['importe']??0); }
+  $cuotasPend=0.0; $facEstados=[]; foreach(rec_all('facturas') as $fr) $facEstados[(int)$fr['id']]=(string)($fr['data']['estado']??'');
+  foreach(rec_all('pagos') as $r){ if(($r['data']['estado']??'')!=='Pendiente') continue;
+    /* 2.6.1 TES-01: recibo pendiente ya facturado cuenta en
+       facturas_cobrar, no dos veces. Si su factura esta Anulada
+       vuelve a contar como cuota pendiente. */
+    $fidP=(int)($r['data']['factura_id']??0); if($fidP&&($facEstados[$fidP]??'')!=='Anulada') continue;
+    $cuotasPend+=(float)($r['data']['importe']??0); }
   $facCobrar=0.0; $facPagar=0.0; foreach(rec_all('facturas') as $r){ $x=$r['data']; if(in_array($x['estado']??'', ['Pendiente','Vencida'], true)){ if(($x['tipo']??'Emitida')==='Emitida') $facCobrar+=(float)($x['total']??0); else $facPagar+=(float)($x['total']??0); } }
   $donPend=0.0; foreach(rec_all('donativos') as $r){ if(($r['data']['estado']??'')==='Pendiente') $donPend+=(float)($r['data']['importe']??0); }
   $saldoTotal=0.0; foreach($cuentas as $c) $saldoTotal+=$c['saldo'];
@@ -4410,12 +4444,16 @@ function a_remesa_cobrar(array $in,array $u){
       $lastCob=$histCob?end($histCob):null;
       if(!$lastCob||($lastCob['estado']??'')!=='enviado') fail('La última generación SEPA debe estar marcada como enviada al banco para marcar la remesa cobrada',422);
     }
-    $n=0; $total=0.0; $today=date('Y-m-d'); $sids=[];
-    foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pendiente') continue; $x['estado']='Pagado'; $x['fecha_pago']=$today; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1; }
+    $n=0; $total=0.0; $totalMov=0.0; $today=date('Y-m-d'); $sids=[]; $idsMov=[];
+    foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pendiente') continue; $x['estado']='Pagado'; $x['fecha_pago']=$today; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1;
+      /* 2.6.1 TES-02: recibo ya facturado cobra por su factura;
+         no entra en el movimiento de la remesa. */
+      if(empty($x['factura_id'])){ $totalMov+=(float)($x['importe']??0); $idsMov[]=(int)$r['id']; } }
     if($n===0) fail('La remesa no tiene recibos pendientes',422);
     /* Primer cobro real POR MANDATO: solo un cobro SEPA confirmado marca el mandato. Se guarda la huella en cada recibo para que una devolución posterior sepa qué mandato revertir. */
     foreach(rec_all('pagos') as $pp){ if((int)($pp['data']['remesa_id']??0)!==$rid) continue; if(($pp['data']['estado']??'')!=='Pagado') continue; $sid2=(int)($pp['data']['socio_id']??0); if(!$sid2) continue; $s2=rec_get('socios',$sid2); if(!$s2) continue; $h2=(string)($pp['data']['sepa_mandato_huella']??''); if($h2===''){ $esq2=strtoupper((string)($s2['data']['mandato_tipo']??'CORE')); $h2=sepa_mandato_huella($sid2,$s2['data'],$esq2); } $pd=$pp['data']; $pd['sepa_mandato_huella']=$h2; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($pd),time(),'pagos',(int)$pp['id']]); sepa_mandato_marcar($h2,true,$manual?'remesa_cobrar_manual':'remesa_cobrar_bancaria'); }
-    $movId=insert_rec('economia',['tipo'=>'Ingreso','fecha'=>$today,'concepto'=>'Remesa '.($d['fecha']??'').' ('.$n.' recibos)','importe'=>round($total,2),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Confirmado','notas'=>'Cobro de remesa SEPA'],(int)$u['id']);
+    $movId=insert_rec('economia',['tipo'=>'Ingreso','fecha'=>$today,'concepto'=>'Remesa '.($d['fecha']??'').' ('.$n.' recibos)','importe'=>round($totalMov,2),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>'Confirmado','notas'=>'Cobro de remesa SEPA'.($totalMov<$total?' (recibos facturados excluidos: cobran por su factura)':'')],(int)$u['id']);
+    foreach($idsMov as $pidMov){ $pr=rec_get('pagos',$pidMov); if($pr){ $pd2=$pr['data']; $pd2['economia_id']=$movId; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($pd2),time(),'pagos',$pidMov]); } }
     $d['estado']='Cobrada'; $d['total']=round($total,2); $d['economia_id']=$movId; $d['fecha_cobro']=$today; $d['sepa_cobro_origen']=$manual?'manual':'bancaria'; if($manual) $d['sepa_cobro_motivo']=$motivoCobro;
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
     audit('remesa_cobrar','remesas',$rid,['recibos'=>$n,'total'=>$total,'manual'=>$manual,'origen'=>$manual?'manual':'bancaria','motivo'=>$manual?$motivoCobro:''],$u);
@@ -4435,7 +4473,7 @@ function a_remesa_devolver(array $in,array $u){   need($u,PRIV);
     $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
     $d=$rem['data']; if(($d['estado']??'')!=='Cobrada') fail('Solo se puede devolver una remesa cobrada',422);
     $n=0; $total=0.0; $sids=[]; $huellasDev=[];
-    foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pagado') continue; if(!empty($x['sepa_mandato_huella'])) $huellasDev[(int)($x['socio_id']??0)]=(string)$x['sepa_mandato_huella']; $x['estado']='Devuelto'; unset($x['fecha_pago']); unset($x['remesa_id']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1; }
+    foreach(rec_all('pagos') as $r){ $x=$r['data']; if((int)($x['remesa_id']??0)!==$rid) continue; if(($x['estado']??'')!=='Pagado') continue; if(!empty($x['sepa_mandato_huella'])) $huellasDev[(int)($x['socio_id']??0)]=(string)$x['sepa_mandato_huella']; $x['estado']='Devuelto'; unset($x['fecha_pago']); unset($x['remesa_id']); unset($x['economia_id']); q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$r['id']]); $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1; }
     $movId=(int)($d['economia_id']??0); $movBorrado=false;
     if($movId){ $m=rec_get('economia',$movId); if($m){ q('UPDATE records SET deleted_at=?,version=version+1,updated_at=? WHERE col=? AND id=? AND deleted_at IS NULL',[time(),time(),'economia',$movId]); $movBorrado=true; } }
     foreach(array_keys($sids) as $sid){ if(!$sid) continue; $sigue=false;
@@ -4470,7 +4508,7 @@ function a_remesa_devolver_parcial(array $in,array $u){
       $x=$pr['data'];
       if((int)($x['remesa_id']??0)!==$rid) fail('El recibo '.(int)$pid.' no pertenece a esta remesa',422);
       if(($x['estado']??'')!=='Pagado') fail('El recibo '.(int)$pid.' no está pagado',422);
-      if(!empty($x['sepa_mandato_huella'])) $huellasDev[(int)($x['socio_id']??0)]=(string)$x['sepa_mandato_huella']; $x['estado']='Devuelto'; unset($x['fecha_pago']); unset($x['remesa_id']);
+      if(!empty($x['sepa_mandato_huella'])) $huellasDev[(int)($x['socio_id']??0)]=(string)$x['sepa_mandato_huella']; $x['estado']='Devuelto'; unset($x['fecha_pago']); unset($x['remesa_id']); unset($x['economia_id']);
       q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($x),time(),'pagos',(int)$pid]);
       $n++; $total+=(float)($x['importe']??0); $sids[(int)($x['socio_id']??0)]=1; $devueltos[]=(int)$pid;
     }

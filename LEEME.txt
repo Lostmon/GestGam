@@ -52,6 +52,14 @@ TES-04 Recibo con factura_id inexistente cuenta como cuota
 TES-05 cobro_previo validado contra el total resultante y
   respaldado por movimiento economico real.
 
+TES-06 Cobro de remesa con recibos ya facturados: el importe entra
+   en el movimiento de la remesa y se concilia en la factura
+   (cobro_previo_importe); si cubre el total, la factura pasa a
+   Pagada y su movimiento se reduce para no duplicar el ingreso.
+   En devoluciones, el estado se recalcula segun el cobro que
+   queda tras devolver, no solo segun lo devuelto.
+
+
 
 GESTGAM 2.6.0
 ============================================================

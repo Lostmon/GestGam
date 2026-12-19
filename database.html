@@ -74,4 +74,30 @@ $('#send').onclick=()=>{ask($('#cq').value);$('#cq').value=''};
 $('#cq').onkeydown=e=>{if(e.key==='Enter')$('#send').click()};
 ['¿Qué funciones escriben en facturas?','socios','remesas','¿Dónde está socio_id?'].forEach(c=>{const b=document.createElement('button');b.textContent=c;b.onclick=()=>ask(c);$('#chips').append(b)});
 msg('Hola 👋 Pregúntame por una tabla o colección y te digo campos, relaciones y qué funciones la leen o escriben.','bot');
-</script></body></html>
+</script>
+<style>
+header{position:static!important}
+.card,.panel{overflow-wrap:anywhere}
+table{table-layout:fixed}td,th{word-break:break-word}
+#side{position:static!important}
+#botfab{position:fixed;right:16px;bottom:16px;z-index:60;width:58px;height:58px;border-radius:50%;border:none;background:#38bdf8;color:#082f49;font-size:26px;box-shadow:0 6px 20px rgba(0,0,0,.5);cursor:pointer}
+#botwrap{position:fixed;right:12px;bottom:86px;z-index:59;width:min(400px,calc(100vw - 24px));display:none}
+#botwrap.open{display:block}
+#botwrap .panel{box-shadow:0 10px 34px rgba(0,0,0,.55);max-height:calc(100dvh - 110px);overflow:auto}
+#botclose{float:right;background:none;border:none;color:#94a3b8;font-size:20px;cursor:pointer;padding:2px 6px}
+@media(max-width:950px){main{grid-template-columns:1fr!important}}
+</style>
+<script>
+(function(){
+ var panels=document.querySelectorAll('#side .panel');
+ var chat=panels[panels.length-1]; if(!chat)return;
+ var wrap=document.createElement('div');wrap.id='botwrap';
+ var close=document.createElement('button');close.id='botclose';close.textContent='✕';close.title='Cerrar';
+ chat.insertBefore(close,chat.firstChild);wrap.appendChild(chat);document.body.appendChild(wrap);
+ var fab=document.createElement('button');fab.id='botfab';fab.textContent='💬';fab.title='Ayuda';
+ document.body.appendChild(fab);
+ fab.onclick=function(){wrap.classList.toggle('open');if(wrap.classList.contains('open')){var i=wrap.querySelector('input');if(i)i.focus()}};
+ close.onclick=function(){wrap.classList.remove('open')};
+})();
+</script>
+</body></html>

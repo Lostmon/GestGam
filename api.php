@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.6.1';
+const GG_VERSION='2.6.2';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -2959,7 +2959,7 @@ function rec_write(string $col,string $op,?int $id,array $in,array $u):array{
       q('INSERT INTO records(col,id,data,owner_id,version,created_at,updated_at) VALUES(?,?,?,?,1,?,?)',[$col,$rid,je($d),(int)$u['id'],$now,$now]);
       audit('create',$col,$rid,null,$u);
     }
-    $new=rec_get($col,$rid); if($col==='acompanamiento_sesiones') sync_sesion_horas($rid,$d,$u); if($col==='socios') sync_pertenencias($rid,(array)($d['grupos']??[]),$u); if($col==='facturas') factura_sincronizar_movimiento($d,$rid,(int)$u['id']);
+    $new=rec_get($col,$rid); if($col==='acompanamiento_sesiones') sync_sesion_horas($rid,$d,$u); if($col==='socios') sync_pertenencias($rid,(array)($d['grupos']??[]),$u); if($col==='socios') heal_voluntarios($u); if($col==='facturas') factura_sincronizar_movimiento($d,$rid,(int)$u['id']);
       /* VERI*FACTU (P0 auditoría): la emisión y el registro fiscal son UNA sola transacción. rec_write ya corre dentro de tx() y verifactu_crear_registro_alta() usa el mismo tx() reentrante, así que si la generación fiscal falla la excepción sube, el tx exterior hace ROLLBACK y la factura NO queda guardada. No hay try/catch aquí a propósito: tragar el error dejaría una factura emitida sin registro fiscal. */
       if($col==='facturas'&&($d['tipo']??'')==='Emitida'&&verifactu_activo()){ verifactu_crear_registro_alta($rid,$u); } return out_rec($new,project($col,$new,$u));
   });
@@ -3317,9 +3317,23 @@ function vol_socio_para(array $u):array{
 /* Autocuración de fichas de voluntario. Solo se ejecuta en puntos explícitos
    (guardar usuario, reparar voluntarios, cron); nunca en lecturas. Cada ficha
    autocreada o restaurada deja una entrada de auditoría. */
+function vol_campos_socio(array $srec):array{
+  /* Campos iguales en socios y voluntarios: la ficha de socio manda. */
+  $d=$srec['data']; $out=[];
+  foreach(['nombre','apellidos','email','telefono','fecha_alta'] as $k) if(trim((string)($d[$k]??''))!=='') $out[$k]=$d[$k];
+  if(!empty($d['grupos'])) $out['grupos']=array_values(array_map('intval',(array)$d['grupos']));
+  return $out;
+}
 function heal_voluntarios(?array $actor=null):array{
   return tx(function() use($actor){
   $creadas=0; $restauradas=0;
+  foreach(rec_all('voluntarios') as $vr){
+    $sid=(int)($vr['data']['socio_id']??0); if(!$sid) continue;
+    $srec=rec_get('socios',$sid); if(!$srec) continue;
+    $nd=$vr['data']; $ch=false;
+    foreach(vol_campos_socio($srec) as $k=>$v){ if(($nd[$k]??null)!==$v){ $nd[$k]=$v; $ch=true; } }
+    if($ch){ q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($nd),time(),'voluntarios',(int)$vr['id']]); audit('voluntario_sincronizado','voluntarios',(int)$vr['id'],['socio_id'=>$sid],$actor); }
+  }
   foreach(qa('SELECT * FROM users WHERE estado<>?',['Bloqueado']) as $u){
     $roles=jd($u['roles'])?:[];
     if(!in_array('Voluntario',$roles,true)) continue;
@@ -3340,7 +3354,30 @@ function heal_voluntarios(?array $actor=null):array{
     }
     if($existe) continue;
     if($borrada){ q('UPDATE records SET deleted_at=NULL,version=version+1,updated_at=? WHERE col=? AND id=?',[time(),'voluntarios',(int)$borrada['id']]); $restauradas++; audit('voluntario_autocreado','voluntarios',(int)$borrada['id'],['usuario_id'=>(int)$u['id'],'modo'=>'restaurada'],$actor); continue; }
-    $rid=insert_rec('voluntarios',['socio_id'=>$socio,'nombre'=>$vnombre,'email'=>$vemail,'estado'=>'Activo','fecha_alta'=>date('Y-m-d')],(int)$u['id']); $creadas++; audit('voluntario_autocreado','voluntarios',$rid,['usuario_id'=>(int)$u['id'],'modo'=>'creada'],$actor);
+    $rid=insert_rec('voluntarios',array_merge(['socio_id'=>$socio,'nombre'=>$vnombre,'email'=>$vemail,'estado'=>'Activo','fecha_alta'=>date('Y-m-d')],$srec?vol_campos_socio($srec):[]),(int)$u['id']); $creadas++; audit('voluntario_autocreado','voluntarios',$rid,['usuario_id'=>(int)$u['id'],'modo'=>'creada'],$actor);
+  }
+  /* 2.6.2: el rol marcado en la ficha de socio (socios.roles) también cuenta:
+     crea/restaura su ficha en Voluntarios enlazada por socio_id. No concede
+     rol de cuenta: eso sigue siendo solo de Admin en Usuarios. */
+  foreach(rec_all('socios') as $srec){
+    $sroles=$srec['data']['roles']??[];
+    if(!is_array($sroles)||!in_array('Voluntario',$sroles,true)) continue;
+    $socio=(int)$srec['id'];
+    [$vnombre,$vemail]=vol_datos(['nombre'=>'','email'=>''],$srec);
+    if($vnombre==='') continue;
+    $existe=false; $borrada=null;
+    foreach([rec_all('voluntarios'),rec_all('voluntarios',true)] as $lista){
+      foreach($lista as $vr){ $d=$vr['data']; $match=false;
+        if((int)($d['socio_id']??0)===$socio) $match=true;
+        if($vemail!==''&&strtolower((string)($d['email']??''))===$vemail) $match=true;
+        if(!$match) continue;
+        if(empty($vr['deleted_at'])){ $existe=true; break 2; }
+        if(!$borrada) $borrada=$vr;
+      }
+    }
+    if($existe) continue;
+    if($borrada){ q('UPDATE records SET deleted_at=NULL,version=version+1,updated_at=? WHERE col=? AND id=?',[time(),'voluntarios',(int)$borrada['id']]); $restauradas++; audit('voluntario_autocreado','voluntarios',(int)$borrada['id'],['socio_id'=>$socio,'modo'=>'restaurada_desde_socio'],$actor); continue; }
+    $rid=insert_rec('voluntarios',array_merge(['socio_id'=>$socio,'nombre'=>$vnombre,'email'=>$vemail,'estado'=>'Activo','fecha_alta'=>date('Y-m-d')],vol_campos_socio($srec)),null); $creadas++; audit('voluntario_autocreado','voluntarios',$rid,['socio_id'=>$socio,'modo'=>'creada_desde_socio'],$actor);
   }
   return ['creadas'=>$creadas,'restauradas'=>$restauradas];
   });
@@ -3367,6 +3404,11 @@ function a_voluntarios_reparar(array $in,array $u){
     else $sit='Sin ficha después de reparar: avisa con este informe.';
     $informe[]=['nombre'=>$usr['nombre'],'email'=>$usr['email'],'estado'=>$usr['estado'],'situacion'=>$socio_txt.' — '.$sit];
   }
+  foreach(rec_all('socios') as $srec){ $sr=$srec['data']['roles']??[]; if(!is_array($sr)||!in_array('Voluntario',$sr,true)) continue;
+    $tiene=false; foreach($fichas as $vr){ if((int)($vr['data']['socio_id']??0)===(int)$srec['id']){$tiene=true;break;} }
+    $informe[]=['nombre'=>trim(($srec['data']['nombre']??'').' '.($srec['data']['apellidos']??'')),'email'=>(string)($srec['data']['email']??''),'estado'=>'Socio','situacion'=>'Rol Voluntario marcado en la ficha de socio — '.($tiene?'Ficha existente: aparece en Voluntarios.':'Sin ficha después de reparar: avisa con este informe.')];
+  }
+  $fichas=rec_all('voluntarios');
   return ['informe'=>$informe,'total_usuarios'=>count($informe),'total_fichas'=>count($fichas),'creadas'=>(int)$rep['creadas'],'restauradas'=>(int)$rep['restauradas']];
 }
 /* Materializa la fila virtual de un usuario con rol Voluntario sin ficha. */
@@ -4192,7 +4234,7 @@ function a_remesa_crear(array $in,array $u){   need($u,PRIV);   $cuenta=(int)($i
      IMMEDIATE). Dos remesas simultáneas con los mismos pagos ya no
      pueden calcular el total sobre recibos que la otra se lleva. */
   return tx(function() use($cuenta,$fecha,$u){
-    $socios=[]; foreach(rec_all('socios') as $s) $socios[(int)$s['id']]=$s['data'];   $ids=[]; $total=0.0;   foreach(rec_all('pagos') as $r){     $x=$r['data'];     if(($x['estado']??'')!=='Pendiente') continue;     if(($x['metodo']??'')!=='Domiciliación') continue;     if(!empty($x['remesa_id'])) continue;     /* TES-07 */ if(!empty($x['factura_id'])){ $fx7=rec_get('facturas',(int)$x['factura_id']); if($fx7&&in_array($fx7['data']['estado']??'',['Pagada','Anulada'],true)) continue; }     $s=$socios[(int)($x['socio_id']??0)]??null;     if(!$s||empty($s['iban'])||empty($s['domiciliacion'])) continue;     $ids[]=(int)$r['id']; $total+=(float)($x['importe']??0);   }   if(!$ids) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
+    $socios=[]; foreach(rec_all('socios') as $s) $socios[(int)$s['id']]=$s['data'];   $ids=[]; $total=0.0;   foreach(rec_all('pagos') as $r){     $x=$r['data'];     if(($x['estado']??'')!=='Pendiente') continue;     if(($x['metodo']??'')!=='Domiciliación') continue;     if(!empty($x['remesa_id'])) continue;     /* TES-07 */ if(!empty($x['factura_id'])){ $fx7=rec_get('facturas',(int)$x['factura_id']); if(!$fx7) fail('El recibo '.(int)$r['id'].' apunta a la factura '.(int)$x['factura_id'].', que ya no existe: corrige o desvincula ese recibo antes de preparar la remesa',422); if(in_array($fx7['data']['estado']??'',['Pagada','Anulada'],true)) continue; }     $s=$socios[(int)($x['socio_id']??0)]??null;     if(!$s||empty($s['iban'])||empty($s['domiciliacion'])) continue;     $ids[]=(int)$r['id']; $total+=(float)($x['importe']??0);   }   if(!$ids) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
     $rid=insert_rec('remesas',['fecha'=>$fecha,'cuenta_id'=>$cuenta,'estado'=>'Preparada','total'=>round($total,2)],(int)$u['id']); $asig=0; $totalReal=0.0;
     foreach($ids as $pid){ $row=rec_get('pagos',$pid); if(!$row) continue; $d=$row['data']; if(($d['estado']??'')!=='Pendiente'||($d['metodo']??'')!=='Domiciliación'||!empty($d['remesa_id'])) continue; $d['remesa_id']=$rid; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'pagos',$pid]); $asig++; $totalReal+=(float)($d['importe']??0); }
     if($asig===0) fail('No hay cuotas pendientes para domiciliar con IBAN y autorización',422);
@@ -5800,17 +5842,26 @@ function dde_xlsx_parse(string $bin):array{
   if(!class_exists('ZipArchive')) fail('Este servidor no tiene la extensión ZIP de PHP: exporta a CSV o pide que la activen.',422);
   $tmp=tempnam(sys_get_temp_dir(),'ggx'); file_put_contents($tmp,$bin);
   $z=new ZipArchive(); if($z->open($tmp)!==true){ @unlink($tmp); fail('El archivo XLSX no se puede abrir',422); }
-  $ss=[]; $sxml=$z->getFromName('xl/sharedStrings.xml');
-  if($sxml!==false){ $x=simplexml_load_string($sxml); if($x!==false) foreach($x->si as $si){ $t=''; foreach($si->t as $tt) $t.=(string)$tt; $ss[]=$t; } }
-  $dateStyles=[]; $styles=$z->getFromName('xl/styles.xml');
-  if($styles!==false){ $sx=simplexml_load_string($styles); if($sx!==false){
+  $guard=function(string $name) use($z,$tmp){
+    $st=$z->statName($name); if($st===false) return false;
+    $size=(int)($st['size']??0); $comp=(int)($st['comp_size']??0);
+    if($size>20*1024*1024||($comp>0&&$size/$comp>100)){ $z->close(); @unlink($tmp); fail('El archivo XLSX es demasiado grande o sospechoso',422); }
+    $data=$z->getFromName($name);
+    if($data!==false&&(stripos($data,'<!DOCTYPE')!==false||stripos($data,'<!ENTITY')!==false)){ $z->close(); @unlink($tmp); fail('El archivo XLSX es demasiado grande o sospechoso',422); }
+    return $data;
+  };
+  if($z->numFiles>200){ $z->close(); @unlink($tmp); fail('El archivo XLSX es demasiado grande o sospechoso',422); }
+  $ss=[]; $sxml=$guard('xl/sharedStrings.xml');
+  if($sxml!==false){ $x=simplexml_load_string($sxml,'SimpleXMLElement',LIBXML_NONET); if($x!==false) foreach($x->si as $si){ $t=''; foreach($si->t as $tt) $t.=(string)$tt; $ss[]=$t; } }
+  $dateStyles=[]; $styles=$guard('xl/styles.xml');
+  if($styles!==false){ $sx=simplexml_load_string($styles,'SimpleXMLElement',LIBXML_NONET); if($sx!==false){
     $custom=[]; if(isset($sx->numFmts)) foreach($sx->numFmts->numFmt as $nf){ $code=strtolower((string)$nf['formatCode']); if(str_contains($code,'y')||str_contains($code,'d')) $custom[(int)$nf['numFmtId']]=1; }
     $built=[14,15,16,17,22,27,28,29,30,31,32,33,34,35,36,45,46,47,50,57,165,166,167,168,169];
     if(isset($sx->cellXfs)) foreach($sx->cellXfs->xf as $i=>$xf){ $id=(int)$xf['numFmtId']; if(in_array($id,$built,true)||isset($custom[$id])) $dateStyles[(int)$i]=1; }
   } }
-  $sheet=$z->getFromName('xl/worksheets/sheet1.xml'); $z->close(); @unlink($tmp);
+  $sheet=$guard('xl/worksheets/sheet1.xml'); $z->close(); @unlink($tmp);
   if($sheet===false) fail('El XLSX no tiene hoja 1',422);
-  $x=simplexml_load_string($sheet); if($x===false) fail('El XLSX no se puede leer',422);
+  $x=simplexml_load_string($sheet,'SimpleXMLElement',LIBXML_NONET); if($x===false) fail('El XLSX no se puede leer',422);
   $grid=[];
   foreach($x->sheetData->row as $row){ $n=(int)$row['r']; $grid[$n]=[];
     foreach($row->c as $c){ $ref=(string)$c['r']; $col=''; $i=0; while($i<strlen($ref)&&ctype_alpha($ref[$i])){ $col.=$ref[$i]; $i++; }
@@ -5900,14 +5951,16 @@ function dde_sanitize_html(string $html):string{
   $root=$doc->getElementsByTagName('div')->item(0);
   if(!$root) return '';
   $clean=function(DOMNode $node) use(&$clean,$allowed,$dropEntire){
+    $again=true;
+    while($again){ $again=false;
     foreach(iterator_to_array($node->childNodes) as $ch){
       if($ch instanceof DOMComment||$ch instanceof DOMProcessingInstruction){ $node->removeChild($ch); continue; }
       if(!($ch instanceof DOMElement)) continue;
       $tag=strtolower($ch->tagName);
       if(in_array($tag,$dropEntire,true)){ $node->removeChild($ch); continue; }
       if(!isset($allowed[$tag])){
-        foreach(iterator_to_array($ch->childNodes) as $gc){ $node->insertBefore($gc,$ch); $clean($gc); }
-        $node->removeChild($ch); continue;
+        foreach(iterator_to_array($ch->childNodes) as $gc) $node->insertBefore($gc,$ch);
+        $node->removeChild($ch); $again=true; break;
       }
       $keep=array_merge($allowed[$tag],['class']);
       foreach(iterator_to_array($ch->attributes) as $at){
@@ -5926,6 +5979,7 @@ function dde_sanitize_html(string $html):string{
         if($an==='width'||$an==='height'){ if(!preg_match('/^\d{1,4}$/',$at->value)) $ch->removeAttributeNode($at); }
       }
       $clean($ch);
+    }
     }
   };
   $clean($root);

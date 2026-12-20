@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.6.1 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.6.2 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -1591,7 +1591,7 @@ function a_verifactu_xml(array $in,array $u){ need($u,['Admin']);
    transmitida en xml_enviado, y la cola queda marcada con el estado
    fiscal real de la respuesta. */
 /* Interpreta la respuesta de la AEAT (RegFactu). Un HTTP 2xx NO es aceptación fiscal: la respuesta puede traer un rechazo o errores de validación. Sin marcadores reconocibles no se afirma aceptación: se devuelve 'respuesta_recibida'. */
-function verifactu_interpretar_respuesta(string $resp):array{
+function verifactu_interpretar_respuesta(string $resp,?int $taxpayerId=null):array{
     $txt=trim($resp);
     /* Respuesta vacía o no XML: no hay estado fiscal que interpretar. */
     if($txt==='') return ['estado'=>'respuesta recibida','interpretacion'=>'La AEAT respondió sin contenido: no hay estado fiscal que interpretar. Revisa el envío en la pantalla VERI*FACTU.','nivel'=>'warn'];
@@ -1611,7 +1611,7 @@ function verifactu_interpretar_respuesta(string $resp):array{
     $doc=new DOMDocument(); @$doc->loadXML($txt); $xp=new DOMXPath($doc);
     $val=function(string $local) use($xp){ $n=$xp->query("//*[local-name()='".$local."']"); return $n&&$n->length?(string)$n->item(0)->textContent:''; };
     $all=function(string $local) use($xp){ $o=[]; $n=$xp->query("//*[local-name()='".$local."']"); if($n) foreach($n as $x) $o[]=(string)$x->textContent; return $o; };
-    $espera=(int)$val('TiempoEsperaEnvio'); if($espera>0) set_setting('verifactu_espera_hasta',(string)(time()+$espera));
+    $espera=(int)$val('TiempoEsperaEnvio'); if($espera>0) set_setting('verifactu_espera_hasta_'.(int)($taxpayerId??0),(string)(time()+$espera));
     $estado=$val('EstadoEnvio'); $codigo=$val('CodigoError'); $desc=$val('DescripcionError');
     /* Resultados por registro (RespuestaLinea): un envío puede traer
        registros aceptados y otros rechazados. */
@@ -2025,7 +2025,7 @@ function a_verifactu_enviar(array $in,array $u){
   if(!$rec) fail('Registro fiscal no encontrado',404);
   /* FINAL4 (VF-03): volver a comprobar la cadena antes de transmitir.
      En dry_run no se transmite, así que no bloquea la inspección. */
-  if(!$dry&&(int)setting('verifactu_espera_hasta','0')>time()) fail('La AEAT indicó TiempoEsperaEnvio: espera hasta '.date('H:i:s',(int)setting('verifactu_espera_hasta','0')).' antes del siguiente envío.',429);
+  $esperaHasta=(int)setting('verifactu_espera_hasta_'.(int)($rec['taxpayer_id']??0),'0'); if(!$dry&&$esperaHasta>time()) fail('La AEAT indicó TiempoEsperaEnvio: espera hasta '.date('H:i:s',$esperaHasta).' antes del siguiente envío.',429);
   if(!$dry){ $vrfCad=verifactu_verificar_cadena((int)($rec['taxpayer_id']??0)); if(empty($vrfCad['ok'])){ audit('verifactu_cadena_rota','facturas',(int)($rec['invoice_id']??0),['error'=>$vrfCad['error']??'cadena no íntegra','operacion'=>'enviar','registro_id'=>$rid],$u); fail('VERI*FACTU: la cadena de registros no es íntegra ('.($vrfCad['error']??'').'). No se puede transmitir hasta revisarla.',409); } }
   /* El XML se REGENERA desde el payload: el xml_payload guardado es el
      artefacto histórico de la creación (inmutable). NUNCA se reescribe
@@ -2178,7 +2178,7 @@ function a_verifactu_enviar(array $in,array $u){
     q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,'respuesta recibida',$http,(string)$resp,$xml,$sobre,time()]); $cola('respuesta recibida','La AEAT respondió con HTTP '.$http); fail('La AEAT respondió con HTTP '.$http.' sin estado fiscal: la petición llegó a la AEAT. No se reintenta automáticamente: resuélvelo con "Marcar como revisado".',502);
   }
   /* HTTP 2xx no es aceptación fiscal: se interpreta el contenido y se guarda el estado fiscal real (aceptado / aceptado con errores / rechazado / respuesta recibida). El estado 'enviado' ya no se usa: presentaba como aceptado lo que solo se había transmitido. */
-  $interp=verifactu_interpretar_respuesta((string)$resp);
+  $interp=verifactu_interpretar_respuesta((string)$resp,(int)($rec['taxpayer_id']??0));
   $estado=$interp['estado'];
   q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,$estado,$http,(string)$resp,$xml,$sobre,time()]);
   $cola($estado,$interp['interpretacion']);
@@ -2328,7 +2328,7 @@ function sepa_dia_target(string $f):bool{
   $d=DateTime::createFromFormat('Y-m-d',$f); if(!$d) return false;
   if((int)$d->format('N')>=6) return false;
   $y=(int)$d->format('Y'); $fest=["$y-01-01","$y-05-01","$y-12-25","$y-12-26"];
-  $easter=date('Y-m-d',easter_date($y));
+  $a=$y%19;$b=intdiv($y,100);$c=$y%100;$dd=intdiv($b,4);$e=$b%4;$f=intdiv($b+8,25);$g=intdiv($b-$f+1,3);$h=(19*$a+$b-$dd-$g+15)%30;$i=intdiv($c,4);$k=$c%4;$l=(32+2*$e+2*$i-$h-$k)%7;$mm=intdiv($a+11*$h+22*$l,451);$mes=intdiv($h+$l-7*$mm+114,31);$dia=(($h+$l-7*$mm+114)%31)+1;$easter=sprintf('%04d-%02d-%02d',$y,$mes,$dia);
   $fest[]=date('Y-m-d',strtotime($easter.' -2 days')); $fest[]=date('Y-m-d',strtotime($easter.' +1 day'));
   return !in_array($f,$fest,true);
 }
@@ -3356,7 +3356,7 @@ function heal_voluntarios(?array $actor=null):array{
     foreach(vol_campos_socio($srec) as $k=>$v){ if(($nd[$k]??null)!==$v){ $nd[$k]=$v; $ch=true; } }
     $sr=$srec['data']['roles']??[];
     if(is_array($sr)&&!in_array('Voluntario',$sr,true)&&($nd['estado']??'')==='Activo'){
-      $uvol=false; foreach(qa('SELECT roles FROM users WHERE socio_id=?',[$sid]) as $uu){ if(in_array('Voluntario',jd($uu['roles'])?:[],true)) $uvol=true; }
+      $uvol=false; foreach(qa('SELECT roles FROM users WHERE socio_id=? AND estado<>'Bloqueado'',[$sid]) as $uu){ if(in_array('Voluntario',jd($uu['roles'])?:[],true)) $uvol=true; }
       if(!$uvol){ $nd['estado']='Pausa'; $ch=true; }
     }
     if($ch){ q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($nd),time(),'voluntarios',(int)$vr['id']]); audit('voluntario_sincronizado','voluntarios',(int)$vr['id'],['socio_id'=>$sid],$actor); }

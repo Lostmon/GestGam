@@ -1,4 +1,4 @@
-## BojosXtu · GestGam 2.6.1
+## BojosXtu · GestGam 2.6.2
 
 Gestión interna para una asociación: socios, voluntarios, usuarios, grupos,
 actividades, asistencias, acompañamientos, economía, recibos, facturación,
@@ -80,7 +80,7 @@ Si eres una asociación y estás valorando adoptarlo, gracias por tu interés en
 | `manual.html` | Manual ES/CA con interruptor Español/Català. |
 | `manual_ca.html` | Redirección a `manual.html#ca`. |
 | `logo.png` | Logo BojosXtu (fondo transparente). |
-| `LEEME_2.6.1.txt` | Changelog completo 2.6.1 → 2.0.0, de la versión más alta a la más baja. |
+| `LEEME_2.6.2.txt` | Changelog completo 2.6.1 → 2.0.0, de la versión más alta a la más baja. |
 | `INSTALACION.md` | Guía paso a paso: requisitos, instalación, email, cron, copias. |
 | `MANIFIESTO.md` | Marcadores y hashes de las últimas versiones. |
 | `ANALISIS_Y_ADOPCION.md` | Registro de fases, revisión externa y correcciones. |
@@ -139,13 +139,13 @@ exportación del socio en JSON.
 
 ## Versiones
 
-La referencia de última versión es `LEEME_2.6.1.txt`: changelog completo
-de la 2.6.1 a la 2.0.0, de la versión más alta a la más baja. Los hashes
+La referencia de última versión es `LEEME_2.6.2.txt`: changelog completo
+de la 2.6.2 a la 2.0.0, de la versión más alta a la más baja. Los hashes
 SHA-256 de cada entrega van en `SHA256SUMS.txt`.
 
 ## Estado
 
-GestGam 2.6.1 — correcciones de auditoría sobre recibos, facturación
+GestGam 2.6.2 — correcciones de auditoría sobre recibos, facturación
 VERI*FACTU, tesorería y remesas SEPA (diciembre 2026). La 2.6.0 trajo el
 PDF generado por backend, la navegación por categorías y la facturación
 desde recibos; la 2.5.0, Datos y documentos (DDE).

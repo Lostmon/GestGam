@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.5.0 RC — install.php (monolito 3 de 3)
+/* BojosXtu GestGam 2.6.2 — install.php (monolito 3 de 3)
  * Instalador de un solo uso. Protegido por una clave que SOLO puede poner quien tenga acceso al servidor:
  *   a) variable de entorno GESTGAM_SETUP_TOKEN, o
  *   b) un fichero «install.token» junto a este archivo (mín. 16 caracteres, súbelo por FTP).
@@ -47,7 +47,7 @@ $https=(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off')||http_allowed();
 if(!$https&&!is_https()) page('HTTPS requerido','<h1>Se requiere HTTPS</h1><p>La contraseña del administrador no debe viajar sin cifrar. Accede por <code>https://</code>.</p>',403);
 $token=(string)(getenv('GESTGAM_SETUP_TOKEN')?:(is_file(__DIR__.'/install.token')?trim((string)file_get_contents(__DIR__.'/install.token')):''));
 if(strlen($token)<16) page('Falta la clave de instalación','<h1>Antes de instalar</h1><p>Para que nadie más pueda instalar la aplicación antes que tú, crea un fichero llamado <code>install.token</code> en esta misma carpeta con una clave aleatoria de al menos 16 caracteres (súbelo por FTP o SFTP) y recarga esta página.</p><p class="hint">También puedes definir la variable de entorno <code>GESTGAM_SETUP_TOKEN</code>.</p>',403);
-$miss=[]; foreach(['pdo_sqlite','openssl','mbstring','json','fileinfo','dom'] as $e) if(!extension_loaded($e)) $miss[]=$e;
+$miss=[]; foreach(['pdo_sqlite','openssl','mbstring','json','fileinfo','dom','zip'] as $e) if(!extension_loaded($e)) $miss[]=$e;
 if(version_compare(PHP_VERSION,'8.1.0','<')) $miss[]='PHP 8.1+ (tienes '.PHP_VERSION.')';
 if($miss) page('Requisitos','<h1>Faltan requisitos</h1><div class="err">'.h(implode(', ',$miss)).'</div><p>Pide a tu hosting que los active.</p>',500);
 
@@ -57,7 +57,10 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   $v=['org'=>trim((string)($_POST['org']??'')),'nombre'=>trim((string)($_POST['nombre']??'')),'email'=>strtolower(trim((string)($_POST['email']??'')))];
   try{
     if(!hash_equals($cs,(string)($_POST['csrf']??''))) fail('Formulario caducado. Recarga la página.');
-    if(!hash_equals($token,(string)($_POST['token']??''))) fail('La clave de instalación no es correcta.');
+    $attFile=sys_get_temp_dir().'/gg_inst_'.hash('sha256',__DIR__).'.json'; $att=json_decode((string)@file_get_contents($attFile),true)?:[]; $att=array_values(array_filter($att,fn($x)=>$x>time()-900));
+     if(count($att)>=10) fail('Demasiados intentos con la clave de instalación. Espera 15 minutos.');
+     if(!hash_equals($token,(string)($_POST['token']??''))){ $att[]=time(); @file_put_contents($attFile,json_encode($att),LOCK_EX); fail('La clave de instalación no es correcta.'); }
+     @unlink($attFile);
     if($v['org']===''||mb_strlen($v['org'])>80) fail('Indica el nombre de la entidad (máx. 80 caracteres).');
     if($v['nombre']===''||mb_strlen($v['nombre'])>100) fail('Indica tu nombre (máx. 100 caracteres).');
     if(!filter_var($v['email'],FILTER_VALIDATE_EMAIL)) fail('El email no es válido.');
@@ -74,12 +77,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
     foreach(['org_nombre'=>$v['org'],'max_horas_dia'=>'12','retencion_anios'=>'5','require_2fa_privileged'=>'1','mail_from'=>''] as $k=>$x) set_setting($k,$x);
     if((int)qv('SELECT COUNT(*) FROM users')>0) fail('La base de datos ya contiene usuarios. Instalación cancelada.');
     q('INSERT INTO users(email,nombre,roles,estado,pass_hash,created_at,pw_changed_at) VALUES(?,?,?,?,?,?,?)',[$v['email'],$v['nombre'],je(['Admin']),'Activo',pw_hash($pw),time(),time()]);
-    dde_seed_defaults(); // 2.5.0 RC: el DDE no necesita tablas nuevas (dde_plantillas/dde_documentos/dde_importaciones viven en records), pero una instalación limpia nace con las 5 plantillas por defecto.
+    dde_seed_defaults(); // 2.6.2 RC: el DDE no necesita tablas nuevas (dde_plantillas/dde_documentos/dde_importaciones viven en records), pero una instalación limpia nace con las 5 plantillas por defecto.
     audit('install',null,null,['version'=>GG_VERSION]);
     @chmod($dd.'/gestgam.sqlite',0600);
     // Cabeceras de seguridad (Apache). En otros servidores, ver las instrucciones finales.
     $ht=__DIR__.'/.htaccess'; $csp=csp_line();
-    $rules="# GestGam 2.5.0 — seguridad (requiere mod_headers)\n<IfModule mod_headers.c>\n  Header always set Content-Security-Policy \"$csp\"\n  Header always set X-Content-Type-Options \"nosniff\"\n  Header always set X-Frame-Options \"DENY\"\n  Header always set Referrer-Policy \"no-referrer\"\n  Header always set Permissions-Policy \"camera=(), microphone=(), geolocation=(), payment=()\"\n  Header always set Cross-Origin-Opener-Policy \"same-origin\"\n  Header always set Strict-Transport-Security \"max-age=31536000; includeSubDomains\"\n</IfModule>\n<FilesMatch \"(^install\\.token|^installed\\.lock|\\.sqlite.*|\\.key|\\.ggbak|\\.ggsnap)$\">\n  <IfModule mod_authz_core.c>\n    Require all denied\n  </IfModule>\n  <IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n  </IfModule>\n</FilesMatch>\n";
+    $rules="# GestGam 2.6.2 — seguridad (requiere mod_headers)\n<IfModule mod_headers.c>\n  Header always set Content-Security-Policy \"$csp\"\n  Header always set X-Content-Type-Options \"nosniff\"\n  Header always set X-Frame-Options \"DENY\"\n  Header always set Referrer-Policy \"no-referrer\"\n  Header always set Permissions-Policy \"camera=(), microphone=(), geolocation=(), payment=()\"\n  Header always set Cross-Origin-Opener-Policy \"same-origin\"\n  Header always set Strict-Transport-Security \"max-age=31536000; includeSubDomains\"\n</IfModule>\n<FilesMatch \"(^install\\.token|^installed\\.lock|\\.sqlite.*|\\.key|\\.ggbak|\\.ggsnap)$\">\n  <IfModule mod_authz_core.c>\n    Require all denied\n  </IfModule>\n  <IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n  </IfModule>\n</FilesMatch>\n";
     $htmsg=is_file($ht)?(@file_put_contents(__DIR__.'/.htaccess.gestgam',$rules)!==false?'Ya existía un .htaccess: he guardado las reglas en <code>.htaccess.gestgam</code>; añádelas al tuyo.':'No se pudo escribir .htaccess'):(@file_put_contents($ht,$rules)!==false?'He creado <code>.htaccess</code> con las cabeceras de seguridad.':'No se pudo escribir .htaccess');
     file_put_contents(__DIR__.'/installed.lock','installed '.date('c')."\n"); @unlink(__DIR__.'/install.token');
     // ¿Está la carpeta de datos accesible por web?
@@ -101,7 +104,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   }catch(ApiError $e){ $err=$e->getMessage(); }
   catch(Throwable $e){ error_log('GestGam install: '.$e->getMessage()); $err='Error durante la instalación: '.$e->getMessage(); }
 }
-page('Instalar GestGam','<h1>Instalar GestGam 2.5.0 (Release Candidate)</h1><p class="hint">Gestión para asociaciones: socios, grupos, actividades, voluntariado y acompañamientos.</p>'
+page('Instalar GestGam','<h1>Instalar GestGam 2.6.2 (Release Candidate)</h1><p class="hint">Gestión para asociaciones: socios, grupos, actividades, voluntariado y acompañamientos.</p>'
  .($err?'<div class="err" role="alert">'.h($err).'</div>':'')
  .'<form method="post" autocomplete="off"><input type="hidden" name="csrf" value="'.h($cs).'">'
  .'<label for="token">Clave de instalación (de <code>install.token</code>)</label><input id="token" name="token" type="password" required>'

@@ -210,6 +210,38 @@ main{padding:22px 30px 120px;max-width:1240px;width:100%;margin:0 auto}
 .gg-sheet-row small{display:block;color:var(--mu);font-weight:500}
 @media(max-width:860px){main{padding:16px 14px 120px}.gg-navchips{top:56px;padding:10px 14px}.gg-where{padding:2px 14px 0}}
 .tpl-preview{width:100%;height:480px;border:1px solid #334155;border-radius:12px;background:#fff;overflow:auto}
+
+/* ===== Rediseño visual 2.6.2: capa visual + sidebar escritorio ===== */
+:root{--bg:#f2f5f4;--sf:#fff;--ink:#1d2b30;--mu:#647579;--ln:#dce5e3;--pri:#2b5d7a;--pri2:#2b5d7a;--ac:#5f8a73;--wn:#a8641a;--bd:#a63a47;--ok:#2f7a55;--sh:#edf2f1;--shd:0 2px 8px rgba(29,43,48,.035),0 8px 24px rgba(29,43,48,.045);--ring:rgba(43,93,122,.22)}
+body{font-size:15px;line-height:1.55;letter-spacing:-.01em}
+h1{font-size:clamp(1.55rem,2.5vw,2rem);letter-spacing:-.035em}h2{font-size:1.15rem;letter-spacing:-.02em}
+main{max-width:1440px}
+.panel{border-radius:14px;border-color:var(--ln);padding:22px;box-shadow:var(--shd)}
+.kpis{gap:16px}.kpi{border-radius:14px;padding:20px;box-shadow:var(--shd);transition:transform .16s ease,box-shadow .16s ease}
+.kpi:hover{transform:translateY(-2px)}.kv{font-family:inherit;font-size:2rem;font-weight:750;letter-spacing:-.04em}.kl{font-size:.84rem}
+.btn{border-radius:10px;padding:9px 14px;font-size:.9rem;box-shadow:none}.btn.pri{background:var(--pri);border-color:var(--pri)}
+input,select,textarea{border-radius:9px;padding:10px 12px}.field{margin-bottom:16px}
+.twrap{border-radius:13px;box-shadow:none}th{background:var(--sh);font-size:.73rem;letter-spacing:.045em;padding:13px 15px}tbody td{padding:13px 15px}tr.row:hover{background:var(--sh)}
+.badge{font-size:.76rem;padding:4px 10px;font-weight:650}
+.top{min-height:68px;padding-left:26px;padding-right:26px}.brand-name{font-size:1.2rem}
+.gg-navchip{border-radius:9px;font-size:.85rem}.gg-navchip.on{background:#e4edf0;border-color:#d5e2e6;color:var(--pri)}
+.gg-chat-btn,.gg-msg.user,.gg-chat-form button{background:var(--pri)}.gg-chat{background:var(--sf);color:var(--ink);border-color:var(--ln)}.gg-msg.bot{background:var(--sh);color:var(--ink)}
+.gg-side{display:none}
+@media(min-width:1024px){
+ .shell{display:grid;grid-template-columns:250px minmax(0,1fr);align-items:start}
+ .gg-side{display:block;position:sticky;top:0;height:100dvh;overflow-y:auto;background:var(--sf);border-right:1px solid var(--ln);padding:18px 14px}
+ .gg-side .gg-side-brand{font-weight:800;font-size:1.15rem;padding:4px 10px 2px}
+ .gg-side .gg-side-sub{color:var(--mu);font-size:.8rem;padding:0 10px 14px}
+ .gg-side details{margin-bottom:6px}
+ .gg-side summary{cursor:pointer;list-style:none;font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mu);padding:10px 10px 6px}
+ .gg-side summary::-webkit-details-marker{display:none}
+ .gg-side a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;color:var(--ink);text-decoration:none;font-size:.92rem;font-weight:550}
+ .gg-side a:hover{background:var(--sh)}
+ .gg-side a.on{background:#e4edf0;color:var(--pri);font-weight:700}
+ .gg-bottom,.gg-navchips,.gg-where{display:none}
+ main{padding:30px 30px 60px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
 </style>
 </head>
 <body>
@@ -1237,7 +1269,7 @@ function ggVisItems(g){const e=NAV.find(x=>x[0]===g);return e?e[1].filter(i=>can
 function ggGroupOfRoute(hs){for(const[g,items] of NAV){if(items.some(([p])=>hs===p||hs.startsWith(p+'/')))return g;}return null;}
 const GG_BOTTOM=['Inicio','Personas','Actividad','Economía'];
 const GG_MORE=['Proyectos','Voluntariado','Comunicación','Relaciones','Datos y documentos','Mi espacio','Administración'];
-let ggChipsEl=null,ggWhereEl=null,ggSheetBack=null,ggSheet=null,ggBottomEl=null;
+let ggChipsEl=null,ggWhereEl=null,ggSheetBack=null,ggSheet=null,ggBottomEl=null,ggSideEl=null;
 let ggNavCollapsed=false;try{ggNavCollapsed=localStorage.getItem('gg_nav_collapsed')==='1';}catch(e){}
 function ggRenderChips(group,hs){
   if(!ggChipsEl)return;
@@ -1250,6 +1282,15 @@ function ggRenderChips(group,hs){
     ggChipsEl.replaceChildren(...vis.map(([pp,l])=>h('a',{class:'gg-navchip'+(active&&pp===active[0]?' on':''),href:'#/'+pp,'data-p':pp,onclick:()=>{try{localStorage.setItem('gg_nav_collapsed','1');}catch(e){} ggNavCollapsed=true;}},h('span',{},ROUTE_ICONS[pp]||'•'),' ',t(l))));
   }
   if(ggWhereEl)ggWhereEl.textContent=GG_MORE.includes(group)?('Estás en Más · '+t(group)):t(group);
+}
+function ggRenderSide(hs){
+  if(!ggSideEl)return;
+  const grp=ggGroupOfRoute(hs);
+  ggSideEl.replaceChildren(h('div',{class:'gg-side-brand'},'GestGam'),h('div',{class:'gg-side-sub'},'BojosXtu · '+(S.user?S.user.nombre:'')),
+   ...NAV.filter(([g])=>ggVisItems(g).length).map(([g])=>{
+     const d=h('details',{open:g===grp||g==='Inicio'?true:null},h('summary',{},t(g)),
+       ...ggVisItems(g).map(([pp,l])=>h('a',{class:(hs===pp||hs.startsWith(pp+'/'))?'on':'',href:'#/'+pp},h('span',{},ROUTE_ICONS[pp]||'•'),' ',t(l))));
+     return d;}));
 }
 function ggCloseSheet(){if(ggSheetBack)ggSheetBack.remove();if(ggSheet)ggSheet.remove();ggSheetBack=null;ggSheet=null;if(ggBottomEl)ggBottomEl.querySelectorAll('[data-more]').forEach(b=>b.classList.remove('on'));}
 function ggOpenSheet(activeGroup){
@@ -1278,8 +1319,9 @@ function buildShell(){
   ggWhereEl=h('div',{class:'gg-where'});
   const bottomItems=GG_BOTTOM.filter(g=>ggVisItems(g).length).map(g=>{const first=ggVisItems(g)[0][0];return h('a',{href:'#/'+first,'data-g':g},h('span',{class:'gg-bic'},GROUP_ICONS[g]||'📁'),h('span',{},t(g)));});
   ggBottomEl=h('nav',{class:'gg-bottom','aria-label':t('Navegación principal')},...bottomItems,h('button',{type:'button','data-more':'1',onclick:()=>{if(ggSheet)ggCloseSheet();else ggOpenSheet(ggGroupOfRoute(location.hash.replace(/^#\/?/,'')||'dashboard')||'Inicio');}},h('span',{class:'gg-bic'},'…'),h('span',{},t('Más'))));
+  ggSideEl=h('aside',{class:'gg-side','aria-label':t('Navegación principal')});
   const col=h('div',{class:'col'},banner,top,ggWhereEl,ggChipsEl,h('main',{id:'main',tabindex:'-1'}));
-  $('#app').replaceChildren(h('div',{class:'shell'},col,ggBottomEl));
+  $('#app').replaceChildren(h('div',{class:'shell'},ggSideEl,col,ggBottomEl));ggRenderSide(location.hash.replace(/^#\/?/,'')||'dashboard');
 }
 function applyTheme(){try{const t=localStorage.getItem('gg_theme');if(t)document.documentElement.dataset.theme=t;}catch(e){}}
 function toggleTheme(){const dk=matchMedia('(prefers-color-scheme: dark)').matches;const cur=document.documentElement.dataset.theme||(dk?'dark':'light');const n=cur==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('gg_theme',n);}catch(e){}}
@@ -1289,7 +1331,7 @@ async function route(){
   const hs=location.hash.replace(/^#\/?/,'')||'dashboard';const tok=++navTok;S.maps={};
   const hs2=hs;const grp=ggGroupOfRoute(hs2)||(()=>{try{return localStorage.getItem('gg_active_group')||'Inicio';}catch(e){return 'Inicio';}})();
   try{if(ggVisItems(grp).length)localStorage.setItem('gg_active_group',grp);}catch(e){}
-  ggRenderChips(grp,hs2);
+  ggRenderChips(grp,hs2);ggRenderSide(hs2);
   if(ggBottomEl){ggBottomEl.querySelectorAll('[data-g]').forEach(a=>a.classList.toggle('on',a.dataset.g===grp));ggBottomEl.querySelectorAll('[data-more]').forEach(b=>b.classList.toggle('on',GG_MORE.includes(grp)));}
   ggCloseSheet();
   const main=$('#main');if(!main)return;main.replaceChildren(h('p',{class:'muted'},'Cargando…'));
@@ -2931,7 +2973,7 @@ SCREENS.sepa=async()=>{
 SCREENS.ajustes=async()=>{
   const s=(await api('settings_get')).settings;
   const org=h('input',{id:'so',value:s.org_nombre,maxlength:'80'}),mf=h('input',{id:'sm',type:'email',value:s.mail_from}),au=h('input',{id:'sa',type:'url',value:s.app_url||'',placeholder:'https://tu-dominio/GestGam/'}),mh=h('input',{id:'sh',type:'number',min:1,max:24,step:'0.5',value:s.max_horas_dia}),ra=h('input',{id:'sr',type:'number',min:1,max:30,value:s.retencion_anios}),t2=h('input',{id:'st',type:'checkbox',checked:s.require_2fa_privileged==='1'});const dd=h('input',{id:'sd',value:s.data_dir||'',placeholder:'/home/bojosxj/data/gestgam_data'});
-  const orgNif=h('input',{id:'sonif',value:s.org_nif||'',maxlength:9,placeholder:'G12345678'});
+  const orgNif=h('input',{id:'sonif',value:s.org_nif||'',maxlength:9,placeholder:'G12345678'});const orgDir=h('input',{id:'sodir',value:s.org_direccion||'',maxlength:200});
   const vfOn=h('input',{id:'vf_on',type:'checkbox',checked:s.verifactu_enabled==='1'}),vfNif=h('input',{id:'vf_nif',value:s.verifactu_nif||'',maxlength:9,placeholder:'G12345678'}),vfNom=h('input',{id:'vf_nom',value:s.verifactu_nombre||'',maxlength:120}),vfEnt=h('select',{id:'vf_ent'},[h('option',{value:'test'},'Pruebas'),h('option',{value:'prod'},'Producción')]),vfModo=h('select',{id:'vf_modo'},[h('option',{value:'verifactu'},'VERI*FACTU (remite a AEAT)'),h('option',{value:'no_verifactu'},'Sin remisión')]);vfEnt.value=s.verifactu_entorno||'test';vfModo.value=s.verifactu_modo||'verifactu';
   const vfEp=h('input',{id:'vf_ep',value:s.verifactu_endpoint||'',placeholder:'https://...'}),vfReal=h('input',{id:'vf_real',type:'checkbox',checked:s.verifactu_envio_real==='1'});
     const vfCert=h('input',{id:'vf_cert',value:s.verifactu_cert_path||'',placeholder:'/ruta/fuera/del/webroot/certificado.pem'}),vfKey=h('input',{id:'vf_key',value:s.verifactu_cert_key||'',placeholder:'/ruta/fuera/del/webroot/clave.pem'});
@@ -2942,7 +2984,7 @@ SCREENS.ajustes=async()=>{
   const vfXsdEstado=h('div',{id:'vf_xsd_estado',class:'hint'},'Comprobando esquemas oficiales…');
   api('verifactu_xsd',{body:{accion:'estado'}}).then(r=>{vfXsdEstado.textContent=r.disponible?'Esquemas oficiales XSD descargados y verificados según el manifiesto instalado.':('Esquemas oficiales XSD no disponibles: '+((r.errores||[]).join(' ')||'descárgalos para poder enviar a la AEAT.'));}).catch(()=>{vfXsdEstado.textContent='No se pudo comprobar el estado de los esquemas oficiales.';});
   return h('div',{},h('h1',{},'Ajustes'),h('div',{class:'panel'},h('div',{class:'form'},
-    h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sonif'},'NIF de la entidad'),orgNif,h('p',{class:'hint'},'CIF/NIF de la asociación. Se usa como emisor en VERI*FACTU si no se indica otro obligado.')),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),h('div',{class:'field'},h('label',{for:'sa'},'Dirección de la aplicación (para los enlaces por correo)'),au,h('p',{class:'hint'},'Debe empezar por https://, p. ej. https://tu-dominio/GestGam/')),h('div',{class:'field'},h('label',{for:'sd'},'Carpeta de datos (opcional)'),dd,h('p',{class:'hint'},'Ruta absoluta, p. ej. /home/bojosxj/data/gestgam_data. Si la carpeta existe y contiene gestgam.sqlite, se usa esa; si no, se usa la de por defecto.'),h('p',{class:'hint'},t('En uso: ')+(s.data_dir_actual||''))),s.data_dir_error?h('p',{class:'err'},s.data_dir_error):null,
+    h('div',{class:'field'},h('label',{for:'so'},'Nombre de la entidad'),org),h('div',{class:'field'},h('label',{for:'sonif'},'NIF de la entidad'),orgNif,h('p',{class:'hint'},'CIF/NIF de la asociación. Se usa como emisor en VERI*FACTU si no se indica otro obligado.')),h('div',{class:'field'},h('label',{for:'sodir'},'Dirección de la entidad'),orgDir),h('div',{class:'field'},h('label',{for:'sm'},'Remitente de emails'),mf),h('div',{class:'field'},h('label',{for:'sa'},'Dirección de la aplicación (para los enlaces por correo)'),au,h('p',{class:'hint'},'Debe empezar por https://, p. ej. https://tu-dominio/GestGam/')),h('div',{class:'field'},h('label',{for:'sd'},'Carpeta de datos (opcional)'),dd,h('p',{class:'hint'},'Ruta absoluta, p. ej. /home/bojosxj/data/gestgam_data. Si la carpeta existe y contiene gestgam.sqlite, se usa esa; si no, se usa la de por defecto.'),h('p',{class:'hint'},t('En uso: ')+(s.data_dir_actual||''))),s.data_dir_error?h('p',{class:'err'},s.data_dir_error):null,
     migBlock,
     h('div',{class:'field'},h('label',{for:'sh'},'Máximo de horas de voluntariado por día'),mh),
     h('div',{class:'field'},h('label',{for:'sepa_id'},'Identificador de acreedor SEPA'),sepaId,h('p',{class:'hint'},'El que te asigna el banco, p. ej. ES12ZZZ1234567890. Necesario para generar ficheros SEPA.')),h('div',{class:'field'},h('label',{for:'sepa_nom'},'Nombre del acreedor SEPA'),sepaNom),h('div',{class:'field'},h('label',{for:'sepa_iban'},'IBAN del acreedor SEPA'),sepaIban),h('div',{class:'field'},h('label',{for:'sepa_bic'},'BIC del acreedor SEPA'),sepaBic),
@@ -2950,8 +2992,8 @@ SCREENS.ajustes=async()=>{
     h('div',{class:'field wide'},h('label',{for:'vf_ep'},'Endpoint de la AEAT (envío real)'),vfEp,h('p',{class:'hint'},'URL oficial de envío de la AEAT. Debe empezar por https://. Sin ella no hay envío real.')),
     h('div',{class:'field'},h('label',{class:'chk'},vfReal,'Activar el envío real a la AEAT'),h('p',{class:'hint'},'Sin activar, el envío solo valida el XML y no envía nada. El envío real exige además el certificado digital.')),h('div',{class:'field wide'},h('label',{for:'vf_cert'},'Certificado digital (PEM)'),vfCert,h('p',{class:'hint'},'Ruta del certificado en el servidor, fuera del webroot. Sin certificado no hay envío real.')),h('div',{class:'field wide'},h('label',{for:'vf_key'},'Clave privada del certificado (PEM)'),vfKey,h('p',{class:'hint'},'Ruta de la clave privada, fuera del webroot y con permisos restrictivos.')),h('div',{class:'field wide'},h('label',{},'Esquemas XSD oficiales (validación VERI*FACTU)'),vfXsdEstado,h('button',{class:'btn sm',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=await api('verifactu_xsd',{body:{accion:'descargar'}});const el=document.getElementById('vf_xsd_estado');if(el)el.textContent=r.disponible?'Esquemas oficiales XSD descargados y verificados según el manifiesto instalado.':'No se pudieron descargar los esquemas: '+(r.error||'error desconocido');toast(r.disponible?'Esquemas oficiales descargados':'No se pudieron descargar los esquemas',r.disponible?'ok':'err');}catch(err){toast(err.message,'err');}})},'Descargar esquemas oficiales'),h('p',{class:'hint'},'Sin los esquemas oficiales descargados, el envío a la AEAT se bloquea: cada XML debe validarse contra los XSD de la AEAT antes de enviarse. La verificación comprueba que los esquemas no han cambiado desde su descarga; no es una autenticación criptográfica de la AEAT.')),h('div',{class:'field wide'},h('p',{class:'hint'},(s.verifactu_cert_pass_configurada==='1'?'Contraseña del certificado: configurada. ':'Contraseña del certificado: sin configurar. ')+'La contraseña NO se guarda aquí: configúrala como variable de entorno GESTGAM_VERIFACTU_CERT_PASS en el servidor.')),h('div',{class:'field'},h('label',{for:'sr'},'Años de conservación tras la baja'),ra),
     h('div',{class:'field'},h('label',{for:'si'},'Idioma'),il),h('div',{class:'field wide'},h('label',{class:'chk'},t2,'Exigir verificación en dos pasos a Admin y Editor (recomendado)'))),
-    h('button',{class:'btn pri',onclick:e=>withBusy(e.currentTarget,async()=>{const body={settings:{org_nombre:org.value,org_nif:orgNif.value,mail_from:mf.value,app_url:au.value,data_dir:dd.value,max_horas_dia:mh.value,retencion_anios:ra.value,require_2fa_privileged:t2.checked?'1':'0',idioma:il.value,sepa_acreedor_id:sepaId.value,sepa_nombre:sepaNom.value,sepa_iban:sepaIban.value,sepa_bic:sepaBic.value,verifactu_enabled:vfOn.checked?'1':'0',verifactu_nif:vfNif.value,verifactu_nombre:vfNom.value,verifactu_entorno:vfEnt.value,verifactu_modo:vfModo.value,verifactu_endpoint:vfEp.value,verifactu_envio_real:vfReal.checked?'1':'0',verifactu_cert_path:vfCert.value,verifactu_cert_key:vfKey.value}};
-      try{if(!t2.checked&&s.require_2fa_privileged==='1'){const p=await askPassword('Vas a desactivar una medida de seguridad.');if(!p)return;body.password_confirm=p;}const r=await api('settings_save',{body});S.user.org=org.value;if(r.aviso_data_dir)toast(r.aviso_data_dir,'err');else toast('Ajustes guardados','ok');if(il.value!==s.idioma)location.reload();}catch(e){toast(e.message,'err');}})},'Guardar')));
+    h('button',{class:'btn pri',onclick:e=>withBusy(e.currentTarget,async()=>{const body={settings:{org_nombre:org.value,org_nif:orgNif.value,org_direccion:orgDir.value,mail_from:mf.value,app_url:au.value,data_dir:dd.value,max_horas_dia:mh.value,retencion_anios:ra.value,require_2fa_privileged:t2.checked?'1':'0',idioma:il.value,sepa_acreedor_id:sepaId.value,sepa_nombre:sepaNom.value,sepa_iban:sepaIban.value,sepa_bic:sepaBic.value,verifactu_enabled:vfOn.checked?'1':'0',verifactu_nif:vfNif.value,verifactu_nombre:vfNom.value,verifactu_entorno:vfEnt.value,verifactu_modo:vfModo.value,verifactu_endpoint:vfEp.value,verifactu_envio_real:vfReal.checked?'1':'0',verifactu_cert_path:vfCert.value,verifactu_cert_key:vfKey.value}};
+      try{if((!t2.checked&&s.require_2fa_privileged==='1')||dd.value!==(s.data_dir||'')){const p=await askPassword('Confirma con tu contraseña este cambio crítico.');if(!p)return;body.password_confirm=p;}const r=await api('settings_save',{body});S.user.org=org.value;if(r.aviso_data_dir)toast(r.aviso_data_dir,'err');else toast('Ajustes guardados','ok');if(il.value!==s.idioma)location.reload();}catch(e){toast(e.message,'err');}})},'Guardar')));
 };
 SCREENS.seguridad=async()=>{
   const cp=h('input',{id:'cp1',type:'password',autocomplete:'current-password'}),n1=h('input',{id:'cp2',type:'password',autocomplete:'new-password',minlength:'12'}),n2=h('input',{id:'cp3',type:'password',autocomplete:'new-password',minlength:'12'});
@@ -3126,7 +3168,7 @@ inp.addEventListener('keydown',e=>{if(e.key==='Enter')send();});
 /* Vive DENTRO de este monolito: sin dde.js suelto que se pueda quedar sin subir. */
 const DDE_COLS=['socios','voluntarios','grupos','actividades','contactos','entidades','pertenencias','pagos','donativos','facturas','proyectos','subvenciones','eventos'];
 function ddeB64(file){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>{const buf=new Uint8Array(fr.result);let bin='';const CH=32768;for(let i=0;i<buf.length;i+=CH)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+CH));res(btoa(bin));};fr.onerror=()=>rej(new Error('No se pudo leer el archivo'));fr.readAsArrayBuffer(file);});}
-function ddePrint(html){const w=window.open('','_blank');if(!w){toast(t('El navegador bloqueó la ventana emergente'),'err');return;}w.document.write('<!doctype html><html lang="'+LANG+'"><head><meta charset="utf-8"><title>'+t('Documento')+'</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px;text-align:left}@media print{body{margin:0}}</style></head><body>'+html+'</body></html>');w.document.close();w.focus();setTimeout(()=>w.print(),300);}
+function ddePrint(html){const doc="<!doctype html><html lang=\""+LANG+"\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:[STRIPPED] style-src 'unsafe-inline'\"><title>"+t('Documento')+"</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px;text-align:left}@media print{body{margin:0}}</style></head><body>"+html+'</body></html>';const url=URL.createObjectURL(new Blob([doc],{type:'text/html'}));const w=window.open(url,'_blank');if(!w){URL.revokeObjectURL(url);toast(t('El navegador bloqueó la ventana emergente'),'err');return;}w.addEventListener('load',()=>{try{w.focus();w.print();}catch(e){}setTimeout(()=>URL.revokeObjectURL(url),60000);});}
 function ddeColSel(val){return h('select',{},DDE_COLS.map(c=>h('option',{value:c,selected:c===val},(S.schema[c]&&S.schema[c].l)||c)));}
 function ddeNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');}
 function ddeAutoMap(colFile,campos){const m={};for(const fc of colFile){const nf=ddeNorm(fc);const hit=campos.find(c=>ddeNorm(c.k)===nf||ddeNorm(c.l)===nf);if(hit)m[fc]=hit.k;}return m;}

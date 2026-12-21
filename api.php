@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.6.1 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.6.3 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.6.2';
+const GG_VERSION='2.6.3';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -1123,7 +1123,8 @@ function vf_qr_svg(string $text):array{
 function verifactu_qr_url(array $d):string{
   $ob=verifactu_obligado_activo();
   $params=['nif'=>$ob['taxpayer_nif'],'numserie'=>(string)($d['serie']??'A').'/'.(string)($d['numero']??''),'fecha'=>verifactu_fecha((string)($d['fecha']??date('Y-m-d'))),'importe'=>verifactu_importe($d['total']??0)];
-  return 'https://www2.agenciatributaria.gob.es/wlpl/TIKE-CONT/ValidarQR?'.http_build_query($params,'','&',PHP_QUERY_RFC3986);
+  $host=(($ob['environment']??setting('verifactu_entorno','test'))==='prod')?'www2.agenciatributaria.gob.es':'prewww2.aeat.es';
+  return 'https://'.$host.'/wlpl/TIKE-CONT/ValidarQR?'.http_build_query($params,'','&',PHP_QUERY_RFC3986);
 }
 /* QR de una factura con alta VERI*FACTU. Si aún no tiene alta, la crea
    (misma transacción que el alta normal). */
@@ -2033,6 +2034,7 @@ function a_verifactu_enviar(array $in,array $u){
   $xml=verifactu_xml_de_registro($rec);
   $doc=new DOMDocument(); if(!@$doc->loadXML($xml)) fail('El XML del registro no es válido',422);
   if($doc->documentElement->localName!=='RegFactuSistemaFacturacion'||$doc->documentElement->namespaceURI!==VERIFACTU_NS_LR) fail('El XML del registro no cumple el esquema VERI*FACTU (raíz o namespace incorrectos)',422);
+  if(!$dry){ $eh=(int)setting('verifactu_espera_hasta_'.(int)($rec['taxpayer_id']??0),'0'); if($eh>time()) fail('La AEAT indicó un tiempo de espera entre envíos: inténtalo dentro de '.($eh-time()).' segundos',429); }
   $entorno=setting('verifactu_entorno','test');
   $modo=setting('verifactu_modo','verifactu');
   /* Marca la cola con el estado fiscal real de la respuesta: la cola
@@ -2176,6 +2178,7 @@ function a_verifactu_enviar(array $in,array $u){
   }
   /* HTTP 2xx no es aceptación fiscal: se interpreta el contenido y se guarda el estado fiscal real (aceptado / aceptado con errores / rechazado / respuesta recibida). El estado 'enviado' ya no se usa: presentaba como aceptado lo que solo se había transmitido. */
   $interp=verifactu_interpretar_respuesta((string)$resp);
+  if(preg_match('/<[^>]*TiempoEsperaEnvio[^>]*>(\d+)</',(string)$resp,$mw)) set_setting('verifactu_espera_hasta_'.(int)($rec['taxpayer_id']??0),(string)(time()+(int)$mw[1]));
   $estado=$interp['estado'];
   q('INSERT INTO verifactu_envios(registro_id,entorno,modo,endpoint,estado,http_status,respuesta,xml_enviado,soap_enviado,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',[$rid,$entorno,$modo,$endpoint,$estado,$http,(string)$resp,$xml,$sobre,time()]);
   $cola($estado,$interp['interpretacion']);
@@ -2329,9 +2332,10 @@ function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro,stri
   if($msgId===''||mb_strlen($msgId,'UTF-8')>35) fail('Fichero SEPA no válido: MsgId vacío o mayor de 35 caracteres',422);
   if(!preg_match('/^[RF][0-9]+(-G[0-9]+)?$/',$baseId)) fail('Fichero SEPA no válido: identificador base no válido',422);
   $dtc=DateTime::createFromFormat('Y-m-d',$fechaCobro); if(!$dtc||$dtc->format('Y-m-d')!==$fechaCobro) fail('Fichero SEPA no válido: fecha de cobro no válida',422);
-  if($fechaCobro<date('Y-m-d')) fail('Fichero SEPA no válido: la fecha de cobro ('.$fechaCobro.') es anterior a hoy; el banco la rechazará',422);
+  if($fechaCobro<=date('Y-m-d')) fail('Fichero SEPA no válido: la fecha de cobro ('.$fechaCobro.') debe ser posterior a hoy',422);
+  if(!sepa_dia_target($fechaCobro)) fail('Fichero SEPA no válido: la fecha de cobro ('.$fechaCobro.') no es día hábil TARGET',422);
   if(sepa_txt((string)($ac['nombre']??''),70)==='') fail('Fichero SEPA no válido: nombre del acreedor vacío',422);
-  if(sepa_txt((string)($ac['id']??''),35)==='') fail('Fichero SEPA no válido: identificador del acreedor vacío',422);
+  if(!sepa_acreedor_ok((string)($ac['id']??''))) fail('Fichero SEPA no válido: identificador del acreedor no válido (módulo 97)',422);
   if(!sepa_validar_iban((string)($ac['iban']??''))) fail('Fichero SEPA no válido: IBAN del acreedor no válido',422);
   if(($ac['bic']??'')!==''&&!preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/',strtoupper((string)$ac['bic']))) fail('Fichero SEPA no válido: BIC del acreedor no válido',422);
   if(!$txs) fail('Fichero SEPA no válido: sin adeudos',422);
@@ -2363,11 +2367,11 @@ function sepa_pain008(array $ac,array $txs,string $msgId,string $fechaCobro,stri
   foreach(['CORE','B2B'] as $esq){ foreach(['FRST','RCUR'] as $seq){ $g=$grupos[$esq.'-'.$seq]??[]; if(!$g) continue;
     $gs=0.0; foreach($g as $t) $gs+=(float)($t['importe']??0); $gsF=number_format($gs,2,'.',''); $gn=count($g);
     $x.='    <PmtInf><PmtInfId>'.$e('GG-P'.$baseId.'-'.$esq.'-'.$seq).'</PmtInfId><PmtMtd>DD</PmtMtd><BtchBookg>false</BtchBookg><NbOfTxs>'.$gn.'</NbOfTxs><CtrlSum>'.$gsF.'</CtrlSum><PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl><LclInstrm><Cd>'.$esq.'</Cd></LclInstrm><SeqTp>'.$seq.'</SeqTp></PmtTpInf><ReqdColltnDt>'.$e($fechaCobro).'</ReqdColltnDt><Cdtr><Nm>'.$e(sepa_txt($ac['nombre'],70)).'</Nm></Cdtr><CdtrAcct><Id><IBAN>'.$e($ac['iban']).'</IBAN></Id></CdtrAcct>';
-    if($ac['bic']!=='') $x.='<CdtrAgt><FinInstnId><BIC>'.$e($ac['bic']).'</BIC></FinInstnId></CdtrAgt>';
+    $x.=$ac['bic']!==''?'<CdtrAgt><FinInstnId><BIC>'.$e($ac['bic']).'</BIC></FinInstnId></CdtrAgt>':'<CdtrAgt><FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId></CdtrAgt>';
     $x.='<ChrgBr>SLEV</ChrgBr><CdtrSchmeId><Id><PrvtId><Othr><Id>'.$e(sepa_txt($ac['id'],35)).'</Id><SchmeNm><Prtry>SEPA</Prtry></SchmeNm></Othr></PrvtId></Id></CdtrSchmeId>'."\n";
     foreach($g as $k=>$t){ $imp=number_format((float)($t['importe']??0),2,'.','');
       $x.='    <DrctDbtTxInf><PmtId><InstrId>'.$e('GG-I'.$baseId.'-'.$esq.'-'.$seq.'-'.($k+1)).'</InstrId><EndToEndId>'.$e('GG-I'.$baseId.'-'.$esq.'-'.$seq.'-'.($k+1)).'</EndToEndId></PmtId><InstdAmt Ccy="EUR">'.$imp.'</InstdAmt><DrctDbtTx><MndtRltdInf><MndtId>'.$e(sepa_txt($t['mandato'],35)).'</MndtId><DtOfSgntr>'.(string)($t['fecha']??date('Y-m-d')).'</DtOfSgntr><AmdmntInd>false</AmdmntInd></MndtRltdInf></DrctDbtTx>';
-      if(!empty($t['bic'])) $x.='<DbtrAgt><FinInstnId><BIC>'.$e($t['bic']).'</BIC></FinInstnId></DbtrAgt>';
+      $x.=!empty($t['bic'])?'<DbtrAgt><FinInstnId><BIC>'.$e($t['bic']).'</BIC></FinInstnId></DbtrAgt>':'<DbtrAgt><FinInstnId><Othr><Id>NOTPROVIDED</Id></Othr></FinInstnId></DbtrAgt>';
       $x.='<Dbtr><Nm>'.$e(sepa_txt($t['nombre'],70)).'</Nm></Dbtr><DbtrAcct><Id><IBAN>'.$e($t['iban']).'</IBAN></Id></DbtrAcct><RmtInf><Ustrd>'.$e(sepa_txt((string)($t['concepto']??''),140)===''?'CUOTA':(string)($t['concepto']??'')).'</Ustrd></RmtInf></DrctDbtTxInf>'."\n"; }
     $x.='    </PmtInf>'."\n";
   }}
@@ -2387,7 +2391,8 @@ function sepa_preparar_deudor(array $sd,int $sid):array{
   $tipo=strtoupper((string)($sd['mandato_tipo']??'CORE'));
   if(!in_array($tipo,['CORE','B2B'],true)) fail('El socio tiene un tipo de mandato no válido ('.$tipo.'): debe ser CORE o B2B',422);
   if($tipo==='B2B'&&($sd['tipo_deudor']??'Persona')!=='Empresa') fail('El socio tiene un mandato B2B pero está registrado como Persona: B2B es solo para empresas. Cambia el tipo de deudor a Empresa o el mandato a CORE.',422);
-  $mp=sepa_mandato_primer($sid,$sd,$tipo); return ['mandato'=>sepa_txt($mref,35),'fecha'=>$mfecha,'iban'=>$iban,'bic'=>strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',(string)($sd['bic']??''))),'primer'=>$mp['primer'],'huella'=>$mp['huella'],'esquema'=>$tipo];
+  $mp=sepa_mandato_primer($sid,$sd,$tipo);
+  if($mp['primer']&&$mfecha!==''&&$mfecha<date('Y-m-d',strtotime('-36 months'))) fail('El mandato SEPA tiene más de 36 meses sin cobros y se considera caducado: hace falta un mandato nuevo firmado',422); return ['mandato'=>sepa_txt($mref,35),'fecha'=>$mfecha,'iban'=>$iban,'bic'=>strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',(string)($sd['bic']??''))),'primer'=>$mp['primer'],'huella'=>$mp['huella'],'esquema'=>$tipo];
 }
 /* ===== SEPA por mandato (auditoría SEPA/VeriFactu) =====
    El ciclo FRST/RCUR pertenece al MANDATO, no al socio. La huella del
@@ -2408,6 +2413,26 @@ function sepa_mandato_marcar(string $h,bool $cobrado,string $origen=''):void{
   if($cobrado) $m[$h]=['cobrado'=>true,'fecha'=>date('Y-m-d H:i:s'),'origen'=>$origen];
   else unset($m[$h]);
   set_setting('sepa_mandatos',je($m));
+}
+function sepa_dia_target(string $fecha):bool{
+  $dt=DateTime::createFromFormat('Y-m-d',$fecha); if(!$dt||$dt->format('Y-m-d')!==$fecha) return false;
+  if((int)$dt->format('N')>=6) return false;
+  $md=$dt->format('m-d'); if(in_array($md,['01-01','05-01','12-25','12-26'],true)) return false;
+  $y=(int)$dt->format('Y'); $a=$y%19;$b=intdiv($y,100);$c=$y%100;$d=intdiv($b,4);$e=$b%4;$f=intdiv($b+8,25);$g=intdiv($b-$f+1,3);
+  $h=(19*$a+$b-$d-$g+15)%30;$i=intdiv($c,4);$k=$c%4;$l=(32+2*$e+2*$i-$h-$k)%7;$m=intdiv($a+11*$h+22*$l,451);
+  $mes=intdiv($h+$l-7*$m+114,31);$dia=(($h+$l-7*$m+114)%31)+1;
+  $pascua=new DateTime(sprintf('%04d-%02d-%02d',$y,$mes,$dia));
+  $vs=(clone $pascua)->modify('-2 days')->format('Y-m-d'); $lp=(clone $pascua)->modify('+1 day')->format('Y-m-d');
+  return $fecha!==$vs&&$fecha!==$lp;
+}
+function sepa_acreedor_ok(string $id):bool{
+  $id=strtoupper(preg_replace('/[^A-Za-z0-9]/','',$id));
+  if(!preg_match('/^[A-Z]{2}[0-9]{2}[A-Z0-9]{3}[A-Z0-9]{1,28}$/',$id)) return false;
+  /* Modulo 97 excluyendo el codigo de negocio (posiciones 5-7). */
+  $r=substr($id,7).substr($id,0,4); $num='';
+  foreach(str_split($r) as $ch) $num.=ctype_digit($ch)?$ch:(string)(ord($ch)-55);
+  $mod=0; foreach(str_split($num) as $ch) $mod=($mod*10+(int)$ch)%97;
+  return $mod===1;
 }
 function sepa_mandato_primer(int $sid,array $sd,string $esquema):array{
   $h=sepa_mandato_huella($sid,$sd,$esquema); $m=sepa_mandatos_mapa();
@@ -3129,7 +3154,7 @@ function login_fail(string $email):void{ $ip=client_ip(); rl_add('login','ip:'.$
 function a_login(array $in,$u0){
   $email=strtolower(trim((string)($in['email']??''))); $pass=(string)($in['password']??''); $ip=client_ip();
   if($email===''||$pass===''||strlen($email)>160) fail('Introduce tu email y tu contraseña',422);
-  if(rl_hits('login','ip:'.$ip,900)>=30||rl_hits('login','pr:'.$ip.'|'.$email,900)>=5) fail('Demasiados intentos. Espera 15 minutos.',429);
+  if(rl_hits('login','ip:'.$ip,900)>=30||rl_hits('login','pr:'.$ip.'|'.$email,900)>=5||rl_hits('login','em:'.$email,900)>=30) fail('Demasiados intentos. Espera 15 minutos.',429);
   if(random_int(1,50)===1) q('DELETE FROM attempts WHERE ts<?',[time()-86400]);
   $u=q1('SELECT * FROM users WHERE email=?',[$email]);
   $ok=pw_ok($pass,($u&&$u['pass_hash'])?$u['pass_hash']:dummy_hash());
@@ -3320,6 +3345,20 @@ function vol_socio_para(array $u):array{
 function heal_voluntarios(?array $actor=null):array{
   return tx(function() use($actor){
   $creadas=0; $restauradas=0;
+  foreach(rec_all('voluntarios') as $vr){
+    $sid=(int)($vr['data']['socio_id']??0); if(!$sid) continue;
+    $srec=rec_get('socios',$sid); if(!$srec) continue;
+    [$vn,$ve]=vol_datos(['nombre'=>'','email'=>''],$srec);
+    $nd=$vr['data']; $ch=false;
+    foreach(['nombre'=>$vn,'email'=>$ve] as $k=>$v){ if($v!==''&&($nd[$k]??null)!==$v){ $nd[$k]=$v; $ch=true; } }
+    foreach(['telefono','dni','direccion','fecha_nacimiento'] as $k){ if(isset($srec['data'][$k])&&($nd[$k]??null)!==$srec['data'][$k]){ $nd[$k]=$srec['data'][$k]; $ch=true; } }
+    $sr=$srec['data']['roles']??[];
+    if(is_array($sr)&&!in_array('Voluntario',$sr,true)&&($nd['estado']??'')==='Activo'){
+      $uvol=false; foreach(qa('SELECT roles FROM users WHERE socio_id=? AND estado<>?',[$sid,'Bloqueado']) as $uu){ if(in_array('Voluntario',jd($uu['roles'])?:[],true)) $uvol=true; }
+      if(!$uvol){ $nd['estado']='Pausa'; $ch=true; }
+    }
+    if($ch){ q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($nd),time(),'voluntarios',(int)$vr['id']]); audit('voluntario_sincronizado','voluntarios',(int)$vr['id'],['socio_id'=>$sid],$actor); }
+  }
   foreach(qa('SELECT * FROM users WHERE estado<>?',['Bloqueado']) as $u){
     $roles=jd($u['roles'])?:[];
     if(!in_array('Voluntario',$roles,true)) continue;
@@ -3332,7 +3371,7 @@ function heal_voluntarios(?array $actor=null):array{
       foreach($lista as $vr){
         $d=$vr['data']; $match=false;
         if($socio&&(int)($d['socio_id']??0)===$socio) $match=true;
-        if($vemail!==''&&strtolower((string)($d['email']??''))===$vemail) $match=true;
+        if(!$match&&empty($d['socio_id'])&&empty($d['usuario_id'])&&$vemail!==''&&strtolower((string)($d['email']??''))===$vemail) $match=true;
         if(!$match) continue;
         if(empty($vr['deleted_at'])){ $existe=true; break 2; }
         if(!$borrada) $borrada=$vr;
@@ -3355,7 +3394,7 @@ function heal_voluntarios(?array $actor=null):array{
     foreach([rec_all('voluntarios'),rec_all('voluntarios',true)] as $lista){
       foreach($lista as $vr){ $d=$vr['data']; $match=false;
         if((int)($d['socio_id']??0)===$socio) $match=true;
-        if($vemail!==''&&strtolower((string)($d['email']??''))===$vemail) $match=true;
+        if(!$match&&empty($d['socio_id'])&&empty($d['usuario_id'])&&$vemail!==''&&strtolower((string)($d['email']??''))===$vemail) $match=true;
         if(!$match) continue;
         if(empty($vr['deleted_at'])){ $existe=true; break 2; }
         if(!$borrada) $borrada=$vr;
@@ -5110,7 +5149,7 @@ function a_calendario(array $in,array $u){
   $y=(int)($in['anio']??date('Y')); if($y<2000||$y>2100) fail('Año no válido',422);
   $m=(int)($in['mes']??date('n')); if($m<1||$m>12) fail('Mes no válido',422);
   $desde=sprintf('%04d-%02d-01',$y,$m); $hasta=date('Y-m-t',strtotime($desde));
-if(!empty($in['desde'])&&preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$in['desde'])&&!empty($in['hasta'])&&preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$in['hasta'])&&$in['desde']<=$in['hasta']){ $desde=(string)$in['desde']; $hasta=(string)$in['hasta']; }
+if(!empty($in['desde'])&&preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$in['desde'])&&!empty($in['hasta'])&&preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$in['hasta'])&&$in['desde']<=$in['hasta']){ $desde=(string)$in['desde']; $hasta=(string)$in['hasta']; if(strtotime($hasta)-strtotime($desde)>1830*86400) fail('Rango demasiado amplio: máximo 5 años',422); }
   $ev=[];
   $cols=['actividades'=>['fecha','titulo','hora_inicio','hora_fin','estado','Actividad'],
          'eventos'=>['fecha','nombre','','','estado','Evento'],
@@ -5125,7 +5164,7 @@ if(!empty($in['desde'])&&preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$in['desde']
       if($fin<$desde||$f>$hasta) continue;
       // Actividad de varios días: un evento por cada día del rango dentro del mes.
       $t=strtotime(max($f,$desde)); $lim=strtotime(min($fin,$hasta)); $ndias=0;
-      while($t&&$t<=$lim&&$ndias<62){ $f2=date('Y-m-d',$t);
+      while($t&&$t<=$lim&&$ndias<400){ $f2=date('Y-m-d',$t);
         $ev[]=['col'=>$col,'id'=>$r['id'],'titulo'=>(string)($d[$ft]??'#'),'fecha'=>$f2,
                'hora_inicio'=>($f2===$f)?(string)($d[$fh1]??''):'','hora_fin'=>($f2===$f)?(string)($d[$fh2]??''):'',
                'estado'=>(string)($d[$fe]??''),'tipo'=>$tipo,'color'=>(string)($d['color']??'')];
@@ -5135,7 +5174,7 @@ if(!empty($in['desde'])&&preg_match('/^\d{4}-\d{2}-\d{2}$/',(string)$in['desde']
   }
   // Grupos: un evento por cada día de la semana marcado, dentro del rango pedido (día, semana o mes).
 $scopeG=read_scope('grupos',$u);
-if($scopeG!==''){ $diasSem=['L','M','X','J','V','S','D']; foreach(rec_all('grupos') as $r){ if(!can_see('grupos',$r,$u,$scopeG)) continue; $d=$r['data']; if(($d['estado']??'')==='Inactivo') continue; $dias=is_array($d['dias']??null)?$d['dias']:[]; if(!$dias) continue; $fi=(string)($d['fecha_inicio']??''); $ff=(string)($d['fecha_fin']??''); $t=strtotime(max($fi==='' ? $desde : $fi,$desde)); $lim=strtotime(min($ff==='' ? $hasta : $ff,$hasta)); $nd=0; while($t&&$t<=$lim&&$nd<370){ $f2=date('Y-m-d',$t); if(in_array($diasSem[(int)date('N',$t)-1],$dias,true)) $ev[]=['col'=>'grupos','id'=>$r['id'],'titulo'=>(string)($d['nombre']??'#'),'fecha'=>$f2,'hora_inicio'=>(string)($d['hora_inicio']??''),'hora_fin'=>(string)($d['hora_fin']??''),'estado'=>(string)($d['estado']??''),'tipo'=>'Grupo','color'=>(string)($d['color']??'')]; $t=strtotime('+1 day',$t); $nd++; } } }
+if($scopeG!==''){ $diasSem=['L','M','X','J','V','S','D']; foreach(rec_all('grupos') as $r){ if(!can_see('grupos',$r,$u,$scopeG)) continue; $d=$r['data']; $dias=is_array($d['dias']??null)?$d['dias']:[]; if(!$dias) continue; $fi=(string)($d['fecha_inicio']??''); $ff=(string)($d['fecha_fin']??''); $t=strtotime(max($fi==='' ? $desde : $fi,$desde)); $lim=strtotime(min($ff==='' ? $hasta : $ff,$hasta)); $nd=0; while($t&&$t<=$lim&&$nd<2000){ $f2=date('Y-m-d',$t); if(in_array($diasSem[(int)date('N',$t)-1],$dias,true)) $ev[]=['col'=>'grupos','id'=>$r['id'],'titulo'=>(string)($d['nombre']??'#'),'fecha'=>$f2,'hora_inicio'=>(string)($d['hora_inicio']??''),'hora_fin'=>(string)($d['hora_fin']??''),'estado'=>(string)($d['estado']??''),'tipo'=>'Grupo','color'=>(string)($d['color']??'')]; $t=strtotime('+1 day',$t); $nd++; } } }
 usort($ev,function($a,$b){ return [$a['fecha'],$a['hora_inicio'],$a['titulo']]<=>[$b['fecha'],$b['hora_inicio'],$b['titulo']]; });
   return ['calendario'=>['anio'=>$y,'mes'=>$m,'eventos'=>$ev]];
 }
@@ -5454,7 +5493,8 @@ function a_settings_save(array $in,array $u){
   if($new['verifactu_enabled']==='1'&&$new['verifactu_nif']==='') fail('Para activar VERI*FACTU indica el NIF del obligado tributario',422);
   $new['verifactu_nombre']=(string)(vfield(['t'=>'s','l'=>'Nombre del obligado tributario','max'=>120],$s['verifactu_nombre']??null)??'');
   $new['verifactu_entorno']=in_array($s['verifactu_entorno']??'test',['test','prod'],true)?$s['verifactu_entorno']:'test';
-  $new['verifactu_modo']=in_array($s['verifactu_modo']??'verifactu',['verifactu','no_verifactu'],true)?$s['verifactu_modo']:'verifactu';
+  if(($s['verifactu_modo']??'verifactu')==='no_verifactu') fail('El modo sin remisión (no VERI*FACTU) exige firma electrónica XAdES, que GestGam aún no implementa: no se puede activar',422);
+  $new['verifactu_modo']='verifactu';
   /* VERI*FACTU: endpoint oficial de la AEAT. Sin URL por defecto: la
      publica la AEAT y puede cambiar. Debe ser https. */
   $new['verifactu_endpoint']=trim((string)($s['verifactu_endpoint']??''));
@@ -5908,7 +5948,8 @@ function dde_ctx(string $col,?int $id):array{
     foreach($d as $k=>$v) $ctx[$k]=is_array($v)?implode(', ',$v):$v;
     $S=schema()[$col]??[];
     foreach(($S['f']??[]) as $k=>$sp){ if(($sp['t']??'')==='ref'&&!empty($d[$k])){ $tgt=rec_get($sp['c'],(int)$d[$k]); if($tgt){ $sing=rtrim($sp['c'],'s'); foreach($tgt['data'] as $kk=>$vv) $ctx[$sing.'.'.$kk]=is_array($vv)?implode(', ',$vv):$vv; } } }
-    if($col==='facturas') $ctx['lineas']=dde_lineas_factura($id);
+    if($col==='facturas'){ $ctx['lineas']=dde_lineas_factura($id);
+      try{ $ctx['verifactu_qr_url']=verifactu_qr_url($d); $ctx['verifactu_leyenda']='Factura verificable en la sede electrónica de la AEAT'; }catch(Throwable $e){ $ctx['verifactu_qr_url']=''; $ctx['verifactu_leyenda']=''; } }
   } }
   return $ctx;
 }

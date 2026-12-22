@@ -4859,25 +4859,29 @@ function primer_no_vacio(array $vals):string{
    enseñarla en la vista previa y anotarla en la ficha. Nunca se elige
    automáticamente entre datos contradictorios. */
 function huerfano_datos(array $muestraSid):array{
+  /* Cada candidato lleva su fuente para poder registrar en notas y
+     auditoría qué campos discrepan y de dónde salen, sin duplicar los
+     valores personales (minimización de datos). Los valores solo se
+     enseñan en la vista previa al Admin que va a confirmar. */
   $candidatos=['nombre'=>[],'email'=>[],'dni'=>[],'telefono'=>[]];
   foreach($muestraSid['voluntarios']??[] as $v){
-    $candidatos['nombre'][]=trim(trim((string)($v['nombre']??'')).' '.trim((string)($v['apellidos']??'')));
-    $candidatos['email'][]=$v['email']??''; $candidatos['dni'][]=$v['dni']??''; $candidatos['telefono'][]=$v['telefono']??'';
+    $candidatos['nombre'][]=[trim(trim((string)($v['nombre']??'')).' '.trim((string)($v['apellidos']??''))),'voluntarios'];
+    $candidatos['email'][]=[$v['email']??'','voluntarios']; $candidatos['dni'][]=[$v['dni']??'','voluntarios']; $candidatos['telefono'][]=[$v['telefono']??'','voluntarios'];
   }
   foreach($muestraSid['facturas']??[] as $fa){
-    $candidatos['nombre'][]=$fa['cliente_nombre']??''; $candidatos['dni'][]=$fa['cliente_dni']??'';
+    $candidatos['nombre'][]=[$fa['cliente_nombre']??'','facturas']; $candidatos['dni'][]=[$fa['cliente_dni']??'','facturas'];
   }
   foreach($muestraSid['users']??[] as $us){
-    $candidatos['nombre'][]=$us['nombre']??''; $candidatos['email'][]=$us['email']??'';
+    $candidatos['nombre'][]=[$us['nombre']??'','users']; $candidatos['email'][]=[$us['email']??'','users'];
   }
-  $datos=[]; $discrepancias=[];
+  $datos=[]; $discrepancias=[]; $discFuentes=[];
   foreach($candidatos as $campo=>$vals){
-    $unicos=[];
-    foreach($vals as $v){ $s=trim((string)($v??'')); if($s!=='') $unicos[mb_strtolower($s)]=$s; }
-    if(count($unicos)>1){ $discrepancias[$campo]=array_values($unicos); $datos[$campo]=''; }
+    $unicos=[]; $fuentesCampo=[];
+    foreach($vals as [$v,$fuente]){ $s=trim((string)($v??'')); if($s!==''){ $unicos[mb_strtolower($s)]=$s; $fuentesCampo[$fuente]=true; } }
+    if(count($unicos)>1){ $discrepancias[$campo]=array_values($unicos); $discFuentes[$campo]=array_keys($fuentesCampo); $datos[$campo]=''; }
     else $datos[$campo]=primer_no_vacio(array_values($unicos));
   }
-  return ['datos'=>$datos,'discrepancias'=>$discrepancias];
+  return ['datos'=>$datos,'discrepancias'=>$discrepancias,'discrepancias_fuentes'=>$discFuentes];
 }
 function socios_huerfanos_detectar():array{
   $vivos=[]; foreach(qa("SELECT id FROM records WHERE col='socios' AND deleted_at IS NULL") as $r) $vivos[(int)$r['id']]=true;
@@ -4915,10 +4919,15 @@ function socios_huerfanos_detectar():array{
       $sr=rec_get('socios',$sid,true);
       if($sr){ $nombre=trim(($sr['data']['nombre']??'').' '.($sr['data']['apellidos']??'')); $estadoAntes=$sr['data']['estado']??null; }
     }
-    $hd=huerfano_datos($muestra[$sid]??[]);
+    /* En papelera se restaura la ficha original con restore_record():
+       no se reconstruye nada, así que no se calculan datos ni
+       discrepancias, para no enseñar falsas advertencias. */
+    $hd=$enPapelera
+      ?['datos'=>['nombre'=>'','email'=>'','dni'=>'','telefono'=>''],'discrepancias'=>[],'discrepancias_fuentes'=>[]]
+      :huerfano_datos($muestra[$sid]??[]);
     if($nombre==='') $nombre=$hd['datos']['nombre'];
     $out[]=['id'=>$sid,'via'=>$enPapelera?'papelera':'recreada','nombre'=>$nombre,'fuentes'=>$f,'estado_antes'=>$estadoAntes,
-      'datos'=>$hd['datos'],'discrepancias'=>$hd['discrepancias']];
+      'datos'=>$hd['datos'],'discrepancias'=>$hd['discrepancias'],'discrepancias_fuentes'=>$hd['discrepancias_fuentes']];
   }
   usort($out,fn($a,$b)=>$a['id']<=>$b['id']);
   return ['huerfanos'=>$out,'muestra'=>$muestra];
@@ -4939,7 +4948,7 @@ function a_socios_recuperar_huerfanos(array $in,array $u){
       'id'=>$h['id'],'via'=>$h['via'],'nombre'=>$h['nombre'],'fuentes'=>$h['fuentes'],
       'estado_antes'=>$h['estado_antes'],
       'estado_resultante'=>$h['via']==='papelera'?$h['estado_antes']:'Pendiente',
-      'datos'=>$h['datos'],'discrepancias'=>$h['discrepancias'],
+      'datos'=>$h['datos'],'discrepancias'=>$h['discrepancias'],'discrepancias_fuentes'=>$h['discrepancias_fuentes'],
     ],$lista)];
   }
   if(empty($in['confirmar']))
@@ -4965,10 +4974,11 @@ function a_socios_recuperar_huerfanos(array $in,array $u){
           'relaciones_no_restauradas'=>$r['relaciones_no_restauradas']];
         continue;
       }
-      $datos=$h['datos']; $disc=$h['discrepancias'];
+      $datos=$h['datos']; $disc=$h['discrepancias']; $discF=$h['discrepancias_fuentes']??[];
       $partes=preg_split('/\s+/',$datos['nombre'],2);
       $notaDisc='';
-      if($disc){ $notaDisc=' Datos contradictorios sin rellenar: '.implode('; ',array_map(fn($k,$vs)=>$k.': '.implode(' / ',$vs),array_keys($disc),array_values($disc))).'.'; }
+      /* Minimización: en la nota solo campos y fuentes, sin valores. */
+      if($disc){ $notaDisc=' Datos contradictorios sin rellenar en: '.implode('; ',array_map(fn($k)=>$k.' (fuentes: '.implode(', ',$discF[$k]??[]).')',array_keys($disc))).'. Revisa las fuentes originales.'; }
       $d=['nombre'=>($partes[0]??'')!==''?$partes[0]:'Socio recuperado',
           'apellidos'=>($partes[1]??'')!==''?$partes[1]:'(pendiente de revisión)',
           'email'=>$datos['email'],'telefono'=>$datos['telefono'],'dni'=>$datos['dni'],
@@ -4979,7 +4989,7 @@ function a_socios_recuperar_huerfanos(array $in,array $u){
       q('INSERT OR IGNORE INTO seq(col,n) VALUES(?,0)',['socios']);
       q('UPDATE seq SET n=MAX(n,?) WHERE col=?',[$sid,'socios']);
       $detalle[]=['id'=>$sid,'via'=>'recreada','nombre'=>trim($d['nombre'].' '.$d['apellidos']),'fuentes'=>$h['fuentes'],
-        'estado_antes'=>null,'estado_despues'=>'Pendiente','discrepancias'=>$disc];
+        'estado_antes'=>null,'estado_despues'=>'Pendiente','discrepancias'=>$discF];
     }
     if($detalle) audit('socios_recuperados','socios',null,['total'=>count($detalle),'detalle'=>$detalle],$u);
     return ['recuperados'=>count($detalle),'detalle'=>$detalle];

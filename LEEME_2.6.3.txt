@@ -3,6 +3,9 @@ GestGam 2.6.3
 - Menu de escritorio: barra lateral desde 861 px, sin zona muerta sin navegacion.
 - Correcciones recuperadas y verificadas: SEPA (dia TARGET, acreedor modulo 97 excluyendo codigo de negocio, mandato caducado a 36 meses, NOTPROVIDED sin BIC), VERI*FACTU (sin remision rechazado sin XAdES, espera AEAT, QR por entorno y en plantillas), voluntarios sincronizados desde socio y seguridad de archivos/ajustes.
 - QR VERI*FACTU en factura ({{verifactu_qr}}, 35 mm, PDF incluido), modificaciones de mandato SEPA (AmdmntInd), preaviso al deudor, orden de domiciliacion y limite del instalador en carpeta de datos.
+- Socios huerfanos: boton en Socios (solo Admin) con vista previa de fuentes, confirmacion y contrasena. Si la ficha esta en la papelera se restaura con sus relaciones; si no existe se crea ficha provisional en Pendiente, sin fecha de alta, exenta y sin roles, para revision manual. Deteccion segun esquema y misma politica historica que el borrado.
+- Interfaz: selector de temas (Automatico, Claro, Oscuro, Verde, Azul, Calido) pequeno en la linea del logo, con Salir a la derecha; filtros buscables y combinables en Asistencias.
+- Ficha de registro: al clicar en un listado se ve el perfil en solo lectura y Editar abre el formulario. Usuario o voluntario con socio vinculado muestran la ficha del socio, con Editar socio.
 - Sin cambios de esquema: no requiere migracion.
 
 GestGam 2.6.2 — Seguridad de plantillas e importación XLSX

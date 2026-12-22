@@ -682,8 +682,8 @@ function schema():array{
      'estado'=>$en('Estado',['Nueva','En estudio','Aprobada','Descartada'],'Nueva',1)],
      'r'=>P('all','all','own','own',''),'c'=>$W,'cf'=>['titulo','descripcion'],'u'=>$ST,'uf'=>['titulo','descripcion','estado'],'d'=>['Admin']],
   'notificaciones'=>['l'=>'Avisos','title'=>['titulo'],'f'=>['titulo'=>$s('Título',150,1),'cuerpo'=>$x('Texto',1000),
-     'para_rol'=>$en('Dirigido a',['Todos','Admin','Editor','Voluntario','Socio'],'Todos',1),'para_email'=>$em('O a una persona'),'fecha'=>$d('Fecha')],
-     'r'=>P('all','all','auth','auth','auth'),'rf'=>fn($d,$u)=>!empty($d['para_email'])?$d['para_email']===$u['email']:(($d['para_rol']??'Todos')==='Todos'||in_array($d['para_rol'],$u['roles'],true)),
+     'para_rol'=>$en('Dirigido a',['Todos','Admin','Editor','Voluntario','Socio'],'Todos',1),'para_email'=>$em('O a una persona'),'para_socio_id'=>$ref('O a un socio','socios'),'fecha'=>$d('Fecha')],
+     'r'=>P('all','all','auth','auth','auth'),'rf'=>fn($d,$u)=>!empty($d['para_socio_id'])?(int)$d['para_socio_id']===(int)($u['socio_id']??0):(!empty($d['para_email'])?strcasecmp((string)$d['para_email'],(string)$u['email'])===0:(($d['para_rol']??'Todos')==='Todos'||in_array($d['para_rol'],$u['roles'],true))),
      'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'automatizaciones'=>['l'=>'Automatizaciones','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',100,1),'disparador'=>$en('Disparador',['Actividad próxima','Cuota pendiente'],'Actividad próxima',1),
      'dias_antes'=>$i('Días de antelación',0,60),'activa'=>$b('Activa'),'texto'=>$x('Texto del aviso',300)],
@@ -4299,7 +4299,7 @@ function a_sepa_preaviso(array $in,array $u){
       $s=rec_get('socios',(int)($pd['socio_id']??0)); if(!$s) continue; $sd=$s['data'];
       $imp=number_format((float)($pd['importe']??0),2,',','.');
       $cuerpo='Se le adeudará '.$imp.' € el '.$fecha.'. Referencia del mandato: '.(string)($sd['mandato_ref']??'').'. Identificador del acreedor: '.$ac['id'].'.';
-      insert_rec('notificaciones',['titulo'=>'Preaviso de adeudo SEPA','cuerpo'=>$cuerpo,'para_rol'=>'Socio','para_email'=>trim((string)($sd['email']??''))!==''?(string)$sd['email']:'sin-email@invalid','fecha'=>date('Y-m-d')],(int)$u['id']); $n++;
+      insert_rec('notificaciones',['titulo'=>'Preaviso de adeudo SEPA','cuerpo'=>$cuerpo,'para_rol'=>'Socio','para_socio_id'=>(int)$s['id'],'para_email'=>strtolower(trim((string)($sd['email']??''))),'fecha'=>date('Y-m-d')],(int)$u['id']); $n++;
       $to=strtolower(trim((string)($sd['email']??'')));
       if($puedeMail&&filter_var($to,FILTER_VALIDATE_EMAIL)&&rl_hits('mail','u:'.$u['id'],3600)<50){
         $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";

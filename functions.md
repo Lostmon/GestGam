@@ -1,4 +1,4 @@
-# functions.md — Inventario de funciones de GestGam 2.6.1
+# functions.md — Inventario de funciones de GestGam 2.6.3
 
 Generado automáticamente desde `api.php` (330 funciones PHP) e `index.html` (234 funciones JavaScript nombradas, incluidas flecha asignadas a constante). No editar a mano: regenerar tras cada cambio relevante.
 

@@ -1,4 +1,4 @@
-## BojosXtu GestGam 2.6.1 — Guía de instalación paso a paso
+## BojosXtu GestGam 2.6.3 — Guía de instalación paso a paso
 
 Instalación limpia, desde cero, **sin migración** y **sin terminal**.
 Pensada para hosting compartido (FTP / gestor de archivos del panel de control).
@@ -33,7 +33,7 @@ Datos que te pedirá el instalador (tenlos a mano):
 
 ## 2. Archivos del paquete
 
-El zip de la 2.6.1 trae todo esto. Al servidor se sube solo lo marcado:
+El zip de la 2.6.3 trae todo esto. Al servidor se sube solo lo marcado:
 
 | Archivo | Para qué | ¿Al servidor? |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ El zip de la 2.6.1 trae todo esto. Al servidor se sube solo lo marcado:
 | `manual.html` | Manual completo en español y catalán | Sí |
 | `logo.png`, `icon-192.png`, `icon-512.png` | Logo e iconos de la app instalable | Sí |
 | `README.md` | Presentación y características | No hace falta |
-| `LEEME_2.6.1.txt` | Changelog completo 2.6.1 → 2.0.0 | No hace falta |
+| `LEEME_2.6.3.txt` | Changelog completo 2.6.3 → 2.0.0 | No hace falta |
 | `INSTALACION.md` | Esta guía | No hace falta |
 | `DISCLAIMER.md` | Descargo de responsabilidad | No hace falta |
 | `MANIFIESTO.md` | Principios del proyecto | No hace falta |
@@ -206,6 +206,6 @@ automatizaciones. Sin la frase, el cron corre pero **no hace copia**.
 Para restaurar: Copias → Restaurar, con esa misma frase. No ejecutes SQL
 a mano contra el SQLite mientras la app corre.
 
-*BojosXtu GestGam 2.6.1 — Instalación limpia, sin migración, sin terminal. Manual: `manual.html`.*
+*BojosXtu GestGam 2.6.3 — Instalación limpia, sin migración, sin terminal. Manual: `manual.html`.*
 
 > **docs-internas/**: `database.html` y `functions.html` describen la estructura interna de GestGam. Esa carpeta **no se sube al servidor de producción**.

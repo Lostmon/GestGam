@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-title" content="GestGam">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <style>
-/* ===== GestGam 2.5.0 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
+/* ===== GestGam 2.6.3 — paleta del usuario. Solo CSS: el JS no cambia. ===== */
 :root{--bg:#f2f5f4;--sf:#fff;--ink:#1d2b30;--mu:#5b6b70;--ln:#d5dedd;--pri:#2b5d7a;--pri2:#2b5d7a;--pk:#fff;--ac:#5f8a73;--ac2:#5f8a73;--wn:#a8641a;--bd:#a63a47;--ok:#2f7a55;--sh:#e8eeed;--shd:0 1px 2px rgba(29,43,48,.05),0 10px 24px rgba(29,43,48,.07);--ring:rgba(43,93,122,.30);--errbg:#fdf2f2;--sel:#d5dfe4}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#3fa8b3;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#6cc79b;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}}
 :root[data-theme=dark]{--bg:#101c1f;--sf:#17272b;--ink:#e8efef;--mu:#9db0b3;--ln:#2a3d41;--pri:#5fc4cc;--pri2:#2bb3bc;--pk:#0b1a22;--ac:#f0915a;--ac2:#e0a458;--wn:#e0a458;--bd:#e07a86;--ok:#4cc38d;--sh:#1e3035;--shd:0 1px 3px rgba(0,0,0,.4),0 10px 24px rgba(0,0,0,.35);--ring:rgba(95,196,204,.4);--errbg:#2a1a1e;--sel:#1d4a4e}
@@ -186,7 +186,7 @@ main{padding-bottom:calc(64px + env(safe-area-inset-bottom));padding-left:calc(3
 .acc .panel{margin:8px 0 0}
 #gg-force-reload{padding:10px 16px;border:0;border-radius:8px;background:#2b5d7a;color:#fff;font:inherit;cursor:pointer}
 
-/* ===== 2.5.0 NAV C: barra abajo 4 + Más, chips arriba. Solo navegación: no toca pantallas. ===== */
+/* ===== 2.6.3 NAV C: barra abajo 4 + Más, chips arriba. Solo navegación: no toca pantallas. ===== */
 .shell{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}
 .col{flex:1;display:flex;flex-direction:column;min-width:0}
 main{padding:22px 30px 120px;max-width:1240px;width:100%;margin:0 auto}
@@ -1799,8 +1799,9 @@ async function espaciosBox(eid){
 async function economiaBox(campo,id,titulo){
   const list=h('div');
   async function load(){
-    try{let facIds=[]; if(campo==='socio_id'){ try{ facIds=(await api('list',{params:{col:'facturas',limit:500}})).rows.filter(f=>Number(f.d.socio_id)===id).map(f=>f.id); }catch(e){} }
-      const rows=(await api('list',{params:{col:'economia',limit:500}})).rows.filter(x=>Number(x.d[campo])===id||facIds.includes(Number(x.d.factura_id)));
+    try{const todas=async col=>{const out=[];for(let off=0;;off+=500){const r=(await api('list',{params:{col,limit:500,offset:off}})).rows;out.push(...r);if(r.length<500)break;}return out;};
+      let facIds=[]; if(campo==='socio_id'){ try{ facIds=(await todas('facturas')).filter(f=>Number(f.d.socio_id)===id).map(f=>f.id); }catch(e){} }
+      const rows=(await todas('economia')).filter(x=>Number(x.d[campo])===id||facIds.includes(Number(x.d.factura_id)));
       list.replaceChildren(...(rows.length?rows.map(x=>h('div',{class:'panel'},h('div',{},h('b',{},(x.d.tipo||'')+' · '+(x.d.concepto||'')),h('span',{class:'muted'},' · '+(x.d.fecha||'')+' · '+money(Number(x.d.importe||0))+' · '+(x.d.estado||'')),x.d.factura?h('button',{class:'btn sm',onclick:()=>dlFile(x.d.factura)},'Factura'):null))):[h('p',{class:'muted'},'Sin movimientos vinculados.')]));}
     catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
   }

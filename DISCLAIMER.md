@@ -1,10 +1,10 @@
-## Aviso legal / Descargo de responsabilidad — GestGam 2.6.3
+## Aviso legal / Descargo de responsabilidad — GestGam 2.6.1
 
 **Lee esto antes de usar GestGam.**
 
 ## Software de pruebas, entregado «tal cual»
 
-GestGam 2.6.3 es un **software de pruebas**. Se entrega **«tal cual»** (*as is*), **sin garantías de ningún tipo**, expresas o implícitas,
+GestGam 2.6.1 es un **software de pruebas**. Se entrega **«tal cual»** (*as is*), **sin garantías de ningún tipo**, expresas o implícitas,
 incluidas, sin limitación, las garantías de comerciabilidad, idoneidad
 para un fin concreto, disponibilidad, seguridad o ausencia de errores.
 

@@ -4821,6 +4821,40 @@ function a_socio_export(array $in,array $u){
   }
   audit('socio_export','socios',$id,null,$u); return ['export'=>$o];
 }
+function a_socios_recuperar_huerfanos(array $in,array $u){
+  need($u,['Admin']);
+  return tx(function() use($u){
+    $vivos=[]; foreach(rec_all('socios') as $s) $vivos[(int)$s['id']]=true;
+    $refs=[];
+    foreach(['pagos','facturas','voluntarios','economia','pertenencias'] as $c){
+      if(!isset(schema()[$c])) continue;
+      foreach(rec_all($c) as $r){ $sid=(int)($r['data']['socio_id']??0); if($sid>0&&empty($vivos[$sid])) $refs[$sid][]=[$c,$r['data']]; }
+    }
+    foreach(qa('SELECT * FROM users WHERE socio_id IS NOT NULL') as $uu){ $sid=(int)$uu['socio_id']; if($sid>0&&empty($vivos[$sid])) $refs[$sid][]=['users',$uu]; }
+    $recuperados=[];
+    foreach($refs as $sid=>$fuentes){
+      $del=q1('SELECT id FROM records WHERE col=? AND id=? AND deleted_at IS NOT NULL',['socios',$sid]);
+      if($del){ q('UPDATE records SET deleted_at=NULL,version=version+1,updated_at=? WHERE col=? AND id=?',[time(),'socios',$sid]); $recuperados[]=['id'=>$sid,'via'=>'papelera']; continue; }
+      $nombre='';$email='';$tel='';$dni='';
+      foreach($fuentes as [$c,$d]){
+        if($c==='voluntarios'){ $nombre=$nombre?:(string)($d['nombre']??''); $email=$email?:(string)($d['email']??''); $tel=$tel?:(string)($d['telefono']??''); $dni=$dni?:(string)($d['dni']??''); }
+        if($c==='users'){ $nombre=$nombre?:(string)($d['nombre']??''); $email=$email?:(string)($d['email']??''); }
+        if($c==='facturas'){ $nombre=$nombre?:(string)($d['cliente_nombre']??''); $dni=$dni?:(string)($d['cliente_dni']??''); }
+      }
+      $partes=preg_split('/\s+/',trim($nombre),2);
+      $d=['nombre'=>$partes[0]?:'Recuperado','apellidos'=>$partes[1]??'','email'=>$email,'telefono'=>$tel,'dni'=>$dni,
+          'estado'=>'Alta','fecha_alta'=>date('Y-m-d'),'periodicidad'=>'Anual','roles'=>['Socio'],
+          'notas'=>'Ficha recuperada automáticamente: existían recibos/facturas enlazados a este id sin ficha de socio.'];
+      q('INSERT INTO records(col,id,data,owner_id,version,created_at,updated_at,deleted_at) VALUES(?,?,?,?,1,?,?,NULL)',
+        ['socios',$sid,je($d),(int)$u['id'],time(),time()]);
+      q('INSERT OR IGNORE INTO seq(col,n) VALUES(?,0)',['socios']);
+      q('UPDATE seq SET n=MAX(n,?) WHERE col=?',[$sid,'socios']);
+      $recuperados[]=['id'=>$sid,'via'=>'recreada','nombre'=>trim($nombre)];
+    }
+    if($recuperados) audit('socios_recuperados','socios',null,['recuperados'=>$recuperados],$u);
+    return ['recuperados'=>count($recuperados),'detalle'=>$recuperados];
+  });
+}
 function a_socio_anonimizar(array $in,array $u){
   need($u,['Admin']); reauth($u,$in); $id=(int)($in['id']??0);
   tx(function() use($id,$u){
@@ -6671,7 +6705,7 @@ function routes():array{
   'remesa_crear'=>['a_remesa_crear','POST',true],
   'certificados_generar'=>['a_certificados_generar','POST',true],'remesa_cobrar'=>['a_remesa_cobrar','POST',true],'recibos_facturar'=>['a_recibos_facturar','POST',true],'remesa_devolver'=>['a_remesa_devolver','POST',true],'remesa_devolver_parcial'=>['a_remesa_devolver_parcial','POST',true],'remesa_anular'=>['a_remesa_anular','POST',true],'factura_rectificar'=>['a_factura_rectificar','POST',true],'factura_conciliar_r2'=>['a_factura_conciliar_r2','POST',true],
   'factura_recalcular'=>['a_factura_recalcular','POST',true],'remesa_sepa'=>['a_remesa_sepa','POST',true],'factura_sepa'=>['a_factura_sepa','POST',true],'remesa_sepa_enviado'=>['a_remesa_sepa_enviado','POST',true],'sepa_mandato_reset'=>['a_sepa_mandato_reset','POST',true],'factura_sepa_enviado'=>['a_factura_sepa_enviado','POST',true],'factura_sepa_cobrar'=>['a_factura_sepa_cobrar','POST',true],'factura_sepa_devolver'=>['a_factura_sepa_devolver','POST',true],'actividad_dar_baja'=>['a_actividad_dar_baja','POST',true],'grupo_dar_baja'=>['a_grupo_dar_baja','POST',true],
-  'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
+  'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'socios_recuperar_huerfanos'=>['a_socios_recuperar_huerfanos','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
   'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],
   'informe_categoria'=>['a_informe_categoria','GET',true],'estadisticas'=>['a_estadisticas','GET',true],'calendario'=>['a_calendario','GET',true],
   'upload'=>['a_upload','POST',true],'file'=>['a_file','GET',true],'enviar_email'=>['a_enviar_email','POST',true],

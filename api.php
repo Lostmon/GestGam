@@ -3014,10 +3014,11 @@ function insert_rec(string $col,array $d,?int $owner=null):int{
    borran en cascada (sesión→horas, acompañamiento→sesiones, tarea→comentarios,
    actividad→reservas, grupo→lista de espera, evento→entradas), 4) los documentos
    vinculados a él pasan a General, 5) los usuarios pierden su socio_id si era ese. */
-/* Política única de referencias históricas: colecciones cuya referencia a
-   un registro borrado se conserva a propósito (historia contable/asociativa).
-   La usan refs_scrub() al borrar y la detección de socios huérfanos al
-   recuperar, para que no se desincronicen. Ojo: horas, subvenciones y
+/* Política de referencias históricas: colecciones cuya referencia a un
+   registro borrado se conserva a propósito (historia contable/asociativa).
+   La usa refs_scrub() al borrar. Es un concepto distinto de la detección
+   de huérfanos, que revisa TODAS las referencias vivas a socios como
+   control de integridad, también las que no deberían sobrevivir. Ojo: horas, subvenciones y
    donativos hoy no guardan socio_id, así que no pueden señalar a un socio;
    quedan en la lista por si algún día lo guardan. */
 function refs_historicas():array{
@@ -4838,13 +4839,46 @@ function a_socio_export(array $in,array $u){
 }
 /* Detección de socios huérfanos: referencias vivas a un id de socio sin
    ficha viva. Las colecciones a revisar salen del esquema (todo campo
-   ref/refs a socios), no de una lista a mano, y la política de qué se
-   conserva al borrar es la misma de refs_scrub() (refs_historicas), así
-   detección y borrado no se desincronizan. Incluye asistencias, pagos y
+   ref/refs a socios), no de una lista a mano: es un control de integridad
+   sobre todas las referencias, no la política de borrado de
+   refs_historicas(), que solo decide qué se conserva al borrar. Incluye asistencias, pagos y
    economia (las históricas que sí guardan socio_id) y también facturas,
    voluntarios, pertenencias, acompanamientos, lista_espera, proveedores,
    notificaciones, documentos y users.socio_id, por si la ficha nunca
    existió o se perdió fuera del borrado normal. */
+/* Primer valor no vacío tras trim(): ?? no basta, porque una cadena
+   vacía en la primera fuente taparía el dato bueno de la siguiente. */
+function primer_no_vacio(array $vals):string{
+  foreach($vals as $v){ $s=trim((string)($v??'')); if($s!=='') return $s; }
+  return '';
+}
+/* Datos para reconstruir una ficha provisional a partir de TODAS las
+   muestras (voluntarios, facturas, users), no de una sola: si las fuentes
+   coinciden se usa el valor; si se contradicen en nombre, email, DNI o
+   teléfono, el campo queda vacío y la discrepancia se devuelve para
+   enseñarla en la vista previa y anotarla en la ficha. Nunca se elige
+   automáticamente entre datos contradictorios. */
+function huerfano_datos(array $muestraSid):array{
+  $candidatos=['nombre'=>[],'email'=>[],'dni'=>[],'telefono'=>[]];
+  foreach($muestraSid['voluntarios']??[] as $v){
+    $candidatos['nombre'][]=trim(trim((string)($v['nombre']??'')).' '.trim((string)($v['apellidos']??'')));
+    $candidatos['email'][]=$v['email']??''; $candidatos['dni'][]=$v['dni']??''; $candidatos['telefono'][]=$v['telefono']??'';
+  }
+  foreach($muestraSid['facturas']??[] as $fa){
+    $candidatos['nombre'][]=$fa['cliente_nombre']??''; $candidatos['dni'][]=$fa['cliente_dni']??'';
+  }
+  foreach($muestraSid['users']??[] as $us){
+    $candidatos['nombre'][]=$us['nombre']??''; $candidatos['email'][]=$us['email']??'';
+  }
+  $datos=[]; $discrepancias=[];
+  foreach($candidatos as $campo=>$vals){
+    $unicos=[];
+    foreach($vals as $v){ $s=trim((string)($v??'')); if($s!=='') $unicos[mb_strtolower($s)]=$s; }
+    if(count($unicos)>1){ $discrepancias[$campo]=array_values($unicos); $datos[$campo]=''; }
+    else $datos[$campo]=primer_no_vacio(array_values($unicos));
+  }
+  return ['datos'=>$datos,'discrepancias'=>$discrepancias];
+}
 function socios_huerfanos_detectar():array{
   $vivos=[]; foreach(qa("SELECT id FROM records WHERE col='socios' AND deleted_at IS NULL") as $r) $vivos[(int)$r['id']]=true;
   $papelera=[]; foreach(qa("SELECT id FROM records WHERE col='socios' AND deleted_at IS NOT NULL") as $r) $papelera[(int)$r['id']]=true;
@@ -4852,7 +4886,7 @@ function socios_huerfanos_detectar():array{
   $add=function(int $sid,string $col,?array $d=null) use(&$fuentes,&$muestra,$vivos){
     if($sid<=0||isset($vivos[$sid])) return;
     $fuentes[$sid][$col]=($fuentes[$sid][$col]??0)+1;
-    if($d!==null&&!isset($muestra[$sid][$col])) $muestra[$sid][$col]=$d;
+    if($d!==null) $muestra[$sid][$col][]=$d;
   };
   foreach(schema() as $col=>$def){
     if($col==='socios') continue;
@@ -4881,11 +4915,10 @@ function socios_huerfanos_detectar():array{
       $sr=rec_get('socios',$sid,true);
       if($sr){ $nombre=trim(($sr['data']['nombre']??'').' '.($sr['data']['apellidos']??'')); $estadoAntes=$sr['data']['estado']??null; }
     }
-    if($nombre===''){
-      $v=$muestra[$sid]['voluntarios']??null; $fa=$muestra[$sid]['facturas']??null; $us=$muestra[$sid]['users']??null;
-      $nombre=trim((string)($v['nombre']??$fa['cliente_nombre']??$us['nombre']??''));
-    }
-    $out[]=['id'=>$sid,'via'=>$enPapelera?'papelera':'recreada','nombre'=>$nombre,'fuentes'=>$f,'estado_antes'=>$estadoAntes];
+    $hd=huerfano_datos($muestra[$sid]??[]);
+    if($nombre==='') $nombre=$hd['datos']['nombre'];
+    $out[]=['id'=>$sid,'via'=>$enPapelera?'papelera':'recreada','nombre'=>$nombre,'fuentes'=>$f,'estado_antes'=>$estadoAntes,
+      'datos'=>$hd['datos'],'discrepancias'=>$hd['discrepancias']];
   }
   usort($out,fn($a,$b)=>$a['id']<=>$b['id']);
   return ['huerfanos'=>$out,'muestra'=>$muestra];
@@ -4906,6 +4939,7 @@ function a_socios_recuperar_huerfanos(array $in,array $u){
       'id'=>$h['id'],'via'=>$h['via'],'nombre'=>$h['nombre'],'fuentes'=>$h['fuentes'],
       'estado_antes'=>$h['estado_antes'],
       'estado_resultante'=>$h['via']==='papelera'?$h['estado_antes']:'Pendiente',
+      'datos'=>$h['datos'],'discrepancias'=>$h['discrepancias'],
     ],$lista)];
   }
   if(empty($in['confirmar']))
@@ -4931,22 +4965,21 @@ function a_socios_recuperar_huerfanos(array $in,array $u){
           'relaciones_no_restauradas'=>$r['relaciones_no_restauradas']];
         continue;
       }
-      $v=$det['muestra'][$sid]['voluntarios']??[]; $fa=$det['muestra'][$sid]['facturas']??[]; $us=$det['muestra'][$sid]['users']??[];
-      $nombre=trim((string)($v['nombre']??$fa['cliente_nombre']??$us['nombre']??''));
-      $partes=preg_split('/\s+/',$nombre,2);
+      $datos=$h['datos']; $disc=$h['discrepancias'];
+      $partes=preg_split('/\s+/',$datos['nombre'],2);
+      $notaDisc='';
+      if($disc){ $notaDisc=' Datos contradictorios sin rellenar: '.implode('; ',array_map(fn($k,$vs)=>$k.': '.implode(' / ',$vs),array_keys($disc),array_values($disc))).'.'; }
       $d=['nombre'=>($partes[0]??'')!==''?$partes[0]:'Socio recuperado',
           'apellidos'=>($partes[1]??'')!==''?$partes[1]:'(pendiente de revisión)',
-          'email'=>(string)($v['email']??$us['email']??''),
-          'telefono'=>(string)($v['telefono']??''),
-          'dni'=>(string)($v['dni']??$fa['cliente_dni']??''),
+          'email'=>$datos['email'],'telefono'=>$datos['telefono'],'dni'=>$datos['dni'],
           'estado'=>'Pendiente','fecha_alta'=>null,'periodicidad'=>'Exento','roles'=>[],
-          'notas'=>'Ficha provisional recuperada automáticamente: existían referencias históricas a este id sin ficha de socio. Pendiente de revisión: confirma estado, fecha de alta y periodicidad.'];
+          'notas'=>'Ficha provisional recuperada automáticamente: existían referencias históricas a este id sin ficha de socio. Pendiente de revisión: confirma estado, fecha de alta y periodicidad.'.$notaDisc];
       q('INSERT INTO records(col,id,data,owner_id,version,created_at,updated_at,deleted_at) VALUES(?,?,?,?,1,?,?,NULL)',
         ['socios',$sid,je($d),(int)$u['id'],time(),time()]);
       q('INSERT OR IGNORE INTO seq(col,n) VALUES(?,0)',['socios']);
       q('UPDATE seq SET n=MAX(n,?) WHERE col=?',[$sid,'socios']);
       $detalle[]=['id'=>$sid,'via'=>'recreada','nombre'=>trim($d['nombre'].' '.$d['apellidos']),'fuentes'=>$h['fuentes'],
-        'estado_antes'=>null,'estado_despues'=>'Pendiente'];
+        'estado_antes'=>null,'estado_despues'=>'Pendiente','discrepancias'=>$disc];
     }
     if($detalle) audit('socios_recuperados','socios',null,['total'=>count($detalle),'detalle'=>$detalle],$u);
     return ['recuperados'=>count($detalle),'detalle'=>$detalle];

@@ -263,6 +263,13 @@ input,select,textarea{border-radius:9px;padding:10px 12px}.field{margin-bottom:1
 .ficha-ava{width:52px;height:52px;border-radius:50%;background:var(--pri);color:var(--pk);display:flex;align-items:center;justify-content:center;font-size:1.4rem;font-weight:800;flex:none}
 .ficha-nombre{font-size:1.25rem;font-weight:750;letter-spacing:-.02em}
 .ficha-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+
+/* Chatbot sigue el tema: sin colores fijos */
+.gg-chat{background:var(--sf);color:var(--ink);border-color:var(--ln)}
+.gg-chat-head,.gg-chat-form{border-color:var(--ln)}
+.gg-chat-form input{background:var(--sf);color:var(--ink);border-color:var(--ln)}
+.gg-chat-btn,.gg-chat-form button,.gg-msg.user{background:var(--pri);color:var(--pk)}
+.gg-msg.bot{background:var(--sh);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -2522,17 +2529,21 @@ async function viewCol(col,openId){
   let rows=[],total=0,q='',trash=false,sort=null,dir=1;const body=h('div');const selPagos=new Set();
   const qi=h('input',{type:'search',class:'sm',placeholder:'Buscar…','aria-label':'Buscar en esta lista',oninput:debounce(()=>{q=qi.value;load();},300)});
   const trChk=isAdmin()?h('label',{class:'chk'},h('input',{type:'checkbox',onchange:e=>{trash=e.target.checked;load();}}),'Papelera'):null;
-  const asisF={actividad_id:null,grupo_id:null,socio_id:null,voluntario_id:null,estado:''};
+  const asisF={actividad_id:null,grupo_id:null,socio_id:null,voluntario_id:null,estado:'',desde:'',hasta:''};
   let asisBar=null;
-  if(col==='asistencias'){
+  function buildAsisBar(){
     const mk=(field,refCol,label)=>{const cb=relCombo({col:refCol,placeholder:label+'…'});cb.el.addEventListener('change',()=>{asisF[field]=cb.get();draw();});return h('label',{class:'asis-f'},label,cb.el);};
     const est=h('select',{onchange:e=>{asisF.estado=e.target.value;draw();}},h('option',{value:''},'Todos'),h('option',{value:'presente'},'Presente'),h('option',{value:'ausente'},'Ausente'),h('option',{value:'justificada'},'Justificada'));
-    asisBar=h('div',{class:'asis-filtros'},mk('actividad_id','actividades','Actividad'),mk('grupo_id','grupos','Grupo'),mk('socio_id','socios','Socio'),mk('voluntario_id','voluntarios','Voluntario'),h('label',{class:'asis-f'},'Estado',est));
+    const desde=h('input',{type:'date','aria-label':'Fecha desde',onchange:e=>{asisF.desde=e.target.value;draw();}});
+    const hasta=h('input',{type:'date','aria-label':'Fecha hasta',onchange:e=>{asisF.hasta=e.target.value;draw();}});
+    const limpiar=h('button',{class:'btn sm',type:'button',onclick:()=>{Object.assign(asisF,{actividad_id:null,grupo_id:null,socio_id:null,voluntario_id:null,estado:'',desde:'',hasta:''});const nb=buildAsisBar();asisBar.replaceWith(nb);asisBar=nb;draw();}},'Limpiar filtros');
+    return h('div',{class:'asis-filtros'},mk('actividad_id','actividades','Actividad'),mk('grupo_id','grupos','Grupo'),mk('socio_id','socios','Socio'),mk('voluntario_id','voluntarios','Voluntario'),h('label',{class:'asis-f'},'Estado',est),h('label',{class:'asis-f'},'Fecha desde',desde),h('label',{class:'asis-f'},'Fecha hasta',hasta),h('label',{class:'asis-f'},' ',limpiar));
   }
+  if(col==='asistencias')asisBar=buildAsisBar();
   async function load(){if(col==='voluntarios')delete pickCache.voluntarios;try{const r=await api('list',{params:{col,q,limit:500,deleted:trash?1:''}});rows=r.rows;total=r.total;draw();}catch(e){body.replaceChildren(h('div',{class:'panel err'},e.message));}}
   function draw(){
     let rs=rows.slice();
-    if(col==='asistencias')rs=rs.filter(r=>(!asisF.actividad_id||r.d.actividad_id===asisF.actividad_id)&&(!asisF.grupo_id||r.d.grupo_id===asisF.grupo_id)&&(!asisF.socio_id||r.d.socio_id===asisF.socio_id)&&(!asisF.voluntario_id||r.d.voluntario_id===asisF.voluntario_id)&&(!asisF.estado||(asisF.estado==='presente'?!!r.d.presente:asisF.estado==='justificada'?!!r.d.justificada:!r.d.presente&&!r.d.justificada)));
+    if(col==='asistencias')rs=rs.filter(r=>(!asisF.actividad_id||r.d.actividad_id===asisF.actividad_id)&&(!asisF.grupo_id||r.d.grupo_id===asisF.grupo_id)&&(!asisF.socio_id||r.d.socio_id===asisF.socio_id)&&(!asisF.voluntario_id||r.d.voluntario_id===asisF.voluntario_id)&&(!asisF.estado||(asisF.estado==='presente'?!!r.d.presente:asisF.estado==='justificada'?!!r.d.justificada:!r.d.presente&&!r.d.justificada))&&(!asisF.desde||(r.d.fecha||'')>=asisF.desde)&&(!asisF.hasta||(r.d.fecha||'')<=asisF.hasta));
     if(sort)rs.sort((a,b)=>{const x=a.d[sort],y=b.d[sort];return(x==null?-1:y==null?1:String(x).localeCompare(String(y),'es',{numeric:true}))*dir;});
     const head=h('tr',{},col==='pagos'?h('th',{},''):null,keys.map(k=>h('th',{},h('button',{class:'th',type:'button',onclick:()=>{if(sort===k)dir=-dir;else{sort=k;dir=1;}draw();}},sc.f[k].l+(sort===k?(dir>0?' ↑':' ↓'):'')))),h('th',{},''));
     const trs=rs.map(r=>h('tr',{class:'row',tabindex:'0',
@@ -2547,10 +2558,11 @@ async function viewCol(col,openId){
   }
   const csv=h('button',{class:'btn',type:'button',onclick:()=>csvDownload(col+'-'+today()+'.csv',keys.map(k=>sc.f[k].l),rows.map(r=>keys.map(k=>cellText(sc.f[k],r.d[k])==='—'?'':cellText(sc.f[k],r.d[k]))))},'Exportar CSV');
   const backfillBtn=col==='pertenencias'?h('button',{class:'btn',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{const r=await api('pertenencias_backfill',{body:{}});toast(t('Historial generado: ')+r.creadas+t(' pertenencias nuevas, ')+r.ya_existian+t(' ya existían'),'ok');load();}catch(e){toast(e.message,'err');}})},'Generar historial actual'):null;
-  const huerfBtn=(col==='socios'&&isAdmin())?h('button',{class:'btn',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{
+  const huerfBtn=(col==='socios'&&isAdmin())?h('button',{class:'btn',type:'button',onclick:e=>withBusy(e.currentTarget,async()=>{try{
     const pv=await api('socios_recuperar_huerfanos',{body:{preview:true}});
     if(!pv.total){toast('No hay socios huérfanos que recuperar','ok');return;}
-    const lineas=pv.detalle.map(x=>h('p',{},'#'+x.id+' '+(x.nombre||'(sin nombre)')+' — '+(x.via==='papelera'?'restaurar de la papelera con sus relaciones':'crear ficha provisional en Pendiente de revisión')+' · fuentes: '+Object.entries(x.fuentes).map(([c,n])=>c+' ×'+n).join(', ')));
+    const lineas=pv.detalle.map(x=>{const disc=x.discrepancias&&Object.keys(x.discrepancias).length?' · ⚠ datos contradictorios en '+Object.entries(x.discrepancias).map(([k,vs])=>k+': '+vs.join(' / ')).join('; ')+' (quedan sin rellenar para revisión)':'';
+      return h('p',{},'#'+x.id+' '+(x.nombre||'(sin nombre)')+' — '+(x.via==='papelera'?'restaurar de la papelera con sus relaciones':'crear ficha provisional en Pendiente de revisión')+' · fuentes: '+Object.entries(x.fuentes).map(([c,n])=>c+' ×'+n).join(', ')+disc);});
     const ok=await modal('Recuperar socios huérfanos',h('div',{},h('p',{},'Se recuperarán '+pv.total+' socio(s). Las fichas recreadas quedan en Pendiente, sin fecha de alta ni cuota: recuperar la historia no reactiva a nadie.'),lineas),
       [{label:'Cancelar',value:false},{label:'Recuperar',cls:'pri',value:true}]);
     if(!ok)return;
@@ -2558,7 +2570,7 @@ async function viewCol(col,openId){
     if(!pw)return;
     const r=await api('socios_recuperar_huerfanos',{body:{confirmar:true,password_confirm:pw,ids:pv.detalle.map(x=>x.id)}});
     toast('Socios recuperados: '+r.recuperados,'ok');load();
-  })},'Recuperar socio huérfano'):null;
+  }catch(err){toast(err.message,'err');}}) },'Recuperar socio huérfano'):null;
   const remBtn=col==='remesas'?h('button',{class:'btn',type:'button',onclick:async()=>{try{
     const cuentas=(await api('list',{params:{col:'cuentas',limit:200}})).rows;
     if(!cuentas.length){toast('Crea primero una cuenta en Economía → Cuentas','err');return;}

@@ -2399,7 +2399,7 @@ function extras(col,r,reload){
    if(col==='pagos'&&d.factura_id)b.push(h('button',{class:'btn sm',type:'button',onclick:e=>{e.stopPropagation();location.hash='#/c/facturas/'+d.factura_id;}},'Ver factura'));
   if(col==='tareas'&&sc.u&&d.estado!=='Hecha')act('Hecha',()=>patch({estado:'Hecha'}));
   if(col==='mensajes'&&!d.leido&&String(d.para_email||'').toLowerCase()===me)act('Leído',()=>patch({leido:true}));
-  if(col==='remesas'&&P){
+  if(col==='remesas'&&P){ if(!d.sepa_preavisada&&!['Cobrada','Devuelta','Anulada'].includes(d.estado))act(t('Enviar preaviso'),()=>api('sepa_preaviso',{body:{id:r.id}}),'');
     if(d.estado==='Generada')act('Marcar como enviada',()=>api('remesa_sepa_enviado',{body:{id:r.id}}),'pri');
     if(d.estado==='Enviada')act('Marcar cobrada',()=>api('remesa_cobrar',{body:{id:r.id}}),'pri'); if(d.estado==='Preparada')act('Cobro manual',()=>{const motivo=prompt(t('Cobro manual: indica el motivo (confirmación del banco, extracto, incidencia):'));if(!motivo||motivo.trim().length<10){toast(t('El cobro manual exige un motivo.'),'err');return Promise.resolve();}return api('remesa_cobrar',{body:{id:r.id,manual:1,motivo:motivo.trim()}});},'pri');
     if(d.estado==='Cobrada')act('Marcar devuelta',()=>api('remesa_devolver',{body:{id:r.id}}));
@@ -2425,6 +2425,7 @@ function extras(col,r,reload){
     if(d.tipo==='Emitida'&&isAdmin())b.push(h('button',{class:'btn sm',type:'button',onclick:e=>{e.stopPropagation();verifactuQR(r);}},'Generar registro y QR'));
   }
   if(d.email&&P)b.push(h('button',{class:'btn sm',type:'button',onclick:e=>{e.stopPropagation();emailForm(d.email);}},'Enviar correo'));
+  if(col==='socios'&&P)act(t('Orden de domiciliación'),async()=>{const l=await api('list',{params:{col:'dde_plantillas'}});const tpl=(l.items||l.registros||[]).find(x=>(x.data?.nombre||x.nombre)==='Orden de domiciliación de adeudo directo SEPA');if(!tpl)throw new Error(t('Plantilla no encontrada: siembra las plantillas por defecto'));const g=await api('dde_generar',{body:{plantilla_id:tpl.id,coleccion:'socios',registro_id:r.id}});ddePrint(g.html);});
   if(col==='socios'&&P)act('Exportar',async()=>{const x=await api('socio_export',{params:{id:r.id}});download('socio-'+r.id+'.json','application/json',JSON.stringify(x.export,null,2));});
   return b;
 }
@@ -3191,7 +3192,7 @@ inp.addEventListener('keydown',e=>{if(e.key==='Enter')send();});
 /* Vive DENTRO de este monolito: sin dde.js suelto que se pueda quedar sin subir. */
 const DDE_COLS=['socios','voluntarios','grupos','actividades','contactos','entidades','pertenencias','pagos','donativos','facturas','proyectos','subvenciones','eventos'];
 function ddeB64(file){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>{const buf=new Uint8Array(fr.result);let bin='';const CH=32768;for(let i=0;i<buf.length;i+=CH)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+CH));res(btoa(bin));};fr.onerror=()=>rej(new Error('No se pudo leer el archivo'));fr.readAsArrayBuffer(file);});}
-function ddePrint(html){const doc="<!doctype html><html lang=\""+LANG+"\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:[STRIPPED] style-src 'unsafe-inline'\"><title>"+t('Documento')+"</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px;text-align:left}@media print{body{margin:0}}</style></head><body>"+html+'</body></html>';const url=URL.createObjectURL(new Blob([doc],{type:'text/html'}));const w=window.open(url,'_blank');if(!w){URL.revokeObjectURL(url);toast(t('El navegador bloqueó la ventana emergente'),'err');return;}w.addEventListener('load',()=>{try{w.focus();w.print();}catch(e){}setTimeout(()=>URL.revokeObjectURL(url),60000);});}
+function ddePrint(html){const doc="<!doctype html><html lang=\""+LANG+"\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><title>"+t('Documento')+"</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:6px;text-align:left}@media print{body{margin:0}}</style></head><body>"+html+'</body></html>';const url=URL.createObjectURL(new Blob([doc],{type:'text/html'}));const w=window.open(url,'_blank');if(!w){URL.revokeObjectURL(url);toast(t('El navegador bloqueó la ventana emergente'),'err');return;}w.addEventListener('load',()=>{try{w.focus();w.print();}catch(e){}setTimeout(()=>URL.revokeObjectURL(url),60000);});}
 function ddeColSel(val){return h('select',{},DDE_COLS.map(c=>h('option',{value:c,selected:c===val},(S.schema[c]&&S.schema[c].l)||c)));}
 function ddeNorm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');}
 function ddeAutoMap(colFile,campos){const m={};for(const fc of colFile){const nf=ddeNorm(fc);const hit=campos.find(c=>ddeNorm(c.k)===nf||ddeNorm(c.l)===nf);if(hit)m[fc]=hit.k;}return m;}

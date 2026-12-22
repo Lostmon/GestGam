@@ -23,7 +23,7 @@
   Header always set Cross-Origin-Opener-Policy "same-origin"
   Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
 </IfModule>
-<FilesMatch "(^install\.token|^installed\.lock|\.sqlite.*|\.key|\.ggbak|\.ggsnap)$">
+<FilesMatch "(^install\.token|^installed\.lock|\.sqlite.*|\.key|\.ggbak|\.ggsnap|\.(md|txt))$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
@@ -48,3 +48,8 @@
 # app.js separado). El .htaccess del servidor DEBE ser el de la 2.4.0, con
 # script-src 'self' 'unsafe-inline': sin 'unsafe-inline' el navegador bloquea
 # el script inline y la app se queda en «Cargando…» sin error visible.
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^docs-internas/ - [F,L]
+</IfModule>

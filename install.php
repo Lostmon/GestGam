@@ -57,9 +57,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   $v=['org'=>trim((string)($_POST['org']??'')),'nombre'=>trim((string)($_POST['nombre']??'')),'email'=>strtolower(trim((string)($_POST['email']??'')))];
   try{
     if(!hash_equals($cs,(string)($_POST['csrf']??''))) fail('Formulario caducado. Recarga la página.');
-    $attFile=sys_get_temp_dir().'/gg_inst_'.hash('sha256',__DIR__).'.json'; $att=json_decode((string)@file_get_contents($attFile),true)?:[]; $att=array_values(array_filter($att,fn($x)=>$x>time()-900));
+    $dd=function_exists('data_dir')?data_dir():''; $attFile=($dd!==''&&is_dir($dd)&&is_writable($dd))?$dd.'/gg_inst_attempts.json':sys_get_temp_dir().'/gg_inst_'.hash('sha256',__DIR__).'.json'; $att=json_decode((string)@file_get_contents($attFile),true)?:[]; $att=array_values(array_filter($att,fn($x)=>$x>time()-900));
      if(count($att)>=10) fail('Demasiados intentos con la clave de instalación. Espera 15 minutos.');
-     if(!hash_equals($token,(string)($_POST['token']??''))){ $att[]=time(); @file_put_contents($attFile,json_encode($att),LOCK_EX); fail('La clave de instalación no es correcta.'); }
+     if(!hash_equals($token,(string)($_POST['token']??''))){ $att[]=time(); $ok=@file_put_contents($attFile,json_encode($att),LOCK_EX); if($ok!==false) @chmod($attFile,0600); else { sleep(2); if(count($att)>=10) fail('Demasiados intentos con la clave de instalación. Espera 15 minutos.'); } fail('La clave de instalación no es correcta.'); }
      @unlink($attFile);
     if($v['org']===''||mb_strlen($v['org'])>80) fail('Indica el nombre de la entidad (máx. 80 caracteres).');
     if($v['nombre']===''||mb_strlen($v['nombre'])>100) fail('Indica tu nombre (máx. 100 caracteres).');

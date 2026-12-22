@@ -2489,7 +2489,7 @@ function factura_sincronizar_movimiento(array $d,int $fid,int $uid):void{
   }
   $esRectNeg=!empty($d['tipo_rectificativa'])&&(float)($d['total']??0)<0;
   $tipo=(($d['tipo']??'')==='Emitida'&&!$esRectNeg)?'Ingreso':'Gasto'; $estado=($d['estado']??'')==='Pagada'?'Confirmado':'Previsto';
-  $datos=['tipo'=>$tipo,'fecha'=>$d['fecha']??date('Y-m-d'),'concepto'=>'Factura '.($d['tipo']??'').' '.($d['serie']??'').($d['numero']??''),'importe'=>abs((float)($d['total']??0)),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>$estado,'notas'=>'Factura '.($d['numero']??''),'factura_id'=>$fid];
+  $datos=['tipo'=>$tipo,'fecha'=>$d['fecha']??date('Y-m-d'),'concepto'=>'Factura '.($d['tipo']??'').' '.($d['serie']??'').($d['numero']??''),'importe'=>abs((float)($d['total']??0)),'cuenta_id'=>(int)($d['cuenta_id']??0),'metodo'=>'Transferencia','estado'=>$estado,'notas'=>'Factura '.($d['numero']??''),'factura_id'=>$fid,'socio_id'=>(int)($d['socio_id']??0)];
   if($neutralizar){ $datos['importe']=0; $datos['notas']=$notaConc; }
   /* 2.6.1 TES-02: parte del total ya cobrada y contabilizada via
      recibos/remesa no se vuelve a contar en el movimiento. */
@@ -4299,7 +4299,7 @@ function a_sepa_preaviso(array $in,array $u){
       $s=rec_get('socios',(int)($pd['socio_id']??0)); if(!$s) continue; $sd=$s['data'];
       $imp=number_format((float)($pd['importe']??0),2,',','.');
       $cuerpo='Se le adeudará '.$imp.' € el '.$fecha.'. Referencia del mandato: '.(string)($sd['mandato_ref']??'').'. Identificador del acreedor: '.$ac['id'].'.';
-      insert_rec('notificaciones',['titulo'=>'Preaviso de adeudo SEPA','cuerpo'=>$cuerpo,'para_rol'=>'Todos','para_email'=>(string)($sd['email']??''),'fecha'=>date('Y-m-d')],(int)$u['id']); $n++;
+      insert_rec('notificaciones',['titulo'=>'Preaviso de adeudo SEPA','cuerpo'=>$cuerpo,'para_rol'=>'Socio','para_email'=>trim((string)($sd['email']??''))!==''?(string)$sd['email']:'sin-email@invalid','fecha'=>date('Y-m-d')],(int)$u['id']); $n++;
       $to=strtolower(trim((string)($sd['email']??'')));
       if($puedeMail&&filter_var($to,FILTER_VALIDATE_EMAIL)&&rl_hits('mail','u:'.$u['id'],3600)<50){
         $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";

@@ -207,3 +207,5 @@ Para restaurar: Copias → Restaurar, con esa misma frase. No ejecutes SQL
 a mano contra el SQLite mientras la app corre.
 
 *BojosXtu GestGam 2.6.1 — Instalación limpia, sin migración, sin terminal. Manual: `manual.html`.*
+
+> **docs-internas/**: `database.html` y `functions.html` describen la estructura interna de GestGam. Esa carpeta **no se sube al servidor de producción**.

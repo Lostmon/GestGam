@@ -1,7 +1,7 @@
 ## Manifiesto BojosXtu GestGam
 
 GestGam es la herramienta de gestión de la asociación BojosXtu: socios, grupos, actividades, voluntarios, economía, proyectos y documentos, en una sola
-aplicación. Estos principios no se negocian entre versiones. Versión vigente: **2.6.1**.
+aplicación. Estos principios no se negocian entre versiones. Versión vigente: **2.6.2**.
 
 ## 1. Una sola pieza
 
@@ -47,3 +47,6 @@ El manual forma parte de la app y el chatbot responde desde él. Cada cambio que
 ## 10. La asociación publica
 
 Las releases las publica la asociación. Este paquete es el código; la publicación es cosa de BojosXtu. Licencia GPL-2.0: compartir y aportar a la comunidad.
+
+
+> **docs-internas/**: `database.html` y `functions.html` describen la estructura interna de GestGam. Esa carpeta **no se sube al servidor de producción**.

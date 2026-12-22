@@ -3,6 +3,7 @@ GestGam 2.6.2 — Seguridad de plantillas e importación XLSX
 - Sanitizador de plantillas: las etiquetas no permitidas se desenvuelven y sus hijos vuelven a pasar por la lista blanca (neutralizado, p. ej., <center><img onerror>).
 - Vista previa de plantillas en iframe con sandbox vacío y CSP restrictiva, sin innerHTML.
 - Importación XLSX: límite de 200 entradas, 20 MB por entrada descomprimida, proporción de compresión máxima 100:1, LIBXML_NONET y rechazo de <!DOCTYPE / <!ENTITY (422).
+- El rol Voluntario marcado en la ficha de socio crea su ficha en Voluntarios (también al Reparar voluntarios); no concede rol de cuenta.
 - database.html y functions.html pasan a docs-internas/, que no se sube al servidor de producción.
 
 BojosXtu GestGam 2.6.1 — LEEME

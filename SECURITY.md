@@ -1,4 +1,4 @@
-## Política de seguridad — GestGam 2.6.1
+## Política de seguridad — GestGam 2.6.3
 
 ## Cómo reportar una vulnerabilidad
 

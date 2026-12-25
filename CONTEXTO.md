@@ -78,10 +78,6 @@ Marcadores vigilados: `Socios huerfanos` en LEEME_2.6.3.txt, `selector de temas`
 Auditoria de huerfanos sin datos personales y validacion vfield/duplicados antes de insertar. QR VERI*FACTU en plantilla factura por defecto. Preaviso SEPA agrupado por socio, correos tras tx, antelacion configurable 0-30 con aviso sin bloqueo. Filtro de avisos con my_socio por email.
 Marcadores vigilados: `detalleAudit` en api.php, `no válido en las fuentes` en api.php, `{{verifactu_qr}}` en api.php, `No se cumple la antelación` en api.php, `sepa_preaviso_dias` en index.html, `(int)(my_socio($u)??0)` en api.php
 
-### [parte] Pertenencias documentado
-Pertenencias es el historial socio-grupo. Estaba en los chatbots pero no explicado en el cuerpo del manual; anadido en seccion Grupos ES y CA y bot reforzado para que es pertenencias.
-Marcadores vigilados: `no son objetos` en manual.html, `que es pertenencias` en index.html, `que es pertenencias` en manual.html
-
 ## Pendientes
 - Bateria manual en servidor del usuario: php -l, cobro completo/parcial, devolucion, refacturacion tras anulacion, QR/PDF, preaviso SEPA, mandato modificado, recuperacion de huerfanos.
 - Decidir si la ficha de lectura incorpora secciones de recibos/documentos sin entrar a editar.

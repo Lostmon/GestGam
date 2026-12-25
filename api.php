@@ -682,7 +682,7 @@ function schema():array{
      'estado'=>$en('Estado',['Nueva','En estudio','Aprobada','Descartada'],'Nueva',1)],
      'r'=>P('all','all','own','own',''),'c'=>$W,'cf'=>['titulo','descripcion'],'u'=>$ST,'uf'=>['titulo','descripcion','estado'],'d'=>['Admin']],
   'notificaciones'=>['l'=>'Avisos','title'=>['titulo'],'f'=>['titulo'=>$s('Título',150,1),'cuerpo'=>$x('Texto',1000),
-     'para_rol'=>$en('Dirigido a',['Todos','Admin','Editor','Voluntario','Socio'],'Todos',1),'para_email'=>$em('O a una persona'),'para_socio_id'=>$ref('O a un socio','socios'),'fecha'=>$d('Fecha'),'remesa_id'=>$ref('Remesa SEPA','remesas'),'email_estado'=>$en('Estado del correo',['pendiente','enviado','fallido','sin_email'],'pendiente'),'email_intentos'=>$i('Intentos de correo',0,99)],
+     'para_rol'=>$en('Dirigido a',['Todos','Admin','Editor','Voluntario','Socio'],'Todos',1),'para_email'=>$em('O a una persona'),'para_socio_id'=>$ref('O a un socio','socios'),'fecha'=>$d('Fecha'),'remesa_id'=>$ref('Remesa SEPA','remesas'),'email_estado'=>$en('Estado del correo',['pendiente','enviando','enviado','fallido','sin_email'],'pendiente'),'email_intentos'=>$i('Intentos de correo',0,99),'email_motivo'=>$s('Motivo del último fallo',80),'email_reserva'=>$i('Reserva de envío',0,9999999999)],
      'r'=>P('all','all','auth','auth','auth'),'rf'=>fn($d,$u)=>!empty($d['para_socio_id'])?(int)$d['para_socio_id']===(int)(my_socio($u)??0):(!empty($d['para_email'])?strcasecmp((string)$d['para_email'],(string)$u['email'])===0:(($d['para_rol']??'Todos')==='Todos'||in_array($d['para_rol'],$u['roles'],true))),
      'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'automatizaciones'=>['l'=>'Automatizaciones','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',100,1),'disparador'=>$en('Disparador',['Actividad próxima','Cuota pendiente'],'Actividad próxima',1),
@@ -4346,44 +4346,62 @@ function a_sepa_preaviso(array $in,array $u){
   $puedeMail=filter_var($from,FILTER_VALIDATE_EMAIL)&&str_starts_with($app,'http');
   $emails=0; $fallos=0;
   foreach($prep['correos'] as $c){
-    if(!$puedeMail||rl_hits('mail','u:'.$u['id'],3600)>=50){ $fallos++; continue; }
+    if(!$puedeMail||rl_hits('mail','u:'.$u['id'],3600)>=50){ $fallos++; sepa_aviso_estado((int)$c['nid'],'fallido',!$puedeMail?'configuracion':'limite'); continue; }
     $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";
     $ok=@mail($c['to'],'=?UTF-8?B?'.base64_encode('Preaviso de adeudo SEPA').'?=',wordwrap($c['cuerpo']."\n".$app,70,"\n",false),$h);
     if($ok){ $emails++; rl_add('mail','u:'.$u['id']); } else $fallos++;
-    sepa_aviso_estado((int)$c['nid'],$ok?'enviado':'fallido');
+    sepa_aviso_estado((int)$c['nid'],$ok?'enviado':'fallido',$ok?'':'mail');
   }
   $out=['ok'=>true,'avisos'=>$prep['avisos'],'emails'=>$emails,'emails_fallidos'=>$fallos];
   if($prep['aviso']!=='') $out['aviso']=$prep['aviso'];
   return $out;
 }
-function sepa_aviso_estado(int $nid,string $estado):void{
-  tx(function() use($nid,$estado){ $r=rec_get('notificaciones',$nid); if(!$r) return; $d=$r['data'];
+function sepa_aviso_estado(int $nid,string $estado,string $motivo=''):void{
+  tx(function() use($nid,$estado,$motivo){ $r=rec_get('notificaciones',$nid); if(!$r) return; $d=$r['data'];
     $d['email_estado']=$estado; $d['email_intentos']=(int)($d['email_intentos']??0)+1;
+    $d['email_motivo']=$motivo; unset($d['email_reserva']);
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'notificaciones',$nid]); });
 }
 function a_sepa_preaviso_reintentar(array $in,array $u){
   need($u,PRIV); $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
-  $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
-  /* Reintenta solo correos pendientes o fallidos; no duplica avisos. */
-  $pend=[];
-  foreach(rec_all('notificaciones') as $r){ $d=$r['data'];
-    if((int)($d['remesa_id']??0)===$rid&&in_array($d['email_estado']??'',['pendiente','fallido'],true)
-       &&filter_var((string)($d['para_email']??''),FILTER_VALIDATE_EMAIL))
-      $pend[]=['nid'=>(int)$r['id'],'to'=>strtolower(trim((string)$d['para_email'])),'cuerpo'=>(string)($d['cuerpo']??'')];
-  }
+  /* Reserva atómica dentro de tx() (BEGIN IMMEDIATE): cada aviso pasa a
+     'enviando' antes de mail(), así dos reintentos simultáneos no leen
+     el mismo aviso como fallido. Una reserva de más de 10 minutos se
+     considera interrumpida y puede recuperarse. */
+  $pend=tx(function() use($rid){
+    $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
+    if(in_array($rem['data']['estado']??'',['Cobrada','Devuelta','Anulada'],true))
+      fail('La remesa ya está finalizada: no se reenvía el preaviso',422);
+    $out=[]; $ahora=time();
+    foreach(rec_all('notificaciones') as $r){ $d=$r['data'];
+      if((int)($d['remesa_id']??0)!==$rid) continue;
+      $est=$d['email_estado']??'';
+      $recuperable=$est==='enviando'&&(int)($d['email_reserva']??0)<$ahora-600;
+      if(!in_array($est,['pendiente','fallido'],true)&&!$recuperable) continue;
+      if(!filter_var((string)($d['para_email']??''),FILTER_VALIDATE_EMAIL)) continue;
+      $d['email_estado']='enviando'; $d['email_reserva']=$ahora;
+      q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'notificaciones',(int)$r['id']]);
+      $out[]=['nid'=>(int)$r['id'],'to'=>strtolower(trim((string)$d['para_email'])),'cuerpo'=>(string)($d['cuerpo']??'')];
+    }
+    return $out;
+  });
   if(!$pend) fail('No hay correos de preaviso pendientes ni fallidos en esta remesa',422);
   $from=(string)setting('mail_from',''); $app=(string)setting('app_url','');
   $puedeMail=filter_var($from,FILTER_VALIDATE_EMAIL)&&str_starts_with($app,'http');
-  $emails=0; $fallos=0;
+  $emails=0; $fallos=0; $motivos=[];
   foreach($pend as $c){
-    if(!$puedeMail||rl_hits('mail','u:'.$u['id'],3600)>=50){ $fallos++; continue; }
+    if(!$puedeMail||rl_hits('mail','u:'.$u['id'],3600)>=50){
+      $motivo=!$puedeMail?'configuracion':'limite'; $fallos++; $motivos[$motivo]=($motivos[$motivo]??0)+1;
+      sepa_aviso_estado($c['nid'],'fallido',$motivo); continue;
+    }
     $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";
     $ok=@mail($c['to'],'=?UTF-8?B?'.base64_encode('Preaviso de adeudo SEPA').'?=',wordwrap($c['cuerpo']."\n".$app,70,"\n",false),$h);
-    if($ok){ $emails++; rl_add('mail','u:'.$u['id']); } else $fallos++;
-    sepa_aviso_estado($c['nid'],$ok?'enviado':'fallido');
+    if($ok){ $emails++; rl_add('mail','u:'.$u['id']); }
+    else{ $fallos++; $motivos['mail']=($motivos['mail']??0)+1; }
+    sepa_aviso_estado($c['nid'],$ok?'enviado':'fallido',$ok?'':'mail');
   }
-  tx(function() use($rid,$emails,$fallos,$u){ audit('sepa_preaviso_reintento','remesas',$rid,['remesa_id'=>$rid,'enviados'=>$emails,'fallidos'=>$fallos],$u); });
-  return ['ok'=>true,'emails'=>$emails,'emails_fallidos'=>$fallos];
+  tx(function() use($rid,$emails,$fallos,$motivos,$u){ audit('sepa_preaviso_reintento','remesas',$rid,['remesa_id'=>$rid,'enviados'=>$emails,'fallidos'=>$fallos,'motivos'=>$motivos],$u); });
+  return ['ok'=>true,'emails'=>$emails,'emails_fallidos'=>$fallos,'motivos'=>$motivos];
 }
 function a_remesa_sepa_enviado(array $in,array $u){
   need($u,PRIV); $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
@@ -6239,7 +6257,7 @@ function dde_ctx(string $col,?int $id):array{
     'org.nombre'=>(string)setting('org_nombre','Asociación'),'org.email'=>(string)setting('mail_from',''),
     'org.direccion'=>(string)setting('org_direccion',''),'org.nif'=>(string)setting('org_nif',''),'sepa_acreedor_id'=>(string)setting('sepa_acreedor_id','')];
   if($id!==null){ $r=rec_get($col,$id); if($r){ $d=$r['data'];
-    foreach($d as $k=>$v) $ctx[$k]=is_array($v)?implode(', ',$v):$v;
+    foreach($d as $k=>$v){ if(preg_match('/password|passwd|token|secret|hash|clave|2fa/i',$k)) continue; $ctx[$k]=is_array($v)?implode(', ',$v):$v; }
     if($col==='socios'){ $ib=sepa_normalizar_iban((string)(iban_descifrar($d['iban']??'')??'')); $ctx['iban_enmascarado']=$ib===''?'':str_repeat('*',max(0,strlen($ib)-4)).substr($ib,-4); $ctx['iban']=$ctx['iban_enmascarado']; }
     $S=schema()[$col]??[];
     foreach(($S['f']??[]) as $k=>$sp){ if(($sp['t']??'')==='ref'&&!empty($d[$k])){ $tgt=rec_get($sp['c'],(int)$d[$k]); if($tgt){ $sing=rtrim($sp['c'],'s'); foreach($tgt['data'] as $kk=>$vv) $ctx[$sing.'.'.$kk]=is_array($vv)?implode(', ',$vv):$vv; } } }
@@ -6292,10 +6310,24 @@ function dde_sanitize_html(string $html):string{
         foreach(iterator_to_array($ch->childNodes) as $gc) $node->insertBefore($gc,$ch);
         $node->removeChild($ch); $again=true; break;
       }
-      $keep=array_merge($allowed[$tag],['class']);
+      $keep=array_merge($allowed[$tag],['class','style']);
       foreach(iterator_to_array($ch->attributes) as $at){
         $an=strtolower($at->name);
         if(!in_array($an,$keep,true)){ $ch->removeAttributeNode($at); continue; }
+        if($an==='style'){
+          $props=['color','background-color','border','border-top','border-bottom','border-left','border-right','border-width','border-style','border-color','margin','margin-top','margin-bottom','margin-left','margin-right','padding','padding-top','padding-bottom','padding-left','padding-right','text-align','font-size','font-weight','font-family','font-style','line-height','width','max-width','text-decoration','vertical-align'];
+          $out=[];
+          foreach(explode(';',$at->value) as $decl){ $kv=explode(':',$decl,2); if(count($kv)!==2) continue;
+            $p=strtolower(trim($kv[0])); $v=trim($kv[1]);
+            if(!in_array($p,$props,true)) continue;
+            if(!preg_match('/^[a-zA-Z0-9#(),.%\s\x27\x22-]+$/',$v)) continue;
+            if(preg_match('/url|expression|javascript|import|behavior/i',$v)) continue;
+            if($p==='font-family'&&!preg_match('/^(Arial|Helvetica|Georgia|Times New Roman|Verdana|Courier New|sans-serif|serif|monospace)(\s*,\s*(Arial|Helvetica|Georgia|Times New Roman|Verdana|Courier New|sans-serif|serif|monospace))*$/i',$v)) continue;
+            $out[]=$p.':'.$v;
+          }
+          if($out) $ch->setAttribute('style',implode(';',$out)); else $ch->removeAttribute('style');
+          continue;
+        }
         if($an==='href'||$an==='src'){
           $v=preg_replace('/[\x00-\x1F\x7F]/','',trim($at->value));
           $ok=false;
@@ -6367,6 +6399,19 @@ function dde_pdf_esc(string $s):string{
   }
   return $o;
 }
+function dde_style_parse(string $style):array{
+  $o=[]; foreach(explode(';',$style) as $d){ $kv=explode(':',$d,2); if(count($kv)===2) $o[strtolower(trim($kv[0]))]=trim($kv[1]); }
+  return $o;
+}
+function dde_color_rgb(string $v):?array{
+  $v=strtolower(trim($v));
+  $named=['black'=>'#000000','white'=>'#ffffff','red'=>'#ff0000','green'=>'#008000','blue'=>'#0000ff','gray'=>'#808080','grey'=>'#808080','orange'=>'#ffa500','purple'=>'#800080','brown'=>'#a52a2a','pink'=>'#ffc0cb','yellow'=>'#ffff00','navy'=>'#000080','teal'=>'#008080','maroon'=>'#800000','silver'=>'#c0c0c0'];
+  if(isset($named[$v])) $v=$named[$v];
+  if(preg_match('/^#([0-9a-f]{3})$/',$v,$m)) $v='#'.$m[1][0].$m[1][0].$m[1][1].$m[1][1].$m[1][2].$m[1][2];
+  if(preg_match('/^#([0-9a-f]{6})$/',$v,$m)) return [hexdec(substr($m[1],0,2))/255,hexdec(substr($m[1],2,2))/255,hexdec(substr($m[1],4,2))/255];
+  if(preg_match('/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/',$v,$m)) return [min(255,(int)$m[1])/255,min(255,(int)$m[2])/255,min(255,(int)$m[3])/255];
+  return null;
+}
 function dde_html_blocks(string $html):array{
   $doc=new DOMDocument('1.0','UTF-8');
   $prev=libxml_use_internal_errors(true);
@@ -6401,7 +6446,7 @@ function dde_html_blocks(string $html):array{
       if(!($ch instanceof DOMElement)) continue;
       $tag=strtolower($ch->tagName);
       if(in_array($tag,['h1','h2','h3','h4','h5','h6','p','blockquote','figcaption','address','pre'],true)){
-        $r=$runs($ch); if($r) $blocks[]=['type'=>$tag,'runs'=>$r];
+        $r=$runs($ch); if($r) $blocks[]=['type'=>$tag,'runs'=>$r,'style'=>dde_style_parse($ch->getAttribute('style'))];
       } elseif($tag==='ul'||$tag==='ol'){
         $n=0;
         foreach($ch->childNodes as $li){
@@ -6418,7 +6463,7 @@ function dde_html_blocks(string $html):array{
           foreach($tr->childNodes as $td){
             if($td instanceof DOMElement&&in_array(strtolower($td->tagName),['td','th'],true)){
               if(strtolower($td->tagName)==='th') $head=true;
-              $cells[]=$runs($td);
+              $cells[]=['runs'=>$runs($td),'style'=>dde_style_parse($td->getAttribute('style'))];
             }
           }
           if($cells) $rows[]=['cells'=>$cells,'head'=>$head];
@@ -6494,7 +6539,7 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
       foreach($bl['rows'] as $row){
         $cellLines=[]; $maxLines=1;
         foreach($row['cells'] as $ci=>$cell){
-          $runs=$cell;
+          $runs=$cell['runs']??$cell;
           if($row['head']) foreach($runs as $ri=>$r) $runs[$ri]['b']=true;
           $ls=dde_pdf_lines($runs,10,$widths[$ci]-8);
           $cellLines[$ci]=$ls; $maxLines=max($maxLines,count($ls));
@@ -6503,8 +6548,14 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
         if($y-$rowH<$bottom) $newPage();
         $x=$M;
         foreach($cellLines as $ci=>$ls){
+          $cst=$row['cells'][$ci]['style']??[];
+          $bg=isset($cst['background-color'])?dde_color_rgb($cst['background-color']):null;
+          if($bg) $ops.=number_format($bg[0],3,'.','').' '.number_format($bg[1],3,'.','').' '.number_format($bg[2],3,'.','').' rg '.$x.' '.number_format($y-$rowH+4,1,'.','').' '.number_format($widths[$ci],1,'.','').' '.number_format($rowH,1,'.','')." re f 0 g\n";
+          $fg=isset($cst['color'])?dde_color_rgb($cst['color']):null;
+          if($fg) $ops.=number_format($fg[0],3,'.','').' '.number_format($fg[1],3,'.','').' '.number_format($fg[2],3,'.','')." rg\n";
           $ly=$y-13;
           foreach($ls as $line){ $text($x+4,$ly,$line,10); $ly-=13; }
+          if($fg) $ops.="0 g\n";
           $x+=$widths[$ci];
         }
         $ops.='0.85 g 0.5 w '.$M.' '.number_format($y-$rowH+4,1,'.','').' m '.number_format($M+array_sum($widths),1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 g\n";
@@ -6519,14 +6570,26 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
     $runs=$bl['runs'];
     if(in_array($type,['h1','h2','h3','h4','h5','h6'],true)) foreach($runs as $ri=>$r) $runs[$ri]['b']=true;
     if($type==='blockquote') foreach($runs as $ri=>$r) $runs[$ri]['i']=true;
+    $st=$bl['style']??[];
+    if(!empty($st['font-size'])&&preg_match('/^([0-9.]+)(px|pt)?$/',$st['font-size'],$m)) $size=max(7,min(36,(float)$m[1]*(($m[2]??'pt')==='px'?0.75:1)));
+    if(($st['font-weight']??'')==='bold'||(int)($st['font-weight']??0)>=600) foreach($runs as $ri=>$r) $runs[$ri]['b']=true;
     $lines=dde_pdf_lines($runs,$size,$maxW-$indent);
     $lh=$size*1.35;
     $y-=$before;
+    $bg=isset($st['background-color'])?dde_color_rgb($st['background-color']):null;
+    if($bg) $ops.=number_format($bg[0],3,'.','').' '.number_format($bg[1],3,'.','').' '.number_format($bg[2],3,'.','').' rg '.$M.' '.number_format($y-count($lines)*$lh-4,1,'.','').' '.number_format($maxW,1,'.','').' '.number_format(count($lines)*$lh+8,1,'.','')." re f 0 g\n";
+    $fg=isset($st['color'])?dde_color_rgb($st['color']):null;
+    if($fg) $ops.=number_format($fg[0],3,'.','').' '.number_format($fg[1],3,'.','').' '.number_format($fg[2],3,'.','')." rg\n";
     foreach($lines as $line){
       if($y-$lh<$bottom) $newPage();
       $y-=$lh;
-      $text($M+$indent,$y+$size*0.35,$line,$size);
+      $lw=0; foreach($line as $r) $lw+=$r['w'];
+      $ax=$M+$indent;
+      if(($st['text-align']??'')==='center') $ax=$M+max(0,($maxW-$lw)/2);
+      elseif(($st['text-align']??'')==='right') $ax=$M+max(0,$maxW-$lw);
+      $text($ax,$y+$size*0.35,$line,$size);
     }
+    if($fg) $ops.="0 g\n";
     $y-=$after;
   }
   if($qr&&!empty($qr['modulos'])){ $size=(int)$qr['modulos']; $mm=35*72/25.4; $cell=$mm/($size+8); if($y-$mm-30<$bottom) $newPage(); $y-=$mm; $x0=$M;
@@ -6833,6 +6896,10 @@ function a_dde_plantilla_preview(array $in,array $u){
   need($u,PRIV);
   $col=(string)($in['coleccion']??''); if(!in_array($col,DDE_COLS,true)) fail('Colección no válida',422);
   $rid=isset($in['registro_id'])&&$in['registro_id']!==''?(int)$in['registro_id']:null;
+  if($rid!==null){ $rec=rec_get($col,$rid);
+    /* Mismo control que a_dde_generar; respuesta genérica para no
+       revelar si el registro existe o está en papelera. */
+    if(!$rec||!can_see($col,$rec,$u,read_scope($col,$u))) fail('Registro no encontrado',404); }
   $ctx=dde_ctx($col,$rid);
   $vacias=[]; $html=dde_render((string)($in['contenido']??''),$ctx,$vacias);
   return ['html'=>$html,'vacias'=>$vacias];
@@ -6850,18 +6917,33 @@ function a_dde_generar(array $in,array $u){
 }
 function a_dde_plantilla_version(array $in,array $u){
   need($u,PRIV);
-  $id=(int)($in['id']??0); $old=rec_get('dde_plantillas',$id); if(!$old) fail('Plantilla no encontrada',404);
+  $id=(int)($in['id']??0);
   $cont=dde_sanitize_html((string)($in['contenido']??'')); if(trim($cont)==='') fail('El contenido no puede estar vacío',422);
-  $gid=(int)($old['data']['grupo_id']??0); if($gid<=0) $gid=$id;
   $newId=0;
-  tx(function() use($old,$gid,$cont,$in,$u,&$newId){
-    $d=$old['data']; $d['grupo_id']=$gid; $d['estado']='Histórica';
-    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_plantillas',(int)$old['id']]);
-    $nd=$old['data']; $nd['grupo_id']=$gid; $nd['estado']='Activa'; $nd['version']=(int)($old['data']['version']??1)+1; $nd['contenido']=$cont;
+  tx(function() use($id,$cont,$in,$u,&$newId){
+    /* Relectura dentro de la transacción (BEGIN IMMEDIATE): dos guardados
+       concurrentes no crean dos activas ni pierden cambios en silencio. */
+    $old=rec_get('dde_plantillas',$id); if(!$old) fail('Plantilla no encontrada',404);
+    if(($old['data']['estado']??'')!=='Activa') fail('Esta versión ya no es la activa: recarga la plantilla',409);
+    if(isset($in['version_esperada'])&&(int)$in['version_esperada']!==(int)($old['data']['version']??1))
+      fail('La plantilla cambió mientras editabas: recarga antes de guardar',409);
+    if(isset($in['coleccion'])&&(string)$in['coleccion']!==(string)($old['data']['coleccion']??''))
+      fail('No se puede cambiar la colección de una plantilla: crea una nueva o duplica la existente',422);
+    $gid=(int)($old['data']['grupo_id']??0); if($gid<=0) $gid=$id;
+    $maxV=0;
+    foreach(rec_all('dde_plantillas') as $r){
+      if((int)($r['data']['grupo_id']??0)!==$gid&&(int)$r['id']!==$gid) continue;
+      $maxV=max($maxV,(int)($r['data']['version']??1));
+      if(($r['data']['estado']??'')==='Activa'){
+        $d=$r['data']; $d['grupo_id']=$gid; $d['estado']='Histórica';
+        q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_plantillas',(int)$r['id']]);
+      }
+    }
+    $nd=$old['data']; $nd['grupo_id']=$gid; $nd['estado']='Activa'; $nd['version']=$maxV+1; $nd['contenido']=$cont;
     if(isset($in['nombre'])&&trim((string)$in['nombre'])!=='') $nd['nombre']=trim((string)$in['nombre']);
     if(isset($in['orientacion'])&&in_array($in['orientacion'],['Vertical','Horizontal'],true)) $nd['orientacion']=$in['orientacion'];
     $newId=insert_rec('dde_plantillas',$nd,(int)($u['id']??0));
-    audit('dde_plantilla_version','dde_plantillas',$newId,['anterior'=>(int)$old['id'],'grupo'=>$gid],$u);
+    audit('dde_plantilla_version','dde_plantillas',$newId,['anterior'=>$id,'grupo'=>$gid,'version'=>$maxV+1],$u);
   });
   return ['id'=>$newId];
 }

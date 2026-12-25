@@ -2526,7 +2526,7 @@ function extras(col,r,reload){
   if(col==='mensajes'&&!d.leido&&String(d.para_email||'').toLowerCase()===me)act('Leído',()=>patch({leido:true}));
   if(col==='remesas'&&P){ if(!d.sepa_preavisada&&!['Cobrada','Devuelta','Anulada'].includes(d.estado))act(t('Enviar preaviso'),async()=>{const res=await api('sepa_preaviso',{body:{id:r.id}});if(res.aviso)toast(res.aviso,'err');else toast(t('Preaviso enviado: ')+res.avisos+' aviso(s), '+res.emails+' email(s)','ok');},'');
     if(d.sepa_preavisada)b.push(h('span',{class:'hint'},t('Preavisada el ')+d.sepa_preavisada+(d.sepa_preaviso_aviso?' · '+d.sepa_preaviso_aviso:'')));
-    if(d.sepa_preavisada)act(t('Reintentar correos'),async()=>{const res=await api('sepa_preaviso_reintentar',{body:{id:r.id}});toast(t('Correos reintentados: ')+res.emails+' enviado(s), '+res.emails_fallidos+' fallido(s)',res.emails_fallidos?'err':'ok');},'');
+    if(d.sepa_preavisada&&!['Cobrada','Devuelta','Anulada'].includes(d.estado))act(t('Reintentar correos'),async()=>{const res=await api('sepa_preaviso_reintentar',{body:{id:r.id}});toast(t('Correos reintentados: ')+res.emails+' enviado(s), '+res.emails_fallidos+' fallido(s)',res.emails_fallidos?'err':'ok');},'');
     if(d.estado==='Generada')act('Marcar como enviada',()=>api('remesa_sepa_enviado',{body:{id:r.id}}),'pri');
     if(d.estado==='Enviada')act('Marcar cobrada',()=>api('remesa_cobrar',{body:{id:r.id}}),'pri'); if(d.estado==='Preparada')act('Cobro manual',()=>{const motivo=prompt(t('Cobro manual: indica el motivo (confirmación del banco, extracto, incidencia):'));if(!motivo||motivo.trim().length<10){toast(t('El cobro manual exige un motivo.'),'err');return Promise.resolve();}return api('remesa_cobrar',{body:{id:r.id,manual:1,motivo:motivo.trim()}});},'pri');
     if(d.estado==='Cobrada')act('Marcar devuelta',()=>api('remesa_devolver',{body:{id:r.id}}));
@@ -3386,21 +3386,85 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
   const list=(await api('list',{params:{col:'dde_plantillas',limit:500}})).rows;
   const colSel=ddeColSel('socios'),tplSel=h('select',{},h('option',{value:''},'— '+t('Nueva plantilla')+' —'),...list.filter(r=>r.d.estado==='Activa').map(r=>h('option',{value:String(r.id)},r.d.nombre+' ('+(S.schema[r.d.coleccion]&&S.schema[r.d.coleccion].l||r.d.coleccion)+')')));
   const nombre=h('input',{type:'text'}),orient=h('select',{},['Vertical','Horizontal'].map(v=>h('option',{value:v},v))),ta=h('textarea',{rows:14,style:'width:100%',placeholder:'<h1>{{nombre}}</h1>…'});
-  const recSelBox=h('div'),chips=h('div',{class:'tools'}),prev=h('div',{class:'panel'});
-  let curRecSel=null;
-  async function buildChips(){ const col=colSel.value; const keys=Object.keys((S.schema[col]&&S.schema[col].f)||{}); const vars=[...keys,'org.nombre','org.email','org.direccion','org.nif','fecha','fecha_larga','ejercicio']; if(col==='facturas')vars.push('lineas');
-    chips.replaceChildren(...vars.map(v=>h('button',{class:'btn sm',type:'button',onclick:()=>{const s=ta.selectionStart||0,e=ta.selectionEnd||0;ta.value=ta.value.slice(0,s)+ '{{'+v+'}}' +ta.value.slice(e);ta.focus();}},'{{'+v+'}}')));
+  const recSelBox=h('div'),chips=h('div',{}),prev=h('div',{class:'panel'}),visual=h('div',{}),palette=h('div',{class:'tools'}),dirty=h('span',{class:'hint'},'');
+  let curRecSel=null,curVersion=null,dirtyFlag=false,prevTimer=null,mode='visual';
+  const setDirty=v=>{dirtyFlag=v;dirty.textContent=v?t('Cambios sin guardar'):' ';};
+  const BLOCKS=[
+   ['Cabecera corporativa','<div style="background-color:#123a6d;color:#ffffff;padding:12px"><strong>{{org.nombre}}</strong><br>{{org.direccion}} · {{org.nif}}</div>'],
+   ['Título','<h1 style="color:#123a6d">Título del documento</h1>'],
+   ['Texto','<p>Escribe aquí el texto.</p>'],
+   ['Texto con variables','<p>Estimado/a {{nombre}} {{apellidos}}:</p>'],
+   ['Datos de entidad','<p><strong>{{org.nombre}}</strong><br>{{org.direccion}}<br>{{org.email}} · {{org.nif}}</p>'],
+   ['Datos de socio','<p>{{nombre}} {{apellidos}}<br>{{email}} · {{telefono}}</p>'],
+   ['Tabla','<table style="width:100%;border:1px solid #999999"><thead><tr><th style="background-color:#e8eef6;padding:6px;text-align:left">Concepto</th><th style="background-color:#e8eef6;padding:6px;text-align:right">Importe</th></tr></thead><tbody><tr><td style="padding:6px">Ejemplo</td><td style="padding:6px;text-align:right">0,00 €</td></tr></tbody></table>'],
+   ['Resumen económico','<p style="text-align:right"><strong>Total: {{total}} €</strong></p>'],
+   ['Fecha y lugar','<p>{{fecha_larga}}</p>'],
+   ['Firma','<p style="margin-top:36px">___________________________<br>Firma</p>'],
+   ['Separador','<hr>'],
+   ['Pie documental','<p style="color:#666666;font-size:9pt;text-align:center">{{org.nombre}} · {{org.email}}</p>']];
+  function blocksOf(){ const d=new DOMParser().parseFromString('<div id="ggb">'+ta.value+'</div>','text/html'); const root=d.getElementById('ggb');
+    return [...root.childNodes].filter(n=>n.nodeType===1||(n.nodeType===3&&n.textContent.trim())).map(n=>n.nodeType===1?n.outerHTML:'<p>'+n.textContent.trim()+'</p>'); }
+  function syncVisual(){ const bl=blocksOf();
+    visual.replaceChildren(...bl.map((b,bi)=>{ const ed=h('textarea',{rows:3,style:'width:100%'}); ed.value=b;
+      ed.addEventListener('input',()=>{ const cur=blocksOf(); cur[bi]=ed.value; ta.value=cur.join('\n'); setDirty(true); schedulePreview(); });
+      const btn=(label,fn)=>h('button',{class:'btn sm',type:'button',onclick:()=>{ const cur=blocksOf(); fn(cur); ta.value=cur.join('\n'); setDirty(true); syncVisual(); schedulePreview(); }},label);
+      return h('div',{class:'panel'},h('div',{class:'tools'},h('strong',{},t('Bloque')+' '+(bi+1)),
+        btn('↑',c=>{if(bi>0)[c[bi-1],c[bi]]=[c[bi],c[bi-1]];}),
+        btn('↓',c=>{if(bi<c.length-1)[c[bi+1],c[bi]]=[c[bi],c[bi+1]];}),
+        btn(t('Duplicar'),c=>c.splice(bi+1,0,c[bi])),
+        btn(t('Eliminar'),c=>c.splice(bi,1))),ed); }));
+    if(!bl.length)visual.replaceChildren(h('p',{class:'muted'},t('Sin bloques: añade uno desde la paleta o escribe en modo HTML.'))); }
+  palette.replaceChildren(...BLOCKS.map(([label,html])=>h('button',{class:'btn sm',type:'button',onclick:()=>{ ta.value=(ta.value?ta.value+'\n':'')+html; setDirty(true); syncVisual(); schedulePreview(); }},'+ '+t(label))));
+  async function buildChips(){ const col=colSel.value; const f=(S.schema[col]&&S.schema[col].f)||{};
+    const groups=[[t('Organización'),['org.nombre','org.email','org.direccion','org.nif']],[t('Fechas'),['fecha','fecha_larga','ejercicio']],
+      [(S.schema[col]&&S.schema[col].l)||col,Object.keys(f)]];
+    if(col==='facturas')groups.push([t('Facturación'),['lineas','verifactu_qr','verifactu_leyenda','verifactu_qr_url']]);
+    chips.replaceChildren(...groups.map(([g,vars])=>h('div',{},h('strong',{},g),h('div',{class:'tools'},
+      ...vars.map(v=>h('button',{class:'btn sm',type:'button',title:(f[v]&&f[v].l||v)+' · '+(f[v]&&f[v].t||'texto'),onclick:()=>{ const s=ta.selectionStart||ta.value.length,e=ta.selectionEnd||s;
+        ta.value=ta.value.slice(0,s)+'{{'+v+'}}'+ta.value.slice(e); setDirty(true); syncVisual(); schedulePreview(); if(mode==='html')ta.focus(); }},'{{'+v+'}}'))))));
     try{ curRecSel=await ddePickRecord(col,null); recSelBox.replaceChildren(curRecSel); }catch(e){ curRecSel=null; recSelBox.replaceChildren(); } }
-  async function loadTpl(){ const id=tplSel.value; if(!id){nombre.value='';ta.value='';colSel.value='socios';orient.value='Vertical';await buildChips();return;} const r=list.find(x=>String(x.id)===id); if(!r)return; nombre.value=r.d.nombre||''; ta.value=r.d.contenido||''; colSel.value=r.d.coleccion||'socios'; orient.value=r.d.orientacion||'Vertical'; await buildChips(); }
-  async function doPreview(){ try{ const r=await api('dde_plantilla_preview',{body:{contenido:ta.value,coleccion:colSel.value,registro_id:curRecSel?Number(curRecSel.value):null}}); const pv=h('iframe',{class:'tpl-preview',sandbox:'',title:t('Vista previa')}); pv.srcdoc="<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"></head><body>"+r.html+'</body></html>'; prev.replaceChildren(h('h3',{},t('Vista previa')),pv); if(r.vacias&&r.vacias.length)prev.append(h('p',{class:'hint'},t('Variables vacías: ')+r.vacias.join(', '))); }catch(e){toast(e.message,'err');} }
-  async function doSave(){ if(!nombre.value.trim()||!ta.value.trim()){toast(t('Nombre y contenido son obligatorios'),'err');return;} try{ if(tplSel.value){ await api('dde_plantilla_version',{body:{id:Number(tplSel.value),contenido:ta.value,nombre:nombre.value.trim(),orientacion:orient.value}}); toast(t('Nueva versión guardada'),'ok'); location.hash='#/dde_plantillas'; } else { await api('create',{body:{col:'dde_plantillas',d:{nombre:nombre.value.trim(),coleccion:colSel.value,contenido:ta.value,orientacion:orient.value,estado:'Activa',grupo_id:0,version:1}}}); toast(t('Plantilla creada'),'ok'); location.hash='#/dde_plantillas'; } }catch(e){toast(e.message,'err');} }
-  tplSel.addEventListener('change',loadTpl); colSel.addEventListener('change',buildChips);
-  await buildChips();
+  async function loadTpl(){ if(dirtyFlag&&!confirm(t('Hay cambios sin guardar. ¿Descartarlos?'))){return;}
+    const id=tplSel.value; if(!id){nombre.value='';ta.value='';colSel.value='socios';orient.value='Vertical';curVersion=null;setDirty(false);await buildChips();syncVisual();return;}
+    const r=list.find(x=>String(x.id)===id); if(!r)return; nombre.value=r.d.nombre||''; ta.value=r.d.contenido||''; colSel.value=r.d.coleccion||'socios'; orient.value=r.d.orientacion||'Vertical'; curVersion=r.d.version||1; setDirty(false); await buildChips(); syncVisual(); schedulePreview(); }
+  async function doPreview(){ try{ const r=await api('dde_plantilla_preview',{body:{contenido:ta.value,coleccion:colSel.value,registro_id:curRecSel&&curRecSel.value?Number(curRecSel.value):null}});
+      const pv=h('iframe',{class:'tpl-preview',sandbox:'',title:t('Vista previa')});
+      pv.srcdoc="<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><style>body{font-family:Arial,sans-serif}table{border-collapse:collapse}</style></head><body>"+r.html+'</body></html>';
+      prev.replaceChildren(h('h3',{},t('Vista previa HTML')),h('p',{class:'hint'},t('El PDF reproduce color, fondo, alineación, tamaño y tablas. Imágenes y enlaces no se dibujan en el PDF.')),pv);
+      if(r.vacias&&r.vacias.length)prev.append(h('p',{class:'hint'},t('Variables vacías: ')+r.vacias.join(', ')));
+    }catch(e){ prev.replaceChildren(h('h3',{},t('Vista previa HTML')),h('p',{class:'err'},e.message)); } }
+  function schedulePreview(){ clearTimeout(prevTimer); prevTimer=setTimeout(doPreview,800); }
+  async function doSave(){ if(!nombre.value.trim()||!ta.value.trim()){toast(t('Nombre y contenido son obligatorios'),'err');return;}
+    try{ if(tplSel.value){ await api('dde_plantilla_version',{body:{id:Number(tplSel.value),contenido:ta.value,nombre:nombre.value.trim(),orientacion:orient.value,coleccion:colSel.value,version_esperada:curVersion}}); }
+      else{ await api('create',{body:{col:'dde_plantillas',d:{nombre:nombre.value.trim(),coleccion:colSel.value,contenido:ta.value,orientacion:orient.value,estado:'Activa',grupo_id:0,version:1}}}); }
+      setDirty(false); toast(t('Plantilla guardada'),'ok'); location.hash='#/dde_plantillas'; location.reload();
+    }catch(e){toast(e.message,'err');} }
+  async function doDuplicate(){ if(!nombre.value.trim()||!ta.value.trim()){toast(t('Nombre y contenido son obligatorios'),'err');return;}
+    try{ await api('create',{body:{col:'dde_plantillas',d:{nombre:nombre.value.trim()+' (copia)',coleccion:colSel.value,contenido:ta.value,orientacion:orient.value,estado:'Activa',grupo_id:0,version:1}}});
+      setDirty(false); toast(t('Plantilla duplicada'),'ok'); location.reload(); }catch(e){toast(e.message,'err');} }
+  const modeBtn=h('button',{class:'btn',type:'button',onclick:()=>{ mode=mode==='visual'?'html':'visual';
+    visual.style.display=mode==='visual'?'':'none'; palette.style.display=mode==='visual'?'':'none'; ta.style.display=mode==='html'?'':'none';
+    modeBtn.textContent=mode==='visual'?t('Modo HTML'):t('Modo visual'); if(mode==='visual')syncVisual(); }},t('Modo HTML'));
+  ta.style.display='none';
+  ta.addEventListener('input',()=>{setDirty(true);schedulePreview();});
+  nombre.addEventListener('input',()=>setDirty(true));
+  window.addEventListener('beforeunload',e=>{ if(dirtyFlag){e.preventDefault();e.returnValue='';} });
+  tplSel.addEventListener('change',loadTpl); colSel.addEventListener('change',async()=>{await buildChips();schedulePreview();});
+  await buildChips(); syncVisual();
   const rows=list.filter(r=>r.d.estado==='Activa').map(r=>h('tr',{},h('td',{},r.d.nombre||''),h('td',{},(S.schema[r.d.coleccion]&&S.schema[r.d.coleccion].l)||r.d.coleccion),h('td',{},'v'+(r.d.version||1)),h('td',{},h('button',{class:'btn sm',type:'button',onclick:()=>{tplSel.value=String(r.id);loadTpl();window.scrollTo(0,0);}},t('Editar')))));
   return h('div',{},h('h1',{},t('Plantillas')),h('p',{class:'hint'},t('Editar una plantilla no toca los documentos ya generados: guarda una nueva versión y la anterior pasa a Histórica. Los documentos guardan su propia copia.')),
-    h('div',{class:'tools'},h('button',{class:'btn',type:'button',onclick:async()=>{try{const r=await api('dde_plantillas_defecto',{body:{}});toast(t('Plantillas creadas: ')+r.creadas,'ok');location.hash='#/dde_plantillas';}catch(e){toast(e.message,'err');}}},t('Plantillas por defecto')),h('a',{class:'btn',href:'#/c/dde_plantillas'},t('Gestión completa'))),
+    h('div',{class:'tools'},h('button',{class:'btn',type:'button',onclick:async()=>{try{const r=await api('dde_plantillas_defecto',{body:{}});toast(t('Plantillas creadas: ')+r.creadas,'ok');location.reload();}catch(e){toast(e.message,'err');}}},t('Plantillas por defecto')),h('a',{class:'btn',href:'#/c/dde_plantillas'},t('Gestión completa'))),
     rows.length?h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},t('Nombre')),h('th',{},t('Colección')),h('th',{},t('Versión')),h('th',{},''))),h('tbody',{},...rows))):h('p',{class:'muted'},t('Aún no hay plantillas.')),
-    h('div',{class:'panel form'},h('h2',{},t('Editor')),h('div',{class:'field'},h('label',{},t('Plantilla')),tplSel),h('div',{class:'field'},h('label',{},t('Nombre')),nombre),h('div',{class:'field'},h('label',{},t('Colección')),colSel),h('div',{class:'field'},h('label',{},t('Orientación')),orient),h('div',{class:'field'},h('label',{},t('Variables')),chips),h('div',{class:'field'},h('label',{},t('Contenido (HTML)')),ta),h('div',{class:'field'},h('label',{},t('Registro para la vista previa')),recSelBox),h('div',{class:'tools'},h('button',{class:'btn',type:'button',onclick:e=>withBusy(e.currentTarget,doPreview)},t('Vista previa')),h('button',{class:'btn pri',type:'button',onclick:e=>withBusy(e.currentTarget,doSave)},tplSel.value?t('Guardar nueva versión'):t('Crear plantilla'))),prev)); };
+    h('div',{class:'panel form'},h('h2',{},t('Editor')),dirty,
+      h('div',{class:'field'},h('label',{},t('Plantilla')),tplSel),h('div',{class:'field'},h('label',{},t('Nombre')),nombre),
+      h('div',{class:'field'},h('label',{},t('Colección')),colSel),h('div',{class:'field'},h('label',{},t('Orientación A4')),orient),
+      h('div',{class:'tools'},modeBtn),
+      h('div',{class:'field'},h('label',{},t('Bloques')),palette),
+      h('div',{class:'field'},h('label',{},t('Contenido')),visual,ta),
+      h('div',{class:'field'},h('label',{},t('Variables')),chips),
+      h('div',{class:'field'},h('label',{},t('Registro para la vista previa')),recSelBox),
+      h('div',{class:'tools'},h('button',{class:'btn',type:'button',onclick:e=>withBusy(e.currentTarget,doPreview)},t('Vista previa')),
+        h('button',{class:'btn',type:'button',onclick:e=>withBusy(e.currentTarget,doDuplicate)},t('Duplicar')),
+        h('button',{class:'btn pri',type:'button',onclick:e=>withBusy(e.currentTarget,doSave)},t('Guardar'))),prev)); };
 SCREENS.dde_documentos=async()=>{ if(!isPriv())return h('div',{class:'panel'},t('Solo lo pueden hacer Admin y Editor.'));
   const parts=location.hash.replace(/^#\/?/,'').split('/'); const preCol=DDE_COLS.includes(parts[1]||'')?parts[1]:'socios'; const preId=parts[2]?Number(parts[2]):null;
   const colSel=ddeColSel(preCol),recBox=h('div'),tplSel=h('select',{}),out=h('div');

@@ -2269,6 +2269,9 @@ async function viewSocioFicha(socioId,nota,after,extraActs){
   if(S.schema.socios.u)acts.push({label:'Editar socio',cls:'pri',fn:c=>{c(true);editRec('socios',g.rec,after);}});
   await modal('Socio · '+titleOf('socios',g.rec.d),[fichaHead('socios',g.rec,nota),fichaCampos('socios',g.rec)],acts,{wide:true});
 }
+function openTplEditor(id){ try{sessionStorage.setItem('gg_tpl_open',id?String(id):'nueva');}catch(e){}
+  document.querySelectorAll('dialog.dlg').forEach(d=>{try{d.close();}catch(e){} d.remove();});
+  if(location.hash==='#/dde_plantillas') location.reload(); else location.hash='#/dde_plantillas'; }
 async function viewRec(col,rec,after){
   const sc=S.schema[col];if(!sc||!rec)return;
   await Promise.all(refCols(sc).map(loadMap));
@@ -2280,7 +2283,8 @@ async function viewRec(col,rec,after){
     }catch(e){/* sin acceso a la ficha del socio: se ve la del voluntario */}
   }
   const acts=[{label:'Cerrar',value:null}];
-  if(sc.u)acts.push({label:'Editar',cls:'pri',fn:c=>{c(true);editRec(col,rec,after);}});
+  if(col==='dde_plantillas')acts.push({label:'Editor visual',cls:'pri',fn:c=>{c(true);openTplEditor(rec.id);}});
+  if(sc.u)acts.push({label:col==='dde_plantillas'?'Editar datos':'Editar',cls:col==='dde_plantillas'?'':'pri',fn:c=>{c(true);editRec(col,rec,after);}});
   await modal(sc.l+' · '+titleOf(col,rec.d),[fichaHead(col,rec),fichaCampos(col,rec)],acts,{wide:true});
 }
 async function viewUser(u,load,RO){
@@ -2312,6 +2316,7 @@ async function editRecInner(col,rec,after){
   const sc=S.schema[col],isNew=!rec;await Promise.all(refCols(sc).map(loadMap)); /* MIGR-LUGAR-INI */ /* Grupos: el lugar antiguo era texto libre; si coincide con el nombre de un Espacio, se convierte a su ID. */ if(col==='grupos'&&rec&&typeof rec.d.lugar==='string'&&rec.d.lugar!==''&&isNaN(Number(rec.d.lugar))){ const em=S.maps['espacios']; let lid=null; if(em) for(const [a,nm] of em) if(norm(nm)===norm(rec.d.lugar)){ lid=Number(a); break; } rec.d.lugar=lid; } /* MIGR-LUGAR-FIN */
   let actsGrupo=[]; if(col==='grupos'){try{await loadMap('actividades');actsGrupo=(await api('list',{params:{col:'actividades',limit:500}})).rows;}catch(e){}}
   const editable=new Set(isNew?sc.fe:(sc.u?sc.fu:[]));const inputs={},fieldEls={},form=h('div',{class:'form'});
+  if(col==='dde_plantillas'&&rec)form.append(h('div',{class:'tools'},h('button',{class:'btn pri',type:'button',onclick:()=>openTplEditor(rec.id)},t('Abrir editor visual'))));
   for(const k of Object.keys(sc.f)){
     const sp=sc.f[k],val=rec?rec.d[k]:(sp.def==null?undefined:sp.def);
     if(editable.has(k)){const fi=fieldInput(col,k,sp,val);inputs[k]=fi;const w=h('div',{class:'field'+(['x','refs','ms'].includes(sp.t)?' wide':'')},h('label',{for:'f_'+k,class:sp.req?'req':''},sp.l,sp.req?h('span',{class:'req-star'},' *'):''),fi.el);fieldEls[k]=w;form.append(w);}
@@ -3418,8 +3423,7 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
     if(!bl.length)visual.replaceChildren(h('p',{class:'muted'},t('Sin bloques: añade uno desde la paleta o escribe en modo HTML.'))); }
   palette.replaceChildren(...BLOCKS.map(([label,html])=>h('button',{class:'btn sm',type:'button',onclick:()=>{ ta.value=(ta.value?ta.value+'\n':'')+html; setDirty(true); syncVisual(); schedulePreview(); }},'+ '+t(label))));
   async function buildChips(){ const col=colSel.value; const f=(S.schema[col]&&S.schema[col].f)||{};
-    const groups=[[t('Organización'),['org.nombre','org.email','org.direccion','org.nif']],[t('Fechas'),['fecha','fecha_larga','ejercicio']],
-      [(S.schema[col]&&S.schema[col].l)||col,Object.keys(f)]];
+    const groups=[[t('Organización'),['org.nombre','org.email','org.direccion','org.nif']],[t('Fechas'),['fecha','fecha_larga','ejercicio']],[(S.schema[col]&&S.schema[col].l)||col,Object.keys(f)]];
     if(col==='facturas')groups.push([t('Facturación'),['lineas','verifactu_qr','verifactu_leyenda','verifactu_qr_url']]);
     chips.replaceChildren(...groups.map(([g,vars])=>h('div',{},h('strong',{},g),h('div',{class:'tools'},
       ...vars.map(v=>h('button',{class:'btn sm',type:'button',title:(f[v]&&f[v].l||v)+' · '+(f[v]&&f[v].t||'texto'),onclick:()=>{ const target=mode==='visual'?activeBlock:ta;
@@ -3427,14 +3431,15 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
         const s=target.selectionStart??target.value.length,e=target.selectionEnd??s;
         target.value=target.value.slice(0,s)+'{{'+v+'}}'+target.value.slice(e);
         target.dispatchEvent(new Event('input',{bubbles:true}));
-        if(mode==='html'){ta.focus();} else {target.focus();target.setSelectionRange(s+v.length+4,s+v.length+4);} }},'{{'+v+'}}'))))));
+        if(mode==='html'){ta.focus();}else{target.focus();target.setSelectionRange(s+v.length+4,s+v.length+4);} }},'{{'+v+'}}'))))));
     try{ curRecSel=await ddePickRecord(col,null); recSelBox.replaceChildren(curRecSel); }catch(e){ curRecSel=null; recSelBox.replaceChildren(); } }
   async function loadTpl(){ if(dirtyFlag&&!confirm(t('Hay cambios sin guardar. ¿Descartarlos?'))){tplSel.value=curTplId;return;}
-    const id=tplSel.value; curTplId=id; activeBlock=null; if(!id){nombre.value='';ta.value='';colSel.value='socios';orient.value='Vertical';curVersion=null;setDirty(false);await buildChips();syncVisual();return;}
+    const id=tplSel.value; curTplId=id; activeBlock=null; activeIdx=-1;
+    if(!id){nombre.value='';ta.value='';colSel.value='socios';orient.value='Vertical';curVersion=null;setDirty(false);await buildChips();syncVisual();return;}
     const r=list.find(x=>String(x.id)===id); if(!r)return; nombre.value=r.d.nombre||''; ta.value=r.d.contenido||''; colSel.value=r.d.coleccion||'socios'; orient.value=r.d.orientacion||'Vertical'; curVersion=r.d.version||1; setDirty(false); await buildChips(); syncVisual(); schedulePreview(); }
   async function doPreview(){ try{ const r=await api('dde_plantilla_preview',{body:{contenido:ta.value,coleccion:colSel.value,registro_id:curRecSel&&curRecSel.value?Number(curRecSel.value):null}});
       const pv=h('iframe',{class:'tpl-preview',sandbox:'',title:t('Vista previa')});
-      pv.srcdoc="<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><style>body{font-family:Arial,sans-serif}table{border-collapse:collapse}</style></head><body>"+r.html+'</body></html>';
+      pv.srcdoc="<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: https:; style-src 'unsafe-inline'\"><style>body{font-family:Arial,sans-serif}table{border-collapse:collapse}</style></head><body>"+r.html+'</body></html>';
       prev.replaceChildren(h('h3',{},t('Vista previa HTML')),h('p',{class:'hint'},t('El PDF reproduce color, fondo, alineación, tamaño y tablas. Imágenes y enlaces no se dibujan en el PDF.')),pv);
       if(r.vacias&&r.vacias.length)prev.append(h('p',{class:'hint'},t('Variables vacías: ')+r.vacias.join(', ')));
     }catch(e){ prev.replaceChildren(h('h3',{},t('Vista previa HTML')),h('p',{class:'err'},e.message)); } }
@@ -3442,7 +3447,7 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
   async function doSave(){ if(!nombre.value.trim()||!ta.value.trim()){toast(t('Nombre y contenido son obligatorios'),'err');return;}
     try{ if(curTplId){ await api('dde_plantilla_version',{body:{id:Number(curTplId),contenido:ta.value,nombre:nombre.value.trim(),orientacion:orient.value,coleccion:colSel.value,version_esperada:curVersion}}); }
       else{ await api('create',{body:{col:'dde_plantillas',d:{nombre:nombre.value.trim(),coleccion:colSel.value,contenido:ta.value,orientacion:orient.value,estado:'Activa',grupo_id:0,version:1}}}); }
-      setDirty(false); toast(t('Plantilla guardada'),'ok'); location.hash='#/dde_plantillas'; location.reload();
+      setDirty(false); toast(t('Plantilla guardada'),'ok'); location.reload();
     }catch(e){toast(e.message,'err');} }
   async function doDuplicate(){ if(!nombre.value.trim()||!ta.value.trim()){toast(t('Nombre y contenido son obligatorios'),'err');return;}
     try{ await api('create',{body:{col:'dde_plantillas',d:{nombre:nombre.value.trim()+' (copia)',coleccion:colSel.value,contenido:ta.value,orientacion:orient.value,estado:'Activa',grupo_id:0,version:1}}});
@@ -3456,11 +3461,8 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
   window.addEventListener('beforeunload',e=>{ if(dirtyFlag){e.preventDefault();e.returnValue='';} });
   tplSel.addEventListener('change',loadTpl); colSel.addEventListener('change',async()=>{await buildChips();schedulePreview();});
   await buildChips(); syncVisual();
-  const rows=list.filter(r=>r.d.estado==='Activa').map(r=>h('tr',{},h('td',{},r.d.nombre||''),h('td',{},(S.schema[r.d.coleccion]&&S.schema[r.d.coleccion].l)||r.d.coleccion),h('td',{},'v'+(r.d.version||1)),h('td',{},h('button',{class:'btn sm',type:'button',onclick:()=>{tplSel.value=String(r.id);loadTpl();window.scrollTo(0,0);}},t('Editar')))));
-  return h('div',{},h('h1',{},t('Plantillas')),h('p',{class:'hint'},t('Editar una plantilla no toca los documentos ya generados: guarda una nueva versión y la anterior pasa a Histórica. Los documentos guardan su propia copia.')),
-    h('div',{class:'tools'},h('button',{class:'btn',type:'button',onclick:async()=>{try{const r=await api('dde_plantillas_defecto',{body:{}});toast(t('Plantillas creadas: ')+r.creadas,'ok');location.reload();}catch(e){toast(e.message,'err');}}},t('Plantillas por defecto')),h('a',{class:'btn',href:'#/c/dde_plantillas'},t('Gestión completa'))),
-    rows.length?h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},t('Nombre')),h('th',{},t('Colección')),h('th',{},t('Versión')),h('th',{},''))),h('tbody',{},...rows))):h('p',{class:'muted'},t('Aún no hay plantillas.')),
-    h('div',{class:'panel form'},h('h2',{},t('Editor')),dirty,
+  const rows=list.filter(r=>r.d.estado==='Activa').map(r=>h('tr',{},h('td',{},r.d.nombre||''),h('td',{},(S.schema[r.d.coleccion]&&S.schema[r.d.coleccion].l)||r.d.coleccion),h('td',{},'v'+(r.d.version||1)),h('td',{},h('button',{class:'btn sm',type:'button',onclick:()=>openEditor(r.id)},t('Editor visual')))));
+  const editorPanel=h('div',{class:'panel form'},h('h2',{},t('Editor visual')),dirty,
       h('div',{class:'field'},h('label',{},t('Plantilla')),tplSel),h('div',{class:'field'},h('label',{},t('Nombre')),nombre),
       h('div',{class:'field'},h('label',{},t('Colección')),colSel),h('div',{class:'field'},h('label',{},t('Orientación A4')),orient),
       h('div',{class:'tools'},modeBtn),
@@ -3470,7 +3472,15 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
       h('div',{class:'field'},h('label',{},t('Registro para la vista previa')),recSelBox),
       h('div',{class:'tools'},h('button',{class:'btn',type:'button',onclick:e=>withBusy(e.currentTarget,doPreview)},t('Vista previa')),
         h('button',{class:'btn',type:'button',onclick:e=>withBusy(e.currentTarget,doDuplicate)},t('Duplicar')),
-        h('button',{class:'btn pri',type:'button',onclick:e=>withBusy(e.currentTarget,doSave)},t('Guardar'))),prev)); };
+        h('button',{class:'btn pri',type:'button',onclick:e=>withBusy(e.currentTarget,doSave)},t('Guardar'))),prev);
+  async function openEditor(id){ tplSel.value=id?String(id):''; await loadTpl();
+    modal(t('Editor visual')+(nombre.value?' · '+nombre.value:''),editorPanel,[{label:t('Cerrar'),value:null}],{wide:true}); }
+  let autoOpen=null; try{autoOpen=sessionStorage.getItem('gg_tpl_open');sessionStorage.removeItem('gg_tpl_open');}catch(e){}
+  if(autoOpen!==null&&autoOpen!==undefined) setTimeout(()=>openEditor(autoOpen==='nueva'?null:autoOpen),50);
+  return h('div',{},h('h1',{},t('Plantillas')),h('p',{class:'hint'},t('Editor visual por bloques. Editar una plantilla no toca los documentos ya generados: guarda una nueva versión y la anterior pasa a Histórica.')),
+    h('div',{class:'tools'},h('button',{class:'btn pri',type:'button',onclick:()=>openEditor(null)},t('Nueva plantilla')),h('button',{class:'btn',type:'button',onclick:async()=>{try{const r=await api('dde_plantillas_defecto',{body:{}});toast(t('Plantillas creadas: ')+r.creadas,'ok');location.reload();}catch(e){toast(e.message,'err');}}},t('Plantillas por defecto')),h('a',{class:'btn',href:'#/c/dde_plantillas'},t('Gestión completa'))),
+    rows.length?h('div',{class:'twrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},t('Nombre')),h('th',{},t('Colección')),h('th',{},t('Versión')),h('th',{},''))),h('tbody',{},...rows))):h('p',{class:'muted'},t('Aún no hay plantillas.')),
+h('p',{class:'hint'},t('Pulsa Editor visual en una plantilla o Nueva plantilla para abrir el editor.'))); };
 SCREENS.dde_documentos=async()=>{ if(!isPriv())return h('div',{class:'panel'},t('Solo lo pueden hacer Admin y Editor.'));
   const parts=location.hash.replace(/^#\/?/,'').split('/'); const preCol=DDE_COLS.includes(parts[1]||'')?parts[1]:'socios'; const preId=parts[2]?Number(parts[2]):null;
   const colSel=ddeColSel(preCol),recBox=h('div'),tplSel=h('select',{}),out=h('div');

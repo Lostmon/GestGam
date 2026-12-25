@@ -6436,24 +6436,24 @@ function dde_html_blocks(string $html):array{
     }
     return $out;
   };
-  $walk=function(DOMNode $node) use(&$walk,&$blocks,$runs){
+  $walk=function(DOMNode $node,array $inherit=[]) use(&$walk,&$blocks,$runs){
     foreach($node->childNodes as $ch){
       if($ch instanceof DOMText){
         $t=trim(preg_replace('/\s+/u',' ',$ch->nodeValue));
-        if($t!=='') $blocks[]=['type'=>'p','runs'=>[['t'=>$t,'b'=>false,'i'=>false]]];
+        if($t!=='') $blocks[]=['type'=>'p','runs'=>[['t'=>$t,'b'=>false,'i'=>false]],'style'=>$inherit];
         continue;
       }
       if(!($ch instanceof DOMElement)) continue;
       $tag=strtolower($ch->tagName);
       if(in_array($tag,['h1','h2','h3','h4','h5','h6','p','blockquote','figcaption','address','pre'],true)){
-        $r=$runs($ch); if($r) $blocks[]=['type'=>$tag,'runs'=>$r,'style'=>dde_style_parse($ch->getAttribute('style'))];
+        $r=$runs($ch); if($r) $blocks[]=['type'=>$tag,'runs'=>$r,'style'=>array_merge($inherit,dde_style_parse($ch->getAttribute('style')))];
       } elseif($tag==='ul'||$tag==='ol'){
         $n=0;
         foreach($ch->childNodes as $li){
           if($li instanceof DOMElement&&strtolower($li->tagName)==='li'){
             $n++; $r=$runs($li);
             array_unshift($r,['t'=>($tag==='ol'?$n.'. ':'• '),'b'=>false,'i'=>false]);
-            $blocks[]=['type'=>'li','runs'=>$r];
+            $blocks[]=['type'=>'li','runs'=>$r,'style'=>array_merge($inherit,dde_style_parse($li->getAttribute('style')))];
           }
         }
       } elseif($tag==='table'){
@@ -6472,7 +6472,8 @@ function dde_html_blocks(string $html):array{
       } elseif($tag==='hr'){
         $blocks[]=['type'=>'hr'];
       } else {
-        $walk($ch);
+        /* Contenedor (div de cabecera, etc.): sus estilos se heredan. */
+        $walk($ch,array_merge($inherit,dde_style_parse($ch->getAttribute('style'))));
       }
     }
   };
@@ -6529,7 +6530,7 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
       if($cols===0) continue;
       $nat=array_fill(0,$cols,0);
       foreach($bl['rows'] as $row) foreach($row['cells'] as $ci=>$cell){
-        $w=0; foreach($cell as $r) $w+=dde_pdf_w(dde_pdf_enc($r['t']),10,$r['b']||$row['head']);
+        $w=0; foreach(($cell['runs']??$cell) as $r) $w+=dde_pdf_w(dde_pdf_enc($r['t']),10,$r['b']||$row['head']);
         $nat[$ci]=max($nat[$ci],$w);
       }
       $sum=array_sum($nat); if($sum<=0) $sum=1;

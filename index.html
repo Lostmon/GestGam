@@ -3387,7 +3387,7 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
   const colSel=ddeColSel('socios'),tplSel=h('select',{},h('option',{value:''},'— '+t('Nueva plantilla')+' —'),...list.filter(r=>r.d.estado==='Activa').map(r=>h('option',{value:String(r.id)},r.d.nombre+' ('+(S.schema[r.d.coleccion]&&S.schema[r.d.coleccion].l||r.d.coleccion)+')')));
   const nombre=h('input',{type:'text'}),orient=h('select',{},['Vertical','Horizontal'].map(v=>h('option',{value:v},v))),ta=h('textarea',{rows:14,style:'width:100%',placeholder:'<h1>{{nombre}}</h1>…'});
   const recSelBox=h('div'),chips=h('div',{}),prev=h('div',{class:'panel'}),visual=h('div',{}),palette=h('div',{class:'tools'}),dirty=h('span',{class:'hint'},'');
-  let curRecSel=null,curVersion=null,dirtyFlag=false,prevTimer=null,mode='visual';
+  let curRecSel=null,curVersion=null,curTplId='',activeBlock=null,dirtyFlag=false,prevTimer=null,mode='visual';
   const setDirty=v=>{dirtyFlag=v;dirty.textContent=v?t('Cambios sin guardar'):' ';};
   const BLOCKS=[
    ['Cabecera corporativa','<div style="background-color:#123a6d;color:#ffffff;padding:12px"><strong>{{org.nombre}}</strong><br>{{org.direccion}} · {{org.nif}}</div>'],
@@ -3406,7 +3406,8 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
     return [...root.childNodes].filter(n=>n.nodeType===1||(n.nodeType===3&&n.textContent.trim())).map(n=>n.nodeType===1?n.outerHTML:'<p>'+n.textContent.trim()+'</p>'); }
   function syncVisual(){ const bl=blocksOf();
     visual.replaceChildren(...bl.map((b,bi)=>{ const ed=h('textarea',{rows:3,style:'width:100%'}); ed.value=b;
-      ed.addEventListener('input',()=>{ const cur=blocksOf(); cur[bi]=ed.value; ta.value=cur.join('\n'); setDirty(true); schedulePreview(); });
+      ed.addEventListener('focus',()=>{activeBlock=ed;});
+      ed.addEventListener('input',()=>{activeBlock=ed; const cur=blocksOf(); cur[bi]=ed.value; ta.value=cur.join('\n'); setDirty(true); schedulePreview(); });
       const btn=(label,fn)=>h('button',{class:'btn sm',type:'button',onclick:()=>{ const cur=blocksOf(); fn(cur); ta.value=cur.join('\n'); setDirty(true); syncVisual(); schedulePreview(); }},label);
       return h('div',{class:'panel'},h('div',{class:'tools'},h('strong',{},t('Bloque')+' '+(bi+1)),
         btn('↑',c=>{if(bi>0)[c[bi-1],c[bi]]=[c[bi],c[bi-1]];}),
@@ -3420,11 +3421,15 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
       [(S.schema[col]&&S.schema[col].l)||col,Object.keys(f)]];
     if(col==='facturas')groups.push([t('Facturación'),['lineas','verifactu_qr','verifactu_leyenda','verifactu_qr_url']]);
     chips.replaceChildren(...groups.map(([g,vars])=>h('div',{},h('strong',{},g),h('div',{class:'tools'},
-      ...vars.map(v=>h('button',{class:'btn sm',type:'button',title:(f[v]&&f[v].l||v)+' · '+(f[v]&&f[v].t||'texto'),onclick:()=>{ const s=ta.selectionStart||ta.value.length,e=ta.selectionEnd||s;
-        ta.value=ta.value.slice(0,s)+'{{'+v+'}}'+ta.value.slice(e); setDirty(true); syncVisual(); schedulePreview(); if(mode==='html')ta.focus(); }},'{{'+v+'}}'))))));
+      ...vars.map(v=>h('button',{class:'btn sm',type:'button',title:(f[v]&&f[v].l||v)+' · '+(f[v]&&f[v].t||'texto'),onclick:()=>{ const target=mode==='visual'?activeBlock:ta;
+        if(!target||!document.contains(target)){toast(t('Selecciona primero un bloque del editor visual'),'err');return;}
+        const s=target.selectionStart??target.value.length,e=target.selectionEnd??s;
+        target.value=target.value.slice(0,s)+'{{'+v+'}}'+target.value.slice(e);
+        target.dispatchEvent(new Event('input',{bubbles:true}));
+        if(mode==='html'){ta.focus();} else {target.focus();target.setSelectionRange(s+v.length+4,s+v.length+4);} }},'{{'+v+'}}'))))));
     try{ curRecSel=await ddePickRecord(col,null); recSelBox.replaceChildren(curRecSel); }catch(e){ curRecSel=null; recSelBox.replaceChildren(); } }
-  async function loadTpl(){ if(dirtyFlag&&!confirm(t('Hay cambios sin guardar. ¿Descartarlos?'))){return;}
-    const id=tplSel.value; if(!id){nombre.value='';ta.value='';colSel.value='socios';orient.value='Vertical';curVersion=null;setDirty(false);await buildChips();syncVisual();return;}
+  async function loadTpl(){ if(dirtyFlag&&!confirm(t('Hay cambios sin guardar. ¿Descartarlos?'))){tplSel.value=curTplId;return;}
+    const id=tplSel.value; curTplId=id; activeBlock=null; if(!id){nombre.value='';ta.value='';colSel.value='socios';orient.value='Vertical';curVersion=null;setDirty(false);await buildChips();syncVisual();return;}
     const r=list.find(x=>String(x.id)===id); if(!r)return; nombre.value=r.d.nombre||''; ta.value=r.d.contenido||''; colSel.value=r.d.coleccion||'socios'; orient.value=r.d.orientacion||'Vertical'; curVersion=r.d.version||1; setDirty(false); await buildChips(); syncVisual(); schedulePreview(); }
   async function doPreview(){ try{ const r=await api('dde_plantilla_preview',{body:{contenido:ta.value,coleccion:colSel.value,registro_id:curRecSel&&curRecSel.value?Number(curRecSel.value):null}});
       const pv=h('iframe',{class:'tpl-preview',sandbox:'',title:t('Vista previa')});
@@ -3434,7 +3439,7 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
     }catch(e){ prev.replaceChildren(h('h3',{},t('Vista previa HTML')),h('p',{class:'err'},e.message)); } }
   function schedulePreview(){ clearTimeout(prevTimer); prevTimer=setTimeout(doPreview,800); }
   async function doSave(){ if(!nombre.value.trim()||!ta.value.trim()){toast(t('Nombre y contenido son obligatorios'),'err');return;}
-    try{ if(tplSel.value){ await api('dde_plantilla_version',{body:{id:Number(tplSel.value),contenido:ta.value,nombre:nombre.value.trim(),orientacion:orient.value,coleccion:colSel.value,version_esperada:curVersion}}); }
+    try{ if(curTplId){ await api('dde_plantilla_version',{body:{id:Number(curTplId),contenido:ta.value,nombre:nombre.value.trim(),orientacion:orient.value,coleccion:colSel.value,version_esperada:curVersion}}); }
       else{ await api('create',{body:{col:'dde_plantillas',d:{nombre:nombre.value.trim(),coleccion:colSel.value,contenido:ta.value,orientacion:orient.value,estado:'Activa',grupo_id:0,version:1}}}); }
       setDirty(false); toast(t('Plantilla guardada'),'ok'); location.hash='#/dde_plantillas'; location.reload();
     }catch(e){toast(e.message,'err');} }

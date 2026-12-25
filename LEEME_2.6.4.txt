@@ -5,6 +5,9 @@ GestGam 2.6.4
 - QR VERI*FACTU en la plantilla de factura por defecto con {{verifactu_qr}} y {{verifactu_leyenda}}: imagen de 35 mm inyectada por el servidor tras sanear, vacia si no es Emitida o VERI*FACTU no esta activo; el PDF tambien lo lleva con leyenda.
 - Preaviso SEPA: un aviso por socio con sus recibos y total; correos enviados tras confirmar la transaccion, con fallos contados en la respuesta. Ajuste sepa_preaviso_dias (0-30, defecto 14) en Ajustes; si no se cumple la antelacion se avisa en respuesta y en la remesa, sin bloquear.
 - Avisos: el filtro usa my_socio(), tambien por email, no solo el vinculo directo.
+- QR VERI*FACTU solo con registro fiscal de alta: sin alta no hay QR ni en HTML ni en PDF.
+- Reintento de preavisos SEPA sin duplicar avisos: reserva atomica enviando, motivo de fallo por aviso y bloqueo en remesas finalizadas.
+- Editor de plantillas: vista previa con permisos, estilos lista blanca, PDF con color, fondo, alineacion, padding y tablas, editor visual por bloques y versionado con control de concurrencia.
 - Sin cambios de esquema: no requiere migracion.
 
 GestGam 2.6.3

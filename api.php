@@ -6412,6 +6412,12 @@ function dde_color_rgb(string $v):?array{
   if(preg_match('/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/',$v,$m)) return [min(255,(int)$m[1])/255,min(255,(int)$m[2])/255,min(255,(int)$m[3])/255];
   return null;
 }
+function dde_px(string $v):float{ return preg_match('/^([0-9.]+)(px|pt|mm)?$/',trim($v),$m)?(float)$m[1]*(($m[2]??'px')==='mm'?2.83:(($m[2]??'px')==='px'?0.75:1)):0; }
+function dde_pad(array $st):array{ $p=[0,0,0,0];
+  if(!empty($st['padding'])){ $v=array_map('dde_px',preg_split('/\s+/',trim($st['padding'])));
+    $p=count($v)===1?[$v[0],$v[0],$v[0],$v[0]]:(count($v)===2?[$v[0],$v[1],$v[0],$v[1]]:array_pad($v,4,0)); }
+  foreach(['padding-top'=>0,'padding-right'=>1,'padding-bottom'=>2,'padding-left'=>3] as $k=>$i) if(isset($st[$k])) $p[$i]=dde_px($st[$k]);
+  return $p; }
 function dde_html_blocks(string $html):array{
   $doc=new DOMDocument('1.0','UTF-8');
   $prev=libxml_use_internal_errors(true);
@@ -6542,7 +6548,7 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
         foreach($row['cells'] as $ci=>$cell){
           $runs=$cell['runs']??$cell;
           if($row['head']) foreach($runs as $ri=>$r) $runs[$ri]['b']=true;
-          $ls=dde_pdf_lines($runs,10,$widths[$ci]-8);
+          $cp=dde_pad($cell['style']??[]); $ls=dde_pdf_lines($runs,10,max(20,$widths[$ci]-8-$cp[1]-$cp[3]));
           $cellLines[$ci]=$ls; $maxLines=max($maxLines,count($ls));
         }
         $rowH=$maxLines*13+6;
@@ -6554,9 +6560,15 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
           if($bg) $ops.=number_format($bg[0],3,'.','').' '.number_format($bg[1],3,'.','').' '.number_format($bg[2],3,'.','').' rg '.$x.' '.number_format($y-$rowH+4,1,'.','').' '.number_format($widths[$ci],1,'.','').' '.number_format($rowH,1,'.','')." re f 0 g\n";
           $fg=isset($cst['color'])?dde_color_rgb($cst['color']):null;
           if($fg) $ops.=number_format($fg[0],3,'.','').' '.number_format($fg[1],3,'.','').' '.number_format($fg[2],3,'.','')." rg\n";
-          $ly=$y-13;
-          foreach($ls as $line){ $text($x+4,$ly,$line,10); $ly-=13; }
+          $cp=dde_pad($cst); $ly=$y-13-$cp[0];
+          foreach($ls as $line){ $lw=0; foreach($line as $r) $lw+=$r['w'];
+            $ax=$x+4+$cp[3];
+            if(($cst['text-align']??'')==='center') $ax=$x+max(0,($widths[$ci]-$lw)/2);
+            elseif(($cst['text-align']??'')==='right') $ax=$x+max(0,$widths[$ci]-$lw-4-$cp[1]);
+            $text($ax,$ly,$line,10); $ly-=13; }
+          $ops.='0.85 g 0.5 w '.number_format($x,1,'.','').' '.number_format($y+4,1,'.','').' m '.number_format($x,1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 g\n";
           if($fg) $ops.="0 g\n";
+    $y-=$bp[0]+$bp[2]+(isset($st['margin-bottom'])?dde_px($st['margin-bottom']):0);
           $x+=$widths[$ci];
         }
         $ops.='0.85 g 0.5 w '.$M.' '.number_format($y-$rowH+4,1,'.','').' m '.number_format($M+array_sum($widths),1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 g\n";
@@ -6574,9 +6586,9 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
     $st=$bl['style']??[];
     if(!empty($st['font-size'])&&preg_match('/^([0-9.]+)(px|pt)?$/',$st['font-size'],$m)) $size=max(7,min(36,(float)$m[1]*(($m[2]??'pt')==='px'?0.75:1)));
     if(($st['font-weight']??'')==='bold'||(int)($st['font-weight']??0)>=600) foreach($runs as $ri=>$r) $runs[$ri]['b']=true;
-    $lines=dde_pdf_lines($runs,$size,$maxW-$indent);
+    $bp=dde_pad($st); $lines=dde_pdf_lines($runs,$size,$maxW-$indent-$bp[1]-$bp[3]);
     $lh=$size*1.35;
-    $y-=$before;
+    $y-=$before+(isset($st['margin-top'])?dde_px($st['margin-top']):0);
     $bg=isset($st['background-color'])?dde_color_rgb($st['background-color']):null;
     if($bg) $ops.=number_format($bg[0],3,'.','').' '.number_format($bg[1],3,'.','').' '.number_format($bg[2],3,'.','').' rg '.$M.' '.number_format($y-count($lines)*$lh-4,1,'.','').' '.number_format($maxW,1,'.','').' '.number_format(count($lines)*$lh+8,1,'.','')." re f 0 g\n";
     $fg=isset($st['color'])?dde_color_rgb($st['color']):null;
@@ -6585,7 +6597,7 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
       if($y-$lh<$bottom) $newPage();
       $y-=$lh;
       $lw=0; foreach($line as $r) $lw+=$r['w'];
-      $ax=$M+$indent;
+      $ax=$M+$indent+$bp[3];
       if(($st['text-align']??'')==='center') $ax=$M+max(0,($maxW-$lw)/2);
       elseif(($st['text-align']??'')==='right') $ax=$M+max(0,$maxW-$lw);
       $text($ax,$y+$size*0.35,$line,$size);

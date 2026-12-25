@@ -3387,7 +3387,7 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
   const colSel=ddeColSel('socios'),tplSel=h('select',{},h('option',{value:''},'— '+t('Nueva plantilla')+' —'),...list.filter(r=>r.d.estado==='Activa').map(r=>h('option',{value:String(r.id)},r.d.nombre+' ('+(S.schema[r.d.coleccion]&&S.schema[r.d.coleccion].l||r.d.coleccion)+')')));
   const nombre=h('input',{type:'text'}),orient=h('select',{},['Vertical','Horizontal'].map(v=>h('option',{value:v},v))),ta=h('textarea',{rows:14,style:'width:100%',placeholder:'<h1>{{nombre}}</h1>…'});
   const recSelBox=h('div'),chips=h('div',{}),prev=h('div',{class:'panel'}),visual=h('div',{}),palette=h('div',{class:'tools'}),dirty=h('span',{class:'hint'},'');
-  let curRecSel=null,curVersion=null,curTplId='',activeBlock=null,dirtyFlag=false,prevTimer=null,mode='visual';
+  let curRecSel=null,curVersion=null,curTplId='',activeBlock=null,activeIdx=-1,dirtyFlag=false,prevTimer=null,mode='visual';
   const setDirty=v=>{dirtyFlag=v;dirty.textContent=v?t('Cambios sin guardar'):' ';};
   const BLOCKS=[
    ['Cabecera corporativa','<div style="background-color:#123a6d;color:#ffffff;padding:12px"><strong>{{org.nombre}}</strong><br>{{org.direccion}} · {{org.nif}}</div>'],
@@ -3406,14 +3406,15 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
     return [...root.childNodes].filter(n=>n.nodeType===1||(n.nodeType===3&&n.textContent.trim())).map(n=>n.nodeType===1?n.outerHTML:'<p>'+n.textContent.trim()+'</p>'); }
   function syncVisual(){ const bl=blocksOf();
     visual.replaceChildren(...bl.map((b,bi)=>{ const ed=h('textarea',{rows:3,style:'width:100%'}); ed.value=b;
-      ed.addEventListener('focus',()=>{activeBlock=ed;});
-      ed.addEventListener('input',()=>{activeBlock=ed; const cur=blocksOf(); cur[bi]=ed.value; ta.value=cur.join('\n'); setDirty(true); schedulePreview(); });
+      ed.addEventListener('focus',()=>{activeBlock=ed;activeIdx=bi;});
+      ed.addEventListener('input',()=>{activeBlock=ed;activeIdx=bi; const cur=blocksOf(); cur[bi]=ed.value; ta.value=cur.join('\n'); setDirty(true); schedulePreview(); });
       const btn=(label,fn)=>h('button',{class:'btn sm',type:'button',onclick:()=>{ const cur=blocksOf(); fn(cur); ta.value=cur.join('\n'); setDirty(true); syncVisual(); schedulePreview(); }},label);
       return h('div',{class:'panel'},h('div',{class:'tools'},h('strong',{},t('Bloque')+' '+(bi+1)),
         btn('↑',c=>{if(bi>0)[c[bi-1],c[bi]]=[c[bi],c[bi-1]];}),
         btn('↓',c=>{if(bi<c.length-1)[c[bi+1],c[bi]]=[c[bi],c[bi+1]];}),
         btn(t('Duplicar'),c=>c.splice(bi+1,0,c[bi])),
         btn(t('Eliminar'),c=>c.splice(bi,1))),ed); }));
+    if(activeIdx>=0){ const eds=visual.querySelectorAll('textarea'); if(eds[activeIdx])activeBlock=eds[activeIdx]; }
     if(!bl.length)visual.replaceChildren(h('p',{class:'muted'},t('Sin bloques: añade uno desde la paleta o escribe en modo HTML.'))); }
   palette.replaceChildren(...BLOCKS.map(([label,html])=>h('button',{class:'btn sm',type:'button',onclick:()=>{ ta.value=(ta.value?ta.value+'\n':'')+html; setDirty(true); syncVisual(); schedulePreview(); }},'+ '+t(label))));
   async function buildChips(){ const col=colSel.value; const f=(S.schema[col]&&S.schema[col].f)||{};

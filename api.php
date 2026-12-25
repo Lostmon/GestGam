@@ -6567,8 +6567,8 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
             if(($cst['text-align']??'')==='center') $ax=$x+max(0,($widths[$ci]-$lw)/2);
             elseif(($cst['text-align']??'')==='right') $ax=$x+max(0,$widths[$ci]-$lw-4-$cp[1]);
             $text($ax,$ly,$line,10); $ly-=13; }
-          $ops.='0.85 g 0.5 w '.number_format($x,1,'.','').' '.number_format($y+4,1,'.','').' m '.number_format($x,1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 g\n";
           if($fg) $ops.="0 g\n";
+          $ops.='0.85 G 0.5 w '.number_format($x,1,'.','').' '.number_format($y+4,1,'.','').' m '.number_format($x,1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 G\n";
           $x+=$widths[$ci];
         }
         $ops.='0.85 g 0.5 w '.$M.' '.number_format($y-$rowH+4,1,'.','').' m '.number_format($M+array_sum($widths),1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 g\n";

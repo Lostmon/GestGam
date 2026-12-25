@@ -6529,7 +6529,7 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
     $type=$bl['type'];
     if($type==='hr'){
       if($y-18<$bottom) $newPage();
-      $y-=8; $ops.='0.75 g 0.6 w '.$M.' '.number_format($y,1,'.','').' m '.number_format($PW-$M,1,'.','').' '.number_format($y,1,'.','')." l S 0 g\n"; $y-=10; continue;
+      $y-=8; $ops.='0.75 G 0.6 w '.$M.' '.number_format($y,1,'.','').' m '.number_format($PW-$M,1,'.','').' '.number_format($y,1,'.','')." l S 0 G\n"; $y-=10; continue;
     }
     if($type==='table'){
       $cols=0; foreach($bl['rows'] as $row) $cols=max($cols,count($row['cells']));
@@ -6571,7 +6571,7 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
           $ops.='0.85 G 0.5 w '.number_format($x,1,'.','').' '.number_format($y+4,1,'.','').' m '.number_format($x,1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 G\n";
           $x+=$widths[$ci];
         }
-        $ops.='0.85 g 0.5 w '.$M.' '.number_format($y-$rowH+4,1,'.','').' m '.number_format($M+array_sum($widths),1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 g\n";
+        $ops.='0.85 G 0.5 w '.$M.' '.number_format($y-$rowH+4,1,'.','').' m '.number_format($M+array_sum($widths),1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 G\n";
         $y-=$rowH;
       }
       $y-=8; continue;
@@ -6929,6 +6929,29 @@ function a_dde_generar(array $in,array $u){
   $id=0; tx(function() use($tpl,$col,$rid,$html,$u,&$id){ $id=insert_rec('dde_documentos',['plantilla_nombre'=>(string)($tpl['data']['nombre']??''),'coleccion'=>$col,'registro_id'=>$rid,'contenido'=>$html,'orientacion'=>(string)($tpl['data']['orientacion']??'Vertical'),'generado_por'=>(string)($u['email']??''),'fecha'=>date('Y-m-d')],(int)($u['id']??0)); audit('dde_generar','dde_documentos',$id,['plantilla'=>(int)$tpl['id'],'registro'=>$rid],$u); });
   return ['id'=>$id,'html'=>$html,'vacias'=>$vacias];
 }
+function a_dde_documento_regenerar(array $in,array $u){
+  need($u,PRIV);
+  $id=(int)($in['id']??0); $doc=rec_get('dde_documentos',$id); if(!$doc) fail('Documento no encontrado',404);
+  $col=(string)($doc['data']['coleccion']??''); if(!in_array($col,DDE_COLS,true)) fail('Colección no válida',422);
+  $rid=(int)($doc['data']['registro_id']??0); $rec=$rid?rec_get($col,$rid):null;
+  if(!$rec) fail('El registro de este documento ya no existe',404);
+  if(!can_see($col,$rec,$u,read_scope($col,$u))) fail('No tienes acceso a este registro',403);
+  $tid=(int)($in['plantilla_id']??0); $tpl=null;
+  if($tid){ $tpl=rec_get('dde_plantillas',$tid); if(!$tpl) fail('Plantilla no encontrada',404); }
+  else foreach(rec_all('dde_plantillas') as $r)
+    if(($r['data']['estado']??'')==='Activa'&&($r['data']['coleccion']??'')===$col&&($r['data']['nombre']??'')===($doc['data']['plantilla_nombre']??'')){$tpl=$r;break;}
+  if(!$tpl) fail('No hay plantilla activa con ese nombre: elige otra plantilla',422);
+  if(($tpl['data']['coleccion']??'')!==$col) fail('La plantilla no es de la colección del documento',422);
+  $ctx=dde_ctx($col,$rid); $vacias=[]; $html=dde_render((string)($tpl['data']['contenido']??''),$ctx,$vacias);
+  tx(function() use($id,$doc,$tpl,$html,$u){
+    $d=$doc['data']; $d['plantilla_nombre']=(string)($tpl['data']['nombre']??''); $d['contenido']=$html;
+    $d['orientacion']=(string)($tpl['data']['orientacion']??'Vertical');
+    $d['generado_por']=(string)($u['email']??''); $d['fecha']=date('Y-m-d');
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_documentos',$id]);
+    audit('dde_documento_regenerar','dde_documentos',$id,['plantilla'=>(int)$tpl['id']],$u);
+  });
+  return ['id'=>$id,'html'=>$html,'vacias'=>$vacias];
+}
 function a_dde_plantilla_version(array $in,array $u){
   need($u,PRIV);
   $id=(int)($in['id']??0);
@@ -7022,7 +7045,7 @@ function routes():array{
   return [
   'login'=>['a_login','POST',false],'logout'=>['a_logout','POST',false],'set_password'=>['a_set_password','POST',false],'request_password_reset'=>['a_request_password_reset','POST',false],'public'=>['a_public','GET',false],
   'me'=>['a_me','GET',true],'schema'=>['a_schema','GET',true],
-   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'dde_documento_pdf'=>['a_dde_documento_pdf','GET',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
+   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'dde_documento_regenerar'=>['a_dde_documento_regenerar','POST',true],'dde_documento_pdf'=>['a_dde_documento_pdf','GET',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
    'change_password'=>['a_change_password','POST',true],
   '2fa_setup'=>['a_2fa_setup','POST',true],'2fa_verify'=>['a_2fa_verify','POST',true],'2fa_disable'=>['a_2fa_disable','POST',true],
   'sessions'=>['a_sessions','GET',true],'session_revoke'=>['a_session_revoke','POST',true],

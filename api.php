@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.6.4 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.6.5 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.6.4';
+const GG_VERSION='2.6.5';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -570,6 +570,15 @@ function schema():array{
      'estado'=>$en('Estado',['Previsto','Confirmado'],'Confirmado',1)],
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
      'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','factura','factura_id','proveedor','vencimiento','metodo','cuenta_id','subv_partida_id','importe_imputado','notas','estado']],
+  'subv_imputaciones'=>['l'=>'Imputaciones a subvenciones','title'=>['importe'],'f'=>[
+      'gasto_id'=>$ref('Gasto','economia',1),
+      'subvencion_id'=>$ref('Subvención','subvenciones',1),
+      'subv_partida_id'=>$ref('Partida','subv_partidas'),
+      'importe'=>$n('Importe imputado (€)',0,10000000,1),
+      'notas'=>$x('Notas',500)],
+      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
+      'cf'=>['gasto_id','subvencion_id','subv_partida_id','importe','notas'],
+      'uf'=>['gasto_id','subvencion_id','subv_partida_id','importe','notas']],
   'presupuestos'=>['l'=>'Presupuestos','title'=>['categoria','anio'],'f'=>[
       'anio'=>$i('Año',2000,2100,1),
       'categoria'=>$s('Categoría',60,1),
@@ -2734,6 +2743,7 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
   case 'economia':
      /* 2.6.5 auditoría subvenciones: imputación coherente al crear y al editar. */
      $imp=(float)($d['importe_imputado']??0);
+     if(($d['tipo']??'')!=='Gasto'&&($imp>0||!empty($d['subv_partida_id']))) fail('Solo un gasto puede imputarse a una subvención; un ingreso solo puede vincularse como cobro',422);
      if($imp<0) fail('El importe imputado no puede ser negativo',422);
      if($imp>0&&(empty($d['subvencion_id'])&&empty($d['subv_partida_id']))) fail('El importe imputado necesita una subvención o una partida',422);
      if($imp>(float)($d['importe']??0)+0.005) fail('El importe imputado no puede superar el importe del gasto',422);
@@ -2747,6 +2757,16 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
      if(!empty($d['socio_id'])&&!rec_get('socios',(int)$d['socio_id'])) fail('Socio no encontrado',404);
      if(!empty($d['grupo_id'])&&!rec_get('grupos',(int)$d['grupo_id'])) fail('Grupo no encontrado',404);
      if(!empty($d['grupo_id'])&&!empty($d['actividad_id'])){ $a=rec_get('actividades',(int)$d['actividad_id']); if($a&&!in_array((int)$d['grupo_id'],array_map('intval',(array)($a['data']['grupos']??[])),true)) fail('El grupo no pertenece a la actividad',422); }
+     break;
+   case 'subv_imputaciones':
+     $g=rec_get('economia',(int)($d['gasto_id']??0)); if(!$g||($g['data']['tipo']??'')!=='Gasto') fail('La imputación necesita un gasto',422);
+     if((float)($d['importe']??0)<=0) fail('El importe imputado debe ser positivo',422);
+     if(!empty($d['subv_partida_id'])){ $p=rec_get('subv_partidas',(int)$d['subv_partida_id']); if(!$p) fail('Partida no encontrada',404);
+       if((int)($p['data']['subvencion_id']??0)!==(int)($d['subvencion_id']??0)) fail('La partida pertenece a otra subvención',422); }
+     $suma=(float)$d['importe'];
+     foreach(rec_all('subv_imputaciones') as $x){ if($id!==null&&(int)$x['id']===$id) continue;
+       if((int)($x['data']['gasto_id']??0)===(int)$d['gasto_id']) $suma+=(float)($x['data']['importe']??0); }
+     if($suma>(float)($g['data']['importe']??0)+0.005) fail('La suma de imputaciones supera el importe del gasto',422);
      break;
    case 'proyectos':
      /* 2.1.5: mismo día de inicio y fin permitido (un proyecto de un día es válido). */
@@ -6292,7 +6312,7 @@ function dde_ctx(string $col,?int $id):array{
       $trs=''; foreach(rec_all('economia') as $m){ $md=$m['data'];
         if(($md['tipo']??'')!=='Gasto'||($md['estado']??'')!=='Confirmado') continue;
         if((int)($md['subvencion_id']??0)!==$id&&!isset($pids[(int)($md['subv_partida_id']??0)])) continue;
-        $imp=(float)($md['importe_imputado']??0); $imp=$imp>0?min($imp,(float)($md['importe']??0)):(float)($md['importe']??0);
+        $imp=subv_imp($md);
         $trs.='<tr><td>'.htmlspecialchars((string)($md['fecha']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.htmlspecialchars((string)($md['concepto']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.htmlspecialchars((string)($md['proveedor']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.htmlspecialchars($pids[(int)($md['subv_partida_id']??0)]??'',ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.number_format((float)($md['importe']??0),2,',','.').'</td><td>'.number_format($imp,2,',','.').'</td></tr>'; }
       $ctx['gastos_tabla']=$trs===''?'<p>Sin gastos imputados.</p>':'<table><thead><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th>Partida</th><th>Importe (€)</th><th>Imputado (€)</th></tr></thead><tbody>'.$trs.'</tbody></table>';
     }
@@ -6955,6 +6975,11 @@ function a_dde_plantilla_preview(array $in,array $u){
   $vacias=[]; $html=dde_render((string)($in['contenido']??''),$ctx,$vacias);
   return ['html'=>$html,'vacias'=>$vacias];
 }
+function subv_imp(array $d):float{
+  /* Ausente/vacío = gasto completo (compatibilidad); 0 explícito = imputación nula. */
+  if(!array_key_exists('importe_imputado',$d)||$d['importe_imputado']===null||$d['importe_imputado']==='') return (float)($d['importe']??0);
+  return min(max(0.0,(float)$d['importe_imputado']),(float)($d['importe']??0));
+}
 function a_subvencion_resumen(array $in,array $u){
   need($u,PRIV);
   $sid=(int)($in['id']??0); $sub=rec_get('subvenciones',$sid); if(!$sub) fail('Subvención no encontrada',404);
@@ -6964,13 +6989,22 @@ function a_subvencion_resumen(array $in,array $u){
     $partidas[]=['id'=>(int)$r['id'],'concepto'=>(string)($r['data']['concepto']??''),
       'previsto'=>(float)($r['data']['importe_previsto']??0),'justificado'=>0.0];
   }
-  $total=0.0; $n=0; $sinFactura=0; $fueraPlazo=0; $sinFecha=0;
+  $total=0.0; $n=0; $sinFactura=0; $fueraPlazo=0; $sinFecha=0; $cobrado=0.0;
+  $conImp=[]; foreach(rec_all('subv_imputaciones') as $x) $conImp[(int)($x['data']['gasto_id']??0)]=true;
+  foreach(rec_all('economia') as $m){ $d=$m['data'];
+    if(($d['tipo']??'')==='Ingreso'&&($d['estado']??'')==='Confirmado'&&(int)($d['subvencion_id']??0)===$sid) $cobrado+=(float)($d['importe']??0); }
+  foreach(rec_all('subv_imputaciones') as $x){ $xd=$x['data'];
+    if((int)($xd['subvencion_id']??0)!==$sid) continue;
+    $g=rec_get('economia',(int)($xd['gasto_id']??0)); if(!$g||($g['data']['estado']??'')!=='Confirmado') continue;
+    $total+=(float)($xd['importe']??0);
+    foreach($partidas as $k=>$p) if($p['id']===(int)($xd['subv_partida_id']??0)) $partidas[$k]['justificado']+=(float)($xd['importe']??0); }
   $desde=(string)($sub['data']['ejecucion_desde']??''); $hasta=(string)($sub['data']['ejecucion_hasta']??'');
   foreach(rec_all('economia') as $m){ $d=$m['data'];
     if(($d['tipo']??'')!=='Gasto'||($d['estado']??'')!=='Confirmado') continue;
     $pid=(int)($d['subv_partida_id']??0);
+    if(isset($conImp[(int)$m['id']])) continue;
     if((int)($d['subvencion_id']??0)!==$sid&&!isset($pids[$pid])) continue;
-    $imp=(float)($d['importe_imputado']??0); $imp=$imp>0?min($imp,(float)($d['importe']??0)):(float)($d['importe']??0);
+    $imp=subv_imp($d);
     $total+=$imp; $n++;
     if(empty($d['factura'])&&empty($d['factura_id'])) $sinFactura++;
     $f=(string)($d['fecha']??'');
@@ -6978,7 +7012,7 @@ function a_subvencion_resumen(array $in,array $u){
     foreach($partidas as $k=>$p) if($p['id']===$pid) $partidas[$k]['justificado']+=$imp;
   }
   return ['concedido'=>(float)($sub['data']['importe_concedido']??0),'justificado'=>$total,
-    'pendiente'=>max(0,(float)($sub['data']['importe_concedido']??0)-$total),
+    'pendiente'=>max(0,(float)($sub['data']['importe_concedido']??0)-$total),'cobrado'=>$cobrado,'pendiente_cobro'=>max(0,(float)($sub['data']['importe_concedido']??0)-$cobrado),
     'gastos'=>$n,'sin_factura'=>$sinFactura,'fuera_plazo'=>$fueraPlazo,'sin_fecha'=>$sinFecha,'partidas'=>$partidas];
 }
 function a_dde_generar(array $in,array $u){

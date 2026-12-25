@@ -663,8 +663,8 @@ function schema():array{
       'importe_justificado'=>$n('Importe justificado (€)',0,10000000),
       'notas'=>$x('Notas',500)],
       'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
-      'cf'=>['subvencion_id','concepto','importe_previsto','importe_justificado','notas'],
-      'uf'=>['subvencion_id','concepto','importe_previsto','importe_justificado','notas']],
+      'cf'=>['subvencion_id','concepto','importe_previsto','notas'],
+      'uf'=>['subvencion_id','concepto','importe_previsto','notas']],
 'campanas'=>['l'=>'Campañas','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',120,1),'descripcion'=>$x('Descripción',800),'objetivo_eur'=>$n('Objetivo (€)',0,10000000),
      'inicio'=>$d('Inicio'),'fin'=>$d('Fin'),'estado'=>$en('Estado',['Planificada','Activa','Cerrada'],'Planificada',1)],
      'r'=>P('all','all','auth','auth','auth'),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
@@ -7015,6 +7015,11 @@ function a_subvencion_resumen(array $in,array $u){
     'pendiente'=>max(0,(float)($sub['data']['importe_concedido']??0)-$total),'cobrado'=>$cobrado,'pendiente_cobro'=>max(0,(float)($sub['data']['importe_concedido']??0)-$cobrado),
     'gastos'=>$n,'sin_factura'=>$sinFactura,'fuera_plazo'=>$fueraPlazo,'sin_fecha'=>$sinFecha,'partidas'=>$partidas];
 }
+function a_subvenciones_resumen(array $in,array $u){
+  need($u,PRIV); $out=[];
+  foreach(rec_all('subvenciones') as $s) $out[(int)$s['id']]=a_subvencion_resumen(['id'=>(int)$s['id']],$u);
+  return ['resumenes'=>$out];
+}
 function a_dde_generar(array $in,array $u){
   need($u,PRIV);
   $tid=(int)($in['plantilla_id']??0); $tpl=rec_get('dde_plantillas',$tid); if(!$tpl) fail('Plantilla no encontrada',404);
@@ -7151,7 +7156,7 @@ function routes():array{
   return [
   'login'=>['a_login','POST',false],'logout'=>['a_logout','POST',false],'set_password'=>['a_set_password','POST',false],'request_password_reset'=>['a_request_password_reset','POST',false],'public'=>['a_public','GET',false],
   'me'=>['a_me','GET',true],'schema'=>['a_schema','GET',true],
-   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'subvencion_resumen'=>['a_subvencion_resumen','POST',true],'dde_documento_regenerar'=>['a_dde_documento_regenerar','POST',true],'dde_documento_pdf'=>['a_dde_documento_pdf','GET',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
+   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'subvencion_resumen'=>['a_subvencion_resumen','POST',true],'subvenciones_resumen'=>['a_subvenciones_resumen','POST',true],'dde_documento_regenerar'=>['a_dde_documento_regenerar','POST',true],'dde_documento_pdf'=>['a_dde_documento_pdf','GET',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
    'change_password'=>['a_change_password','POST',true],
   '2fa_setup'=>['a_2fa_setup','POST',true],'2fa_verify'=>['a_2fa_verify','POST',true],'2fa_disable'=>['a_2fa_disable','POST',true],
   'sessions'=>['a_sessions','GET',true],'session_revoke'=>['a_session_revoke','POST',true],

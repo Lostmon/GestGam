@@ -1871,13 +1871,11 @@ async function subvencionesBox(campo,id,titulo){
   }catch(e){list.replaceChildren(h('div',{class:'panel err'},e.message));}
   return h('div',{},h('h3',{},titulo),list);
 }
-async function subvImputado(m){ const v=Number(m.d.importe_imputado); return v>0?Math.min(v,Number(m.d.importe||0)):Number(m.d.importe||0); }
 async function subvGastos(sid){
+  /* Solo partidas para pintar la tabla; el justificado lo calcula
+     siempre el servidor (subvencion_resumen), nunca el cliente. */
   const partidas=(await api('list',{params:{col:'subv_partidas',limit:500}})).rows.filter(x=>Number(x.d.subvencion_id)===sid);
-  const pids=new Set(partidas.map(x=>Number(x.id)));
-  const movs=(await api('list',{params:{col:'economia',limit:500}})).rows
-    .filter(m=>m.d.tipo==='Gasto'&&m.d.estado==='Confirmado'&&(Number(m.d.subvencion_id)===sid||pids.has(Number(m.d.subv_partida_id))));
-  return {partidas,movs,total:movs.reduce((a,m)=>a+subvImputado(m),0)};
+  return {partidas};
 }
 async function justificacionBox(sid){
   const box=h('div');let conc=0,just=0;
@@ -2703,8 +2701,8 @@ SCREENS.justificacion=async()=>{
   const box=h('div');
   async function render(){
     try{
-      const [sr,pr]=await Promise.all([api('list',{params:{col:'subvenciones',limit:500}}),api('list',{params:{col:'subv_partidas',limit:500}})]);
-      const just={}; pr.rows.forEach(p=>{ just[Number(p.d.subvencion_id)]=(just[Number(p.d.subvencion_id)]||0)+Number(p.d.importe_justificado||0); });
+      const sr=await api('list',{params:{col:'subvenciones',limit:500}});
+      const just={}; try{ const rr=await api('subvenciones_resumen',{body:{}}); Object.entries(rr.resumenes||{}).forEach(([k,v])=>just[Number(k)]=v.justificado); }catch(e){}
       const hoy=today();
       const filas=sr.rows.map(s=>{ const d=s.d; const j=just[Number(s.id)]||0; const conc=Number(d.importe_concedido||0); const dias=d.fecha_limite?Math.floor((new Date(d.fecha_limite)-new Date(hoy))/86400000):null; return {s,d,j,conc,dias,pct:conc>0?Math.round(j/conc*100):0}; });
       const pend=filas.filter(f=>!['Justificada','Denegada'].includes(f.d.estado));

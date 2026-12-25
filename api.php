@@ -1,7 +1,7 @@
 <?php
 /* BojosXtu GestGam 2.6.6 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
- * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
+ * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo, dom. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
  */
 /* ÍNDICE (líneas aproximadas; cada sección empieza con un banner
@@ -2752,6 +2752,10 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
        if(!empty($d['subvencion_id'])&&(int)$d['subvencion_id']!==$ps) fail('La partida pertenece a otra subvención',422);
        if(empty($d['subvencion_id'])) $d['subvencion_id']=$ps; }
      if(!empty($d['subvencion_id'])&&!rec_get('subvenciones',(int)$d['subvencion_id'])) fail('Subvención no encontrada',404);
+     if($id!==null){ $sumaImp=0.0; $hayImp=false;
+       foreach(rec_all('subv_imputaciones') as $x) if((int)($x['data']['gasto_id']??0)===$id){ $hayImp=true; $sumaImp+=(float)($x['data']['importe']??0); }
+       if($hayImp&&($d['tipo']??'')!=='Gasto') fail('Un movimiento con imputaciones a subvenciones no puede convertirse en ingreso',422);
+       if($sumaImp>(float)($d['importe']??0)+0.005) fail('La suma de imputaciones supera el importe del gasto',422); }
      if(!empty($d['voluntario_id'])&&($d['tipo']??'')!=='Gasto') fail('El voluntario solo se puede asignar a un gasto',422);
      if(!empty($d['actividad_id'])&&!rec_get('actividades',(int)$d['actividad_id'])) fail('Actividad no encontrada',404);
      if(!empty($d['socio_id'])&&!rec_get('socios',(int)$d['socio_id'])) fail('Socio no encontrado',404);
@@ -6995,7 +6999,7 @@ function a_subvencion_resumen(array $in,array $u){
     if(($d['tipo']??'')==='Ingreso'&&($d['estado']??'')==='Confirmado'&&(int)($d['subvencion_id']??0)===$sid) $cobrado+=(float)($d['importe']??0); }
   foreach(rec_all('subv_imputaciones') as $x){ $xd=$x['data'];
     if((int)($xd['subvencion_id']??0)!==$sid) continue;
-    $g=rec_get('economia',(int)($xd['gasto_id']??0)); if(!$g||($g['data']['estado']??'')!=='Confirmado') continue;
+    $g=rec_get('economia',(int)($xd['gasto_id']??0)); if(!$g||($g['data']['tipo']??'')!=='Gasto'||($g['data']['estado']??'')!=='Confirmado') continue;
     $total+=(float)($xd['importe']??0);
     foreach($partidas as $k=>$p) if($p['id']===(int)($xd['subv_partida_id']??0)) $partidas[$k]['justificado']+=(float)($xd['importe']??0); }
   $desde=(string)($sub['data']['ejecucion_desde']??''); $hasta=(string)($sub['data']['ejecucion_hasta']??'');
@@ -7029,11 +7033,11 @@ function a_subvenciones_resumen(array $in,array $u){
     $partSub[(int)$r['id']]=$sid; $partIdx[(int)$r['id']]=count($out[$sid]['partidas']);
     $out[$sid]['partidas'][]=['id'=>(int)$r['id'],'concepto'=>(string)($r['data']['concepto']??''),
       'previsto'=>(float)($r['data']['importe_previsto']??0),'justificado'=>0.0]; }
-  $eco=[]; foreach(rec_all('economia') as $m) $eco[(int)$m['id']]=$m['data'];
+  $eco=[]; foreach(rec_all('economia') as $m) $eco[(int)$m['id']]=$m['data']; $huerfanas=0;
   $conImp=[];
   foreach(rec_all('subv_imputaciones') as $x){ $xd=$x['data']; $gid=(int)($xd['gasto_id']??0); $conImp[$gid]=true;
-    $sid=(int)($xd['subvencion_id']??0); if(!isset($out[$sid])) continue;
-    $g=$eco[$gid]??null; if(!$g||($g['estado']??'')!=='Confirmado') continue;
+    $sid=(int)($xd['subvencion_id']??0); if(!isset($out[$sid])){ $huerfanas++; continue; }
+    $g=$eco[$gid]??null; if(!$g||($g['tipo']??'')!=='Gasto'||($g['estado']??'')!=='Confirmado') continue;
     $out[$sid]['justificado']+=(float)($xd['importe']??0);
     $pid=(int)($xd['subv_partida_id']??0);
     if(isset($partIdx[$pid])&&($partSub[$pid]??0)===$sid) $out[$sid]['partidas'][$partIdx[$pid]]['justificado']+=(float)($xd['importe']??0); }
@@ -7054,7 +7058,7 @@ function a_subvenciones_resumen(array $in,array $u){
   foreach($out as $sid=>$r){ $out[$sid]['pendiente']=max(0,$r['concedido']-$r['justificado']);
     $out[$sid]['pendiente_cobro']=max(0,$r['concedido']-$r['cobrado']);
     unset($out[$sid]['_desde'],$out[$sid]['_hasta']); }
-  return ['resumenes'=>$out];
+  return ['resumenes'=>$out,'imputaciones_huerfanas'=>$huerfanas];
 }
 function a_dde_generar(array $in,array $u){
   need($u,PRIV);

@@ -2,7 +2,7 @@ GestGam 2.6.6
 =============
 
 - Cierre de 2.6.5 (commit 9dd0956): subvenciones con una sola cuenta en servidor, resumen de todas en una llamada (subvenciones_resumen), campo manual importe_justificado fuera de formularios, imputaciones entre varias subvenciones e ingresos como cobro.
-- Apertura de 2.6.6 sin cambios funcionales todavia.
+- 2.6.6: resumen conjunto en una pasada, error visible en el listado, integridad transversal de imputaciones (revalidacion al cambiar el gasto, no convertir en ingreso un gasto imputado, aviso de imputaciones huerfanas).
 
 GestGam 2.6.5
 =============

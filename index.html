@@ -2526,6 +2526,7 @@ function extras(col,r,reload){
   if(col==='mensajes'&&!d.leido&&String(d.para_email||'').toLowerCase()===me)act('Leído',()=>patch({leido:true}));
   if(col==='remesas'&&P){ if(!d.sepa_preavisada&&!['Cobrada','Devuelta','Anulada'].includes(d.estado))act(t('Enviar preaviso'),async()=>{const res=await api('sepa_preaviso',{body:{id:r.id}});if(res.aviso)toast(res.aviso,'err');else toast(t('Preaviso enviado: ')+res.avisos+' aviso(s), '+res.emails+' email(s)','ok');},'');
     if(d.sepa_preavisada)b.push(h('span',{class:'hint'},t('Preavisada el ')+d.sepa_preavisada+(d.sepa_preaviso_aviso?' · '+d.sepa_preaviso_aviso:'')));
+    if(d.sepa_preavisada)act(t('Reintentar correos'),async()=>{const res=await api('sepa_preaviso_reintentar',{body:{id:r.id}});toast(t('Correos reintentados: ')+res.emails+' enviado(s), '+res.emails_fallidos+' fallido(s)',res.emails_fallidos?'err':'ok');},'');
     if(d.estado==='Generada')act('Marcar como enviada',()=>api('remesa_sepa_enviado',{body:{id:r.id}}),'pri');
     if(d.estado==='Enviada')act('Marcar cobrada',()=>api('remesa_cobrar',{body:{id:r.id}}),'pri'); if(d.estado==='Preparada')act('Cobro manual',()=>{const motivo=prompt(t('Cobro manual: indica el motivo (confirmación del banco, extracto, incidencia):'));if(!motivo||motivo.trim().length<10){toast(t('El cobro manual exige un motivo.'),'err');return Promise.resolve();}return api('remesa_cobrar',{body:{id:r.id,manual:1,motivo:motivo.trim()}});},'pri');
     if(d.estado==='Cobrada')act('Marcar devuelta',()=>api('remesa_devolver',{body:{id:r.id}}));

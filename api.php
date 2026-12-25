@@ -682,7 +682,7 @@ function schema():array{
      'estado'=>$en('Estado',['Nueva','En estudio','Aprobada','Descartada'],'Nueva',1)],
      'r'=>P('all','all','own','own',''),'c'=>$W,'cf'=>['titulo','descripcion'],'u'=>$ST,'uf'=>['titulo','descripcion','estado'],'d'=>['Admin']],
   'notificaciones'=>['l'=>'Avisos','title'=>['titulo'],'f'=>['titulo'=>$s('Título',150,1),'cuerpo'=>$x('Texto',1000),
-     'para_rol'=>$en('Dirigido a',['Todos','Admin','Editor','Voluntario','Socio'],'Todos',1),'para_email'=>$em('O a una persona'),'para_socio_id'=>$ref('O a un socio','socios'),'fecha'=>$d('Fecha')],
+     'para_rol'=>$en('Dirigido a',['Todos','Admin','Editor','Voluntario','Socio'],'Todos',1),'para_email'=>$em('O a una persona'),'para_socio_id'=>$ref('O a un socio','socios'),'fecha'=>$d('Fecha'),'remesa_id'=>$ref('Remesa SEPA','remesas'),'email_estado'=>$en('Estado del correo',['pendiente','enviado','fallido','sin_email'],'pendiente'),'email_intentos'=>$i('Intentos de correo',0,99)],
      'r'=>P('all','all','auth','auth','auth'),'rf'=>fn($d,$u)=>!empty($d['para_socio_id'])?(int)$d['para_socio_id']===(int)(my_socio($u)??0):(!empty($d['para_email'])?strcasecmp((string)$d['para_email'],(string)$u['email'])===0:(($d['para_rol']??'Todos')==='Todos'||in_array($d['para_rol'],$u['roles'],true))),
      'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'automatizaciones'=>['l'=>'Automatizaciones','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',100,1),'disparador'=>$en('Disparador',['Actividad próxima','Cuota pendiente'],'Actividad próxima',1),
@@ -787,8 +787,11 @@ function read_scope(string $col,array $u):string{
 function my_socio(array $u){
   static $c=[]; $k=(int)$u['id']; if(array_key_exists($k,$c)) return $c[$k];
   if(!empty($u['socio_id'])) return $c[$k]=(int)$u['socio_id'];
-  foreach(rec_all('socios') as $r) if(!empty($r['data']['email'])&&strcasecmp($r['data']['email'],$u['email'])===0) return $c[$k]=$r['id'];
-  return $c[$k]=null;
+  /* Por email solo si la coincidencia es inequívoca: si dos socios
+     comparten correo, no se asigna ninguno (podría ver avisos ajenos);
+     hace falta vínculo explícito socio_id. */
+  $hits=[]; foreach(rec_all('socios') as $r) if(!empty($r['data']['email'])&&strcasecmp($r['data']['email'],$u['email'])===0) $hits[]=$r['id'];
+  return $c[$k]=count($hits)===1?$hits[0]:null;
 }
 function my_groups(array $u):array{
   static $g=[]; $k=(int)$u['id'];
@@ -4326,8 +4329,8 @@ function a_sepa_preaviso(array $in,array $u){
       $cuerpo='Se le adeudará un total de '.number_format($total,2,',','.').' € el '.$fecha.".\nRecibos incluidos:\n".implode("\n",$lineas)
         ."\nReferencia del mandato: ".(string)($sd['mandato_ref']??'').'. Identificador del acreedor: '.$ac['id'].'.';
       $to=strtolower(trim((string)($sd['email']??'')));
-      insert_rec('notificaciones',['titulo'=>'Preaviso de adeudo SEPA','cuerpo'=>$cuerpo,'para_rol'=>'Socio','para_socio_id'=>(int)$s['id'],'para_email'=>$to,'fecha'=>date('Y-m-d')],(int)$u['id']); $n++;
-      if(filter_var($to,FILTER_VALIDATE_EMAIL)) $correos[]=['to'=>$to,'cuerpo'=>$cuerpo];
+      $nid=insert_rec('notificaciones',['titulo'=>'Preaviso de adeudo SEPA','cuerpo'=>$cuerpo,'para_rol'=>'Socio','para_socio_id'=>(int)$s['id'],'para_email'=>$to,'fecha'=>date('Y-m-d'),'remesa_id'=>$rid,'email_estado'=>filter_var($to,FILTER_VALIDATE_EMAIL)?'pendiente':'sin_email','email_intentos'=>0],(int)$u['id']); $n++;
+      if(filter_var($to,FILTER_VALIDATE_EMAIL)) $correos[]=['to'=>$to,'cuerpo'=>$cuerpo,'nid'=>$nid];
     }
     $dias=max(0,min(30,(int)setting('sepa_preaviso_dias','14')));
     $aviso='';
@@ -4345,12 +4348,42 @@ function a_sepa_preaviso(array $in,array $u){
   foreach($prep['correos'] as $c){
     if(!$puedeMail||rl_hits('mail','u:'.$u['id'],3600)>=50){ $fallos++; continue; }
     $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";
-    if(@mail($c['to'],'=?UTF-8?B?'.base64_encode('Preaviso de adeudo SEPA').'?=',wordwrap($c['cuerpo']."\n".$app,70,"\n",false),$h)){ $emails++; rl_add('mail','u:'.$u['id']); }
-    else $fallos++;
+    $ok=@mail($c['to'],'=?UTF-8?B?'.base64_encode('Preaviso de adeudo SEPA').'?=',wordwrap($c['cuerpo']."\n".$app,70,"\n",false),$h);
+    if($ok){ $emails++; rl_add('mail','u:'.$u['id']); } else $fallos++;
+    sepa_aviso_estado((int)$c['nid'],$ok?'enviado':'fallido');
   }
   $out=['ok'=>true,'avisos'=>$prep['avisos'],'emails'=>$emails,'emails_fallidos'=>$fallos];
   if($prep['aviso']!=='') $out['aviso']=$prep['aviso'];
   return $out;
+}
+function sepa_aviso_estado(int $nid,string $estado):void{
+  tx(function() use($nid,$estado){ $r=rec_get('notificaciones',$nid); if(!$r) return; $d=$r['data'];
+    $d['email_estado']=$estado; $d['email_intentos']=(int)($d['email_intentos']??0)+1;
+    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'notificaciones',$nid]); });
+}
+function a_sepa_preaviso_reintentar(array $in,array $u){
+  need($u,PRIV); $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
+  $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404);
+  /* Reintenta solo correos pendientes o fallidos; no duplica avisos. */
+  $pend=[];
+  foreach(rec_all('notificaciones') as $r){ $d=$r['data'];
+    if((int)($d['remesa_id']??0)===$rid&&in_array($d['email_estado']??'',['pendiente','fallido'],true)
+       &&filter_var((string)($d['para_email']??''),FILTER_VALIDATE_EMAIL))
+      $pend[]=['nid'=>(int)$r['id'],'to'=>strtolower(trim((string)$d['para_email'])),'cuerpo'=>(string)($d['cuerpo']??'')];
+  }
+  if(!$pend) fail('No hay correos de preaviso pendientes ni fallidos en esta remesa',422);
+  $from=(string)setting('mail_from',''); $app=(string)setting('app_url','');
+  $puedeMail=filter_var($from,FILTER_VALIDATE_EMAIL)&&str_starts_with($app,'http');
+  $emails=0; $fallos=0;
+  foreach($pend as $c){
+    if(!$puedeMail||rl_hits('mail','u:'.$u['id'],3600)>=50){ $fallos++; continue; }
+    $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";
+    $ok=@mail($c['to'],'=?UTF-8?B?'.base64_encode('Preaviso de adeudo SEPA').'?=',wordwrap($c['cuerpo']."\n".$app,70,"\n",false),$h);
+    if($ok){ $emails++; rl_add('mail','u:'.$u['id']); } else $fallos++;
+    sepa_aviso_estado($c['nid'],$ok?'enviado':'fallido');
+  }
+  tx(function() use($rid,$emails,$fallos,$u){ audit('sepa_preaviso_reintento','remesas',$rid,['remesa_id'=>$rid,'enviados'=>$emails,'fallidos'=>$fallos],$u); });
+  return ['ok'=>true,'emails'=>$emails,'emails_fallidos'=>$fallos];
 }
 function a_remesa_sepa_enviado(array $in,array $u){
   need($u,PRIV); $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
@@ -6197,6 +6230,10 @@ function dde_lineas_factura(int $fid):string{
   if($trs==='') return '';
   return '<table><thead><tr><th>Descripción</th><th>Cantidad</th><th>Precio</th><th>Importe</th></tr></thead><tbody>'.$trs.'</tbody></table>';
 }
+function vf_tiene_alta(int $fid):bool{
+  try{ return (bool)q1("SELECT id FROM verifactu_records WHERE invoice_col='facturas' AND invoice_id=? AND record_type='alta'",[$fid]); }
+  catch(Throwable $e){ return false; }
+}
 function dde_ctx(string $col,?int $id):array{
   $ctx=['fecha'=>date('Y-m-d'),'fecha_larga'=>dde_fecha_larga(date('Y-m-d')),'ejercicio'=>date('Y'),
     'org.nombre'=>(string)setting('org_nombre','Asociación'),'org.email'=>(string)setting('mail_from',''),
@@ -6208,7 +6245,7 @@ function dde_ctx(string $col,?int $id):array{
     foreach(($S['f']??[]) as $k=>$sp){ if(($sp['t']??'')==='ref'&&!empty($d[$k])){ $tgt=rec_get($sp['c'],(int)$d[$k]); if($tgt){ $sing=rtrim($sp['c'],'s'); foreach($tgt['data'] as $kk=>$vv) $ctx[$sing.'.'.$kk]=is_array($vv)?implode(', ',$vv):$vv; } } }
     if($col==='facturas'){ $ctx['lineas']=dde_lineas_factura($id);
       $ctx['verifactu_qr']=''; $ctx['verifactu_qr_url']=''; $ctx['verifactu_leyenda']='';
-      if(($d['tipo']??'Emitida')==='Emitida'&&($d['estado']??'')!=='Anulada'&&verifactu_activo()){ try{ $ctx['verifactu_qr_url']=verifactu_qr_url($d); $qr=vf_qr_svg($ctx['verifactu_qr_url']); $ctx['verifactu_qr']='<img src="data:image/svg+xml;base64,'.base64_encode($qr['svg']).'" alt="Código QR VERI*FACTU" width="35mm" height="35mm">'; $ctx['verifactu_leyenda']='VERI*FACTU — Factura verificable en la sede electrónica de la AEAT'; }catch(Throwable $e){} } }
+      if(($d['tipo']??'Emitida')==='Emitida'&&($d['estado']??'')!=='Anulada'&&verifactu_activo()&&vf_tiene_alta((int)$id)){ try{ $ctx['verifactu_qr_url']=verifactu_qr_url($d); $qr=vf_qr_svg($ctx['verifactu_qr_url']); $ctx['verifactu_qr']='<img src="data:image/svg+xml;base64,'.base64_encode($qr['svg']).'" alt="Código QR VERI*FACTU" width="35mm" height="35mm">'; $ctx['verifactu_leyenda']='VERI*FACTU — Factura verificable en la sede electrónica de la AEAT'; }catch(Throwable $e){} } }
   } }
   return $ctx;
 }
@@ -6532,7 +6569,7 @@ function a_dde_documento_pdf(array $in,array $u){
   need($u,PRIV);
   $id=(int)($in['id']??0); $doc=rec_get('dde_documentos',$id); if(!$doc) fail('Documento no encontrado',404);
   $qrPdf=null;
-  if(($doc['data']['coleccion']??'')==='facturas'&&!empty($doc['data']['registro_id'])){ $fr=rec_get('facturas',(int)$doc['data']['registro_id']); if($fr&&($fr['data']['tipo']??'Emitida')==='Emitida'&&($fr['data']['estado']??'')!=='Anulada'&&verifactu_activo()){ try{ [$mat,$sz]=vf_qr_matrix(verifactu_qr_url($fr['data'])); $qrPdf=['matriz'=>$mat,'modulos'=>$sz]; }catch(Throwable $e){} } }
+  if(($doc['data']['coleccion']??'')==='facturas'&&!empty($doc['data']['registro_id'])){ $fr=rec_get('facturas',(int)$doc['data']['registro_id']); if($fr&&($fr['data']['tipo']??'Emitida')==='Emitida'&&($fr['data']['estado']??'')!=='Anulada'&&verifactu_activo()&&vf_tiene_alta((int)$fr['id'])){ try{ [$mat,$sz]=vf_qr_matrix(verifactu_qr_url($fr['data'])); $qrPdf=['matriz'=>$mat,'modulos'=>$sz]; }catch(Throwable $e){} } }
   $pdf=dde_pdf_build(dde_html_blocks((string)($doc['data']['contenido']??'')),(string)($doc['data']['orientacion']??'Vertical'),$qrPdf);
   audit('dde_documento_pdf','dde_documentos',$id,[],$u);
   header('Content-Type: application/pdf');
@@ -6554,7 +6591,18 @@ function dde_default_templates():array{
 function dde_seed_defaults():void{
   $have=[]; foreach(rec_all('dde_plantillas') as $r) $have[(string)($r['data']['nombre']??'')]=$r;
   foreach(dde_default_templates() as $t){
-    if(isset($have[$t['nombre']])) continue;
+    if(isset($have[$t['nombre']])){
+      /* Actualización controlada: solo si la plantilla guardada es
+         exactamente la antigua por defecto de factura (sin QR); una
+         personalizada no se toca nunca. */
+      $ex=$have[$t['nombre']];
+      $vieja='<h1>Factura {{serie}}{{numero}}</h1><p>Cliente: {{cliente_nombre}} · Fecha: {{fecha}}</p>{{lineas}}<p><strong>Total: {{total}} €</strong></p>';
+      if($t['nombre']==='Factura simple'&&($ex['data']['contenido']??'')===$vieja){
+        $d=$ex['data']; $d['contenido']=$t['contenido']; $d['version']=(int)($d['version']??1)+1;
+        q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_plantillas',(int)$ex['id']]);
+      }
+      continue;
+    }
     $d=['nombre'=>$t['nombre'],'coleccion'=>$t['coleccion'],'contenido'=>$t['contenido'],'orientacion'=>$t['orientacion'],'estado'=>'Activa','grupo_id'=>0,'version'=>1];
     $id=insert_rec('dde_plantillas',$d,null);
     $d['grupo_id']=$id; q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_plantillas',$id]);
@@ -6888,7 +6936,7 @@ function routes():array{
   'tesoreria'=>['a_tesoreria','GET',true],'iban_ver'=>['a_iban_ver','GET',true],
   'remesa_crear'=>['a_remesa_crear','POST',true],
   'certificados_generar'=>['a_certificados_generar','POST',true],'remesa_cobrar'=>['a_remesa_cobrar','POST',true],'recibos_facturar'=>['a_recibos_facturar','POST',true],'remesa_devolver'=>['a_remesa_devolver','POST',true],'remesa_devolver_parcial'=>['a_remesa_devolver_parcial','POST',true],'remesa_anular'=>['a_remesa_anular','POST',true],'factura_rectificar'=>['a_factura_rectificar','POST',true],'factura_conciliar_r2'=>['a_factura_conciliar_r2','POST',true],
-  'factura_recalcular'=>['a_factura_recalcular','POST',true],'remesa_sepa'=>['a_remesa_sepa','POST',true],'factura_sepa'=>['a_factura_sepa','POST',true],'remesa_sepa_enviado'=>['a_remesa_sepa_enviado','POST',true],'sepa_mandato_reset'=>['a_sepa_mandato_reset','POST',true],'factura_sepa_enviado'=>['a_factura_sepa_enviado','POST',true],'factura_sepa_cobrar'=>['a_factura_sepa_cobrar','POST',true],'factura_sepa_devolver'=>['a_factura_sepa_devolver','POST',true],'actividad_dar_baja'=>['a_actividad_dar_baja','POST',true],'grupo_dar_baja'=>['a_grupo_dar_baja','POST',true],
+  'factura_recalcular'=>['a_factura_recalcular','POST',true],'remesa_sepa'=>['a_remesa_sepa','POST',true],'factura_sepa'=>['a_factura_sepa','POST',true],'remesa_sepa_enviado'=>['a_remesa_sepa_enviado','POST',true],'sepa_preaviso'=>['a_sepa_preaviso','POST',true],'sepa_preaviso_reintentar'=>['a_sepa_preaviso_reintentar','POST',true],'sepa_mandato_reset'=>['a_sepa_mandato_reset','POST',true],'factura_sepa_enviado'=>['a_factura_sepa_enviado','POST',true],'factura_sepa_cobrar'=>['a_factura_sepa_cobrar','POST',true],'factura_sepa_devolver'=>['a_factura_sepa_devolver','POST',true],'actividad_dar_baja'=>['a_actividad_dar_baja','POST',true],'grupo_dar_baja'=>['a_grupo_dar_baja','POST',true],
   'importar_socios'=>['a_importar_socios','POST',true],'socio_export'=>['a_socio_export','GET',true],'socio_anonimizar'=>['a_socio_anonimizar','POST',true],'socios_recuperar_huerfanos'=>['a_socios_recuperar_huerfanos','POST',true],'retencion_lista'=>['a_retencion_lista','GET',true],
   'search'=>['a_search','GET',true],'dashboard'=>['a_dashboard','GET',true],'informe'=>['a_informe','GET',true],
   'informe_categoria'=>['a_informe_categoria','GET',true],'estadisticas'=>['a_estadisticas','GET',true],'calendario'=>['a_calendario','GET',true],

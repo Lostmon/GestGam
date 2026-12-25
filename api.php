@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.6.3 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.6.4 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.6.3';
+const GG_VERSION='2.6.4';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -683,7 +683,7 @@ function schema():array{
      'r'=>P('all','all','own','own',''),'c'=>$W,'cf'=>['titulo','descripcion'],'u'=>$ST,'uf'=>['titulo','descripcion','estado'],'d'=>['Admin']],
   'notificaciones'=>['l'=>'Avisos','title'=>['titulo'],'f'=>['titulo'=>$s('Título',150,1),'cuerpo'=>$x('Texto',1000),
      'para_rol'=>$en('Dirigido a',['Todos','Admin','Editor','Voluntario','Socio'],'Todos',1),'para_email'=>$em('O a una persona'),'para_socio_id'=>$ref('O a un socio','socios'),'fecha'=>$d('Fecha')],
-     'r'=>P('all','all','auth','auth','auth'),'rf'=>fn($d,$u)=>!empty($d['para_socio_id'])?(int)$d['para_socio_id']===(int)($u['socio_id']??0):(!empty($d['para_email'])?strcasecmp((string)$d['para_email'],(string)$u['email'])===0:(($d['para_rol']??'Todos')==='Todos'||in_array($d['para_rol'],$u['roles'],true))),
+     'r'=>P('all','all','auth','auth','auth'),'rf'=>fn($d,$u)=>!empty($d['para_socio_id'])?(int)$d['para_socio_id']===(int)(my_socio($u)??0):(!empty($d['para_email'])?strcasecmp((string)$d['para_email'],(string)$u['email'])===0:(($d['para_rol']??'Todos')==='Todos'||in_array($d['para_rol'],$u['roles'],true))),
      'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'automatizaciones'=>['l'=>'Automatizaciones','title'=>['nombre'],'f'=>['nombre'=>$s('Nombre',100,1),'disparador'=>$en('Disparador',['Actividad próxima','Cuota pendiente'],'Actividad próxima',1),
      'dias_antes'=>$i('Días de antelación',0,60),'activa'=>$b('Activa'),'texto'=>$x('Texto del aviso',300)],
@@ -4304,30 +4304,53 @@ function a_remesa_crear(array $in,array $u){   need($u,PRIV);   $cuenta=(int)($i
 }
 function a_sepa_preaviso(array $in,array $u){
   need($u,PRIV); $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
-  return tx(function() use($rid,$u){
+  /* Dentro de tx() solo notificaciones y marca de preavisada; los correos
+     salen después de confirmar, para no bloquear SQLite enviando mail. */
+  $prep=tx(function() use($rid,$u){
     $rem=rec_get('remesas',$rid); if(!$rem) fail('Remesa no encontrada',404); $d=$rem['data'];
     if(in_array($d['estado']??'',['Cobrada','Devuelta','Anulada'],true)) fail('La remesa ya está cerrada',422);
     if(!empty($d['sepa_preavisada'])) fail('Esta remesa ya fue preavisada el '.$d['sepa_preavisada'],409);
-    $ac=sepa_acreedor(); $fecha=(string)($d['fecha']??''); $n=0; $emails=0;
-    $from=(string)setting('mail_from',''); $app=(string)setting('app_url','');
-    $puedeMail=filter_var($from,FILTER_VALIDATE_EMAIL)&&str_starts_with($app,'http');
+    $ac=sepa_acreedor(); $fecha=(string)($d['fecha']??'');
+    /* Agrupado por deudor: un único aviso por socio con sus recibos. */
+    $porSocio=[];
     foreach(rec_all('pagos') as $p){ $pd=$p['data']; if((int)($pd['remesa_id']??0)!==$rid||($pd['estado']??'')!=='Pendiente') continue;
-      $s=rec_get('socios',(int)($pd['socio_id']??0)); if(!$s) continue; $sd=$s['data'];
-      $imp=number_format((float)($pd['importe']??0),2,',','.');
-      $cuerpo='Se le adeudará '.$imp.' € el '.$fecha.'. Referencia del mandato: '.(string)($sd['mandato_ref']??'').'. Identificador del acreedor: '.$ac['id'].'.';
-      insert_rec('notificaciones',['titulo'=>'Preaviso de adeudo SEPA','cuerpo'=>$cuerpo,'para_rol'=>'Socio','para_socio_id'=>(int)$s['id'],'para_email'=>strtolower(trim((string)($sd['email']??''))),'fecha'=>date('Y-m-d')],(int)$u['id']); $n++;
-      $to=strtolower(trim((string)($sd['email']??'')));
-      if($puedeMail&&filter_var($to,FILTER_VALIDATE_EMAIL)&&rl_hits('mail','u:'.$u['id'],3600)<50){
-        $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";
-        if(@mail($to,'=?UTF-8?B?'.base64_encode('Preaviso de adeudo SEPA').'?=',wordwrap($cuerpo."\n".$app,70,"\n",false),$h)){ $emails++; rl_add('mail','u:'.$u['id']); }
-      }
+      $s=rec_get('socios',(int)($pd['socio_id']??0)); if(!$s) continue;
+      $porSocio[(int)$s['id']]['socio']=$s; $porSocio[(int)$s['id']]['recibos'][]=$pd;
     }
-    if(!$n) fail('La remesa no tiene cuotas pendientes que preavisar',422);
+    if(!$porSocio) fail('La remesa no tiene cuotas pendientes que preavisar',422);
+    $correos=[]; $n=0;
+    foreach($porSocio as $g){ $s=$g['socio']; $sd=$s['data'];
+      $total=0.0; $lineas=[];
+      foreach($g['recibos'] as $pd){ $total+=(float)($pd['importe']??0);
+        $lineas[]='- '.number_format((float)($pd['importe']??0),2,',','.').' €'.(!empty($pd['concepto'])?' ('.$pd['concepto'].')':'').' · cobro el '.$fecha; }
+      $cuerpo='Se le adeudará un total de '.number_format($total,2,',','.').' € el '.$fecha.".\nRecibos incluidos:\n".implode("\n",$lineas)
+        ."\nReferencia del mandato: ".(string)($sd['mandato_ref']??'').'. Identificador del acreedor: '.$ac['id'].'.';
+      $to=strtolower(trim((string)($sd['email']??'')));
+      insert_rec('notificaciones',['titulo'=>'Preaviso de adeudo SEPA','cuerpo'=>$cuerpo,'para_rol'=>'Socio','para_socio_id'=>(int)$s['id'],'para_email'=>$to,'fecha'=>date('Y-m-d')],(int)$u['id']); $n++;
+      if(filter_var($to,FILTER_VALIDATE_EMAIL)) $correos[]=['to'=>$to,'cuerpo'=>$cuerpo];
+    }
+    $dias=max(0,min(30,(int)setting('sepa_preaviso_dias','14')));
+    $aviso='';
+    $fc=strtotime($fecha); $hoy=strtotime(date('Y-m-d'));
+    if($fc!==false&&$fc<$hoy+$dias*86400) $aviso='No se cumple la antelación configurada ('.$dias.' días) hasta la fecha de cobro.';
     $d['sepa_preavisada']=date('Y-m-d');
+    if($aviso!=='') $d['sepa_preaviso_aviso']=$aviso; else unset($d['sepa_preaviso_aviso']);
     q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'remesas',$rid]);
     audit('sepa_preaviso','remesas',$rid,['remesa_id'=>$rid,'avisos'=>$n],$u);
-    return ['ok'=>true,'avisos'=>$n,'emails'=>$emails];
+    return ['avisos'=>$n,'correos'=>$correos,'aviso'=>$aviso];
   });
+  $from=(string)setting('mail_from',''); $app=(string)setting('app_url','');
+  $puedeMail=filter_var($from,FILTER_VALIDATE_EMAIL)&&str_starts_with($app,'http');
+  $emails=0; $fallos=0;
+  foreach($prep['correos'] as $c){
+    if(!$puedeMail||rl_hits('mail','u:'.$u['id'],3600)>=50){ $fallos++; continue; }
+    $h="From: $from\r\nReply-To: $from\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\nX-Mailer: GestGam";
+    if(@mail($c['to'],'=?UTF-8?B?'.base64_encode('Preaviso de adeudo SEPA').'?=',wordwrap($c['cuerpo']."\n".$app,70,"\n",false),$h)){ $emails++; rl_add('mail','u:'.$u['id']); }
+    else $fallos++;
+  }
+  $out=['ok'=>true,'avisos'=>$prep['avisos'],'emails'=>$emails,'emails_fallidos'=>$fallos];
+  if($prep['aviso']!=='') $out['aviso']=$prep['aviso'];
+  return $out;
 }
 function a_remesa_sepa_enviado(array $in,array $u){
   need($u,PRIV); $rid=(int)($in['id']??0); if(!$rid) fail('Remesa no indicada',422);
@@ -4959,7 +4982,7 @@ function a_socios_recuperar_huerfanos(array $in,array $u){
     $lista=array_values(array_filter($lista,fn($h)=>in_array($h['id'],$ids,true)));
   }
   return tx(function() use($lista,$det,$u){
-    $detalle=[];
+    $detalle=[]; $detalleAudit=[];
     foreach($lista as $h){
       $sid=(int)$h['id'];
       /* Recomprobar dentro de la transacción: otra ejecución pudo
@@ -4972,6 +4995,10 @@ function a_socios_recuperar_huerfanos(array $in,array $u){
           'estado_antes'=>$h['estado_antes'],'estado_despues'=>$sr['data']['estado']??null,
           'relaciones_restauradas'=>$r['relaciones_restauradas'],
           'relaciones_no_restauradas'=>$r['relaciones_no_restauradas']];
+        /* Auditoría minimizada: ids, vía, fuentes, estados y nombres de
+           campo; nunca nombre ni otros datos personales. */
+        $detalleAudit[]=['id'=>$sid,'via'=>'papelera','fuentes'=>array_keys((array)$h['fuentes']),
+          'estado_antes'=>$h['estado_antes'],'estado_despues'=>$sr['data']['estado']??null,'discrepancias'=>[]];
         continue;
       }
       $datos=$h['datos']; $disc=$h['discrepancias']; $discF=$h['discrepancias_fuentes']??[];
@@ -4979,19 +5006,36 @@ function a_socios_recuperar_huerfanos(array $in,array $u){
       $notaDisc='';
       /* Minimización: en la nota solo campos y fuentes, sin valores. */
       if($disc){ $notaDisc=' Datos contradictorios sin rellenar en: '.implode('; ',array_map(fn($k)=>$k.' (fuentes: '.implode(', ',$discF[$k]??[]).')',array_keys($disc))).'. Revisa las fuentes originales.'; }
-      $d=['nombre'=>($partes[0]??'')!==''?$partes[0]:'Socio recuperado',
-          'apellidos'=>($partes[1]??'')!==''?$partes[1]:'(pendiente de revisión)',
-          'email'=>$datos['email'],'telefono'=>$datos['telefono'],'dni'=>$datos['dni'],
+      /* Validación con los tipos del esquema de socios antes de insertar:
+         lo que no valida o ya está en otro socio vivo queda vacío y se
+         anota solo el nombre del campo. */
+      $S=schema()['socios']['f']; $notaVal='';
+      $val=function(string $campo,$v) use($S,&$notaVal){
+        if($v===null||$v==='') return '';
+        try{ $r=vfield($S[$campo],$v); return $r===null?'':$r; }
+        catch(Throwable $e){ $notaVal.=' Campo '.$campo.' no válido en las fuentes, sin rellenar.'; return ''; }
+      };
+      $nombreV=$val('nombre',$partes[0]??''); $apellidosV=$val('apellidos',$partes[1]??'');
+      $emailV=$val('email',$datos['email']); $telefonoV=$val('telefono',$datos['telefono']); $dniV=$val('dni',$datos['dni']);
+      foreach(rec_all('socios') as $otro){ if((int)$otro['id']===$sid) continue; $od=$otro['data'];
+        if($emailV!==''&&strcasecmp((string)($od['email']??''),$emailV)===0){ $emailV=''; $notaVal.=' Campo email coincide con otra ficha, sin rellenar.'; }
+        if($dniV!==''&&strtoupper(str_replace([' ','-'],'',(string)($od['dni']??'')))===$dniV){ $dniV=''; $notaVal.=' Campo dni coincide con otra ficha, sin rellenar.'; }
+      }
+      $d=['nombre'=>$nombreV!==''?$nombreV:'Socio recuperado',
+          'apellidos'=>$apellidosV!==''?$apellidosV:'(pendiente de revisión)',
+          'email'=>$emailV,'telefono'=>$telefonoV,'dni'=>$dniV,
           'estado'=>'Pendiente','fecha_alta'=>null,'periodicidad'=>'Exento','roles'=>[],
-          'notas'=>'Ficha provisional recuperada automáticamente: existían referencias históricas a este id sin ficha de socio. Pendiente de revisión: confirma estado, fecha de alta y periodicidad.'.$notaDisc];
+          'notas'=>'Ficha provisional recuperada automáticamente: existían referencias históricas a este id sin ficha de socio. Pendiente de revisión: confirma estado, fecha de alta y periodicidad.'.$notaDisc.$notaVal];
       q('INSERT INTO records(col,id,data,owner_id,version,created_at,updated_at,deleted_at) VALUES(?,?,?,?,1,?,?,NULL)',
         ['socios',$sid,je($d),(int)$u['id'],time(),time()]);
       q('INSERT OR IGNORE INTO seq(col,n) VALUES(?,0)',['socios']);
       q('UPDATE seq SET n=MAX(n,?) WHERE col=?',[$sid,'socios']);
       $detalle[]=['id'=>$sid,'via'=>'recreada','nombre'=>trim($d['nombre'].' '.$d['apellidos']),'fuentes'=>$h['fuentes'],
         'estado_antes'=>null,'estado_despues'=>'Pendiente','discrepancias'=>$discF];
+      $detalleAudit[]=['id'=>$sid,'via'=>'recreada','fuentes'=>array_keys((array)$h['fuentes']),
+        'estado_antes'=>null,'estado_despues'=>'Pendiente','discrepancias'=>array_keys($discF)];
     }
-    if($detalle) audit('socios_recuperados','socios',null,['total'=>count($detalle),'detalle'=>$detalle],$u);
+    if($detalle) audit('socios_recuperados','socios',null,['total'=>count($detalleAudit),'detalle'=>$detalleAudit],$u);
     return ['recuperados'=>count($detalle),'detalle'=>$detalle];
   });
 }
@@ -5698,7 +5742,7 @@ function a_settings_save(array $in,array $u){
   $new['sepa_iban']=sepa_normalizar_iban((string)($s['sepa_iban']??''));
   if($new['sepa_iban']!==''&&!sepa_validar_iban($new['sepa_iban'])) fail('El IBAN del acreedor SEPA no es válido',422);
   $new['sepa_bic']=strtoupper((string)preg_replace('/[^A-Za-z0-9]/','',(string)($s['sepa_bic']??'')));
-  $new['sepa_preaviso_dias']=(string)max(0,min(60,(int)($s['sepa_preaviso_dias']??14)));
+  $new['sepa_preaviso_dias']=(string)max(0,min(30,(int)($s['sepa_preaviso_dias']??14)));
   if($new['sepa_bic']!==''&&!preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/',$new['sepa_bic'])) fail('El BIC del acreedor SEPA no es válido',422);
   $new['verifactu_enabled']=(!empty($s['verifactu_enabled'])&&$s['verifactu_enabled']!=='0')?'1':'0';
   $new['verifactu_nif']=strtoupper(str_replace([' ','-'],'',(string)($s['verifactu_nif']??'')));
@@ -6504,7 +6548,7 @@ function dde_default_templates():array{
     ['nombre'=>'Carta de bienvenida','coleccion'=>'socios','orientacion'=>'Vertical','contenido'=>'<h1>Bienvenido/a, {{nombre}}</h1><p>Nos alegra tenerte en {{org.nombre}}. Tu alta es del {{fecha_alta}}.</p><p>Si tienes dudas, escríbenos a {{org.email}}.</p>'],
     ['nombre'=>'Certificado de voluntariado','coleccion'=>'voluntarios','orientacion'=>'Vertical','contenido'=>'<h1>Certificado de voluntariado</h1><p>{{org.nombre}} certifica que <strong>{{nombre}} {{apellidos}}</strong> colabora como voluntario/a de la entidad.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
     ['nombre'=>'Recibo de donativo','coleccion'=>'donativos','orientacion'=>'Vertical','contenido'=>'<h1>Recibo de donativo</h1><p>{{org.nombre}} ha recibido de <strong>{{donante_nombre}}</strong> la cantidad de <strong>{{importe}} €</strong> el {{fecha}}.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
-    ['nombre'=>'Factura simple','coleccion'=>'facturas','orientacion'=>'Vertical','contenido'=>'<h1>Factura {{serie}}{{numero}}</h1><p>Cliente: {{cliente_nombre}} · Fecha: {{fecha}}</p>{{lineas}}<p><strong>Total: {{total}} €</strong></p>'],
+    ['nombre'=>'Factura simple','coleccion'=>'facturas','orientacion'=>'Vertical','contenido'=>'<h1>Factura {{serie}}{{numero}}</h1><p>Cliente: {{cliente_nombre}} · Fecha: {{fecha}}</p>{{lineas}}<p><strong>Total: {{total}} €</strong></p>{{verifactu_qr}}<p>{{verifactu_leyenda}}</p>'],
   ];
 }
 function dde_seed_defaults():void{

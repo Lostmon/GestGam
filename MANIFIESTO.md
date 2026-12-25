@@ -1,7 +1,7 @@
 ## Manifiesto BojosXtu GestGam
 
 GestGam es la herramienta de gestión de la asociación BojosXtu: socios, grupos, actividades, voluntarios, economía, proyectos y documentos, en una sola
-aplicación. Estos principios no se negocian entre versiones. Versión vigente: **2.6.3**.
+aplicación. Estos principios no se negocian entre versiones. Versión vigente: **2.6.2**.
 
 ## 1. Una sola pieza
 

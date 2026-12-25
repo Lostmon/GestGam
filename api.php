@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.6.5 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.6.4 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.6.5';
+const GG_VERSION='2.6.4';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -2731,7 +2731,18 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
       }
     }
     break;
-  case 'economia':     if(!empty($d['voluntario_id'])&&($d['tipo']??'')!=='Gasto') fail('El voluntario solo se puede asignar a un gasto',422);
+  case 'economia':
+     /* 2.6.5 auditoría subvenciones: imputación coherente al crear y al editar. */
+     $imp=(float)($d['importe_imputado']??0);
+     if($imp<0) fail('El importe imputado no puede ser negativo',422);
+     if($imp>0&&(empty($d['subvencion_id'])&&empty($d['subv_partida_id']))) fail('El importe imputado necesita una subvención o una partida',422);
+     if($imp>(float)($d['importe']??0)+0.005) fail('El importe imputado no puede superar el importe del gasto',422);
+     if(!empty($d['subv_partida_id'])){ $p=rec_get('subv_partidas',(int)$d['subv_partida_id']); if(!$p) fail('Partida de subvención no encontrada',404);
+       $ps=(int)($p['data']['subvencion_id']??0);
+       if(!empty($d['subvencion_id'])&&(int)$d['subvencion_id']!==$ps) fail('La partida pertenece a otra subvención',422);
+       if(empty($d['subvencion_id'])) $d['subvencion_id']=$ps; }
+     if(!empty($d['subvencion_id'])&&!rec_get('subvenciones',(int)$d['subvencion_id'])) fail('Subvención no encontrada',404);
+     if(!empty($d['voluntario_id'])&&($d['tipo']??'')!=='Gasto') fail('El voluntario solo se puede asignar a un gasto',422);
      if(!empty($d['actividad_id'])&&!rec_get('actividades',(int)$d['actividad_id'])) fail('Actividad no encontrada',404);
      if(!empty($d['socio_id'])&&!rec_get('socios',(int)$d['socio_id'])) fail('Socio no encontrado',404);
      if(!empty($d['grupo_id'])&&!rec_get('grupos',(int)$d['grupo_id'])) fail('Grupo no encontrado',404);
@@ -6953,7 +6964,7 @@ function a_subvencion_resumen(array $in,array $u){
     $partidas[]=['id'=>(int)$r['id'],'concepto'=>(string)($r['data']['concepto']??''),
       'previsto'=>(float)($r['data']['importe_previsto']??0),'justificado'=>0.0];
   }
-  $total=0.0; $n=0; $sinFactura=0; $fueraPlazo=0;
+  $total=0.0; $n=0; $sinFactura=0; $fueraPlazo=0; $sinFecha=0;
   $desde=(string)($sub['data']['ejecucion_desde']??''); $hasta=(string)($sub['data']['ejecucion_hasta']??'');
   foreach(rec_all('economia') as $m){ $d=$m['data'];
     if(($d['tipo']??'')!=='Gasto'||($d['estado']??'')!=='Confirmado') continue;
@@ -6963,12 +6974,12 @@ function a_subvencion_resumen(array $in,array $u){
     $total+=$imp; $n++;
     if(empty($d['factura'])&&empty($d['factura_id'])) $sinFactura++;
     $f=(string)($d['fecha']??'');
-    if($f&&(($desde&&$f<$desde)||($hasta&&$f>$hasta))) $fueraPlazo++;
+    if(!$f) $sinFecha++; elseif(($desde&&$f<$desde)||($hasta&&$f>$hasta)) $fueraPlazo++;
     foreach($partidas as $k=>$p) if($p['id']===$pid) $partidas[$k]['justificado']+=$imp;
   }
   return ['concedido'=>(float)($sub['data']['importe_concedido']??0),'justificado'=>$total,
     'pendiente'=>max(0,(float)($sub['data']['importe_concedido']??0)-$total),
-    'gastos'=>$n,'sin_factura'=>$sinFactura,'fuera_plazo'=>$fueraPlazo,'partidas'=>$partidas];
+    'gastos'=>$n,'sin_factura'=>$sinFactura,'fuera_plazo'=>$fueraPlazo,'sin_fecha'=>$sinFecha,'partidas'=>$partidas];
 }
 function a_dde_generar(array $in,array $u){
   need($u,PRIV);

@@ -3439,7 +3439,7 @@ SCREENS.dde_plantillas=async()=>{ if(!isPriv())return h('div',{class:'panel'},t(
     const r=list.find(x=>String(x.id)===id); if(!r)return; nombre.value=r.d.nombre||''; ta.value=r.d.contenido||''; colSel.value=r.d.coleccion||'socios'; orient.value=r.d.orientacion||'Vertical'; curVersion=r.d.version||1; setDirty(false); await buildChips(); syncVisual(); schedulePreview(); }
   async function doPreview(){ try{ const r=await api('dde_plantilla_preview',{body:{contenido:ta.value,coleccion:colSel.value,registro_id:curRecSel&&curRecSel.value?Number(curRecSel.value):null}});
       const pv=h('iframe',{class:'tpl-preview',sandbox:'',title:t('Vista previa')});
-      pv.srcdoc="<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data: https:; style-src 'unsafe-inline'\"><style>body{font-family:Arial,sans-serif}table{border-collapse:collapse}</style></head><body>"+r.html+'</body></html>';
+      pv.srcdoc="<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\"><style>body{font-family:Arial,sans-serif}table{border-collapse:collapse}</style></head><body>"+r.html+'</body></html>';
       prev.replaceChildren(h('h3',{},t('Vista previa HTML')),h('p',{class:'hint'},t('El PDF reproduce color, fondo, alineación, tamaño y tablas. Imágenes y enlaces no se dibujan en el PDF.')),pv);
       if(r.vacias&&r.vacias.length)prev.append(h('p',{class:'hint'},t('Variables vacías: ')+r.vacias.join(', ')));
     }catch(e){ prev.replaceChildren(h('h3',{},t('Vista previa HTML')),h('p',{class:'err'},e.message)); } }

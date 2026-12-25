@@ -6478,6 +6478,7 @@ function dde_html_blocks(string $html):array{
       } elseif($tag==='hr'){
         $blocks[]=['type'=>'hr'];
       } else {
+        /* Contenedor (div de cabecera, etc.): sus estilos se heredan. */
         $walk($ch,array_merge($inherit,dde_style_parse($ch->getAttribute('style'))));
       }
     }
@@ -6566,8 +6567,8 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
             if(($cst['text-align']??'')==='center') $ax=$x+max(0,($widths[$ci]-$lw)/2);
             elseif(($cst['text-align']??'')==='right') $ax=$x+max(0,$widths[$ci]-$lw-4-$cp[1]);
             $text($ax,$ly,$line,10); $ly-=13; }
-          if($fg) $ops.="0 g\n";
           $ops.='0.85 g 0.5 w '.number_format($x,1,'.','').' '.number_format($y+4,1,'.','').' m '.number_format($x,1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 g\n";
+          if($fg) $ops.="0 g\n";
           $x+=$widths[$ci];
         }
         $ops.='0.85 g 0.5 w '.$M.' '.number_format($y-$rowH+4,1,'.','').' m '.number_format($M+array_sum($widths),1,'.','').' '.number_format($y-$rowH+4,1,'.','')." l S 0 g\n";
@@ -6587,9 +6588,9 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
     if(($st['font-weight']??'')==='bold'||(int)($st['font-weight']??0)>=600) foreach($runs as $ri=>$r) $runs[$ri]['b']=true;
     $bp=dde_pad($st); $lines=dde_pdf_lines($runs,$size,$maxW-$indent-$bp[1]-$bp[3]);
     $lh=$size*1.35;
-    $y-=$before+(isset($st['margin-top'])?dde_px($st['margin-top']):0);
+    $y-=$before+$bp[0]+(isset($st['margin-top'])?dde_px($st['margin-top']):0);
     $bg=isset($st['background-color'])?dde_color_rgb($st['background-color']):null;
-    if($bg) $ops.=number_format($bg[0],3,'.','').' '.number_format($bg[1],3,'.','').' '.number_format($bg[2],3,'.','').' rg '.$M.' '.number_format($y-count($lines)*$lh-4,1,'.','').' '.number_format($maxW,1,'.','').' '.number_format(count($lines)*$lh+8,1,'.','')." re f 0 g\n";
+    if($bg) $ops.=number_format($bg[0],3,'.','').' '.number_format($bg[1],3,'.','').' '.number_format($bg[2],3,'.','').' rg '.$M.' '.number_format($y-count($lines)*$lh-$bp[2],1,'.','').' '.number_format($maxW,1,'.','').' '.number_format(count($lines)*$lh+$bp[0]+$bp[2],1,'.','')." re f 0 g\n";
     $fg=isset($st['color'])?dde_color_rgb($st['color']):null;
     if($fg) $ops.=number_format($fg[0],3,'.','').' '.number_format($fg[1],3,'.','').' '.number_format($fg[2],3,'.','')." rg\n";
     foreach($lines as $line){
@@ -6602,7 +6603,7 @@ function dde_pdf_build(array $blocks,string $orient,?array $qr=null):string{
       $text($ax,$y+$size*0.35,$line,$size);
     }
     if($fg) $ops.="0 g\n";
-    $y-=$bp[0]+$bp[2]+(isset($st['margin-bottom'])?dde_px($st['margin-bottom']):0);
+    $y-=$bp[2]+(isset($st['margin-bottom'])?dde_px($st['margin-bottom']):0);
     $y-=$after;
   }
   if($qr&&!empty($qr['modulos'])){ $size=(int)$qr['modulos']; $mm=35*72/25.4; $cell=$mm/($size+8); if($y-$mm-30<$bottom) $newPage(); $y-=$mm; $x0=$M;
@@ -6910,6 +6911,8 @@ function a_dde_plantilla_preview(array $in,array $u){
   $col=(string)($in['coleccion']??''); if(!in_array($col,DDE_COLS,true)) fail('Colección no válida',422);
   $rid=isset($in['registro_id'])&&$in['registro_id']!==''?(int)$in['registro_id']:null;
   if($rid!==null){ $rec=rec_get($col,$rid);
+    /* Mismo control que a_dde_generar; respuesta genérica para no
+       revelar si el registro existe o está en papelera. */
     if(!$rec||!can_see($col,$rec,$u,read_scope($col,$u))) fail('Registro no encontrado',404); }
   $ctx=dde_ctx($col,$rid);
   $vacias=[]; $html=dde_render((string)($in['contenido']??''),$ctx,$vacias);
@@ -6932,6 +6935,8 @@ function a_dde_plantilla_version(array $in,array $u){
   $cont=dde_sanitize_html((string)($in['contenido']??'')); if(trim($cont)==='') fail('El contenido no puede estar vacío',422);
   $newId=0;
   tx(function() use($id,$cont,$in,$u,&$newId){
+    /* Relectura dentro de la transacción (BEGIN IMMEDIATE): dos guardados
+       concurrentes no crean dos activas ni pierden cambios en silencio. */
     $old=rec_get('dde_plantillas',$id); if(!$old) fail('Plantilla no encontrada',404);
     if(($old['data']['estado']??'')!=='Activa') fail('Esta versión ya no es la activa: recarga la plantilla',409);
     if(isset($in['version_esperada'])&&(int)$in['version_esperada']!==(int)($old['data']['version']??1))

@@ -1,5 +1,5 @@
 <?php
-/* BojosXtu GestGam 2.6.4 — api.php (monolito 2 de 3)
+/* BojosXtu GestGam 2.6.5 — api.php (monolito 2 de 3)
  * Reescritura segura: SQLite (PDO) + sesión HttpOnly + CSRF + 2FA + auditoría encadenada.
  * Requisitos: PHP >= 8.1 con pdo_sqlite, openssl, mbstring, json, fileinfo. Sin dependencias externas.
  * Datos: GESTGAM_DATA_DIR, o ../gestgam_data (recomendado, fuera del web root), o ./data (protegida).
@@ -29,7 +29,7 @@
    21. Auditoría y copias — línea 2140
    22. Salud, mantenimiento, CLI y router — línea 2238
 */
-const GG_VERSION='2.6.4';
+const GG_VERSION='2.6.5';
 const SESSION_IDLE=1800;
 const SESSION_MAX=28800;
 const PRIV=['Admin','Editor'];
@@ -566,10 +566,10 @@ function schema():array{
      'tipo'=>$en('Tipo',['Ingreso','Gasto'],'Gasto',1),'fecha'=>$d('Fecha',1),'concepto'=>$s('Concepto',160,1),'importe'=>$n('Importe (€)',0.01,10000000,1),
      'categoria'=>$s('Categoría',60),'subvencion_id'=>$ref('Subvención','subvenciones'),
      'proyecto_id'=>$ref('Proyecto','proyectos'),'grupo_id'=>$ref('Grupo','grupos'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'actividad_id'=>$ref('Actividad','actividades'),'socio_id'=>$ref('Socio','socios'),'factura'=>$f('Factura'),'factura_id'=>$ref('Factura','facturas'),
-     'proveedor'=>$s('Proveedor',120),'vencimiento'=>$d('Vencimiento'),'metodo'=>$en('Método',['Efectivo','Transferencia','Bizum','Otro']),'cuenta_id'=>$ref('Cuenta','cuentas'),'subv_partida_id'=>$ref('Partida de subvención','subv_partidas'),'notas'=>$x('Notas',500),
+     'proveedor'=>$s('Proveedor',120),'vencimiento'=>$d('Vencimiento'),'metodo'=>$en('Método',['Efectivo','Transferencia','Bizum','Otro']),'cuenta_id'=>$ref('Cuenta','cuentas'),'subv_partida_id'=>$ref('Partida de subvención','subv_partidas'),'importe_imputado'=>$n('Importe imputado a subvención (€)',0,10000000),'notas'=>$x('Notas',500),
      'estado'=>$en('Estado',['Previsto','Confirmado'],'Confirmado',1)],
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
-     'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','factura','factura_id','proveedor','vencimiento','metodo','cuenta_id','subv_partida_id','notas','estado']],
+     'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','factura','factura_id','proveedor','vencimiento','metodo','cuenta_id','subv_partida_id','importe_imputado','notas','estado']],
   'presupuestos'=>['l'=>'Presupuestos','title'=>['categoria','anio'],'f'=>[
       'anio'=>$i('Año',2000,2100,1),
       'categoria'=>$s('Categoría',60,1),
@@ -581,6 +581,14 @@ function schema():array{
   'subvenciones'=>['l'=>'Subvenciones','title'=>['nombre'],'f'=>[
      'nombre'=>$s('Nombre',150,1),'entidad'=>$s('Entidad',120),'proyecto_id'=>$ref('Proyecto','proyectos'),'grupo_id'=>$ref('Grupo','grupos'),'importe_solicitado'=>$n('Solicitado (€)',0,10000000),'importe_concedido'=>$n('Concedido (€)',0,10000000),
      'estado'=>$en('Estado',['Solicitada','Concedida','Denegada','Justificada'],'Solicitada',1),'fecha_solicitud'=>$d('Solicitud'),'fecha_limite'=>$d('Límite de justificación'),
+     'expediente'=>$s('Código de expediente',80),'convocatoria'=>$s('Convocatoria / programa',160),'enlace_convocatoria'=>$s('Enlace a la convocatoria',300),'bdns'=>$s('Nº convocatoria / BDNS',60),
+     'fecha_apertura'=>$d('Apertura de la convocatoria'),'fecha_cierre'=>$d('Cierre de presentación'),'fecha_presentacion'=>$d('Fecha de presentación'),'registro_entrada'=>$s('Registro de entrada',80),
+     'responsable'=>$s('Responsable interno',120),'modalidad'=>$en('Modalidad',['Concurrencia competitiva','Nominativa','Convenio','Otra']),
+     'fecha_resolucion'=>$d('Fecha de resolución'),'fecha_aceptacion'=>$d('Fecha de aceptación'),
+     'ejecucion_desde'=>$d('Ejecución desde'),'ejecucion_hasta'=>$d('Ejecución hasta'),
+     'porcentaje_financiacion'=>$n('Porcentaje de financiación (%)',0,100),'cofinanciacion'=>$n('Cofinanciación obligatoria (€)',0,10000000),
+     'modalidad_justificacion'=>$en('Modalidad de justificación',['Cuenta justificativa','Módulos','Estados contables','Otra']),
+     'obligaciones_publicidad'=>$x('Obligaciones de publicidad',500),'condiciones'=>$x('Condiciones especiales',1000),
      'justificante'=>$f('Justificante'),'notas'=>$x('Notas',600)],
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'pagos'=>['l'=>'Cuotas y pagos','title'=>['concepto'],'f'=>[
@@ -6261,6 +6269,22 @@ function dde_ctx(string $col,?int $id):array{
     if($col==='socios'){ $ib=sepa_normalizar_iban((string)(iban_descifrar($d['iban']??'')??'')); $ctx['iban_enmascarado']=$ib===''?'':str_repeat('*',max(0,strlen($ib)-4)).substr($ib,-4); $ctx['iban']=$ctx['iban_enmascarado']; }
     $S=schema()[$col]??[];
     foreach(($S['f']??[]) as $k=>$sp){ if(($sp['t']??'')==='ref'&&!empty($d[$k])){ $tgt=rec_get($sp['c'],(int)$d[$k]); if($tgt){ $sing=rtrim($sp['c'],'s'); foreach($tgt['data'] as $kk=>$vv) $ctx[$sing.'.'.$kk]=is_array($vv)?implode(', ',$vv):$vv; } } }
+    if($col==='subvenciones'){
+      $rs=a_subvencion_resumen(['id'=>$id],['roles'=>['Admin']]);
+      $ctx['justificado']=number_format($rs['justificado'],2,',','.');
+      $ctx['pendiente_justificar']=number_format($rs['pendiente'],2,',','.');
+      $ctx['gastos_sin_factura']=(string)$rs['sin_factura'];
+      $ctx['gastos_fuera_plazo']=(string)$rs['fuera_plazo'];
+      $trs=''; foreach($rs['partidas'] as $p) $trs.='<tr><td>'.htmlspecialchars($p['concepto'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.number_format($p['previsto'],2,',','.').'</td><td>'.number_format($p['justificado'],2,',','.').'</td><td>'.number_format($p['previsto']-$p['justificado'],2,',','.').'</td></tr>';
+      $ctx['partidas_tabla']=$trs===''?'<p>Sin partidas.</p>':'<table><thead><tr><th>Partida</th><th>Previsto (€)</th><th>Justificado (€)</th><th>Diferencia (€)</th></tr></thead><tbody>'.$trs.'</tbody></table>';
+      $pids=[]; foreach($rs['partidas'] as $p) $pids[$p['id']]=$p['concepto'];
+      $trs=''; foreach(rec_all('economia') as $m){ $md=$m['data'];
+        if(($md['tipo']??'')!=='Gasto'||($md['estado']??'')!=='Confirmado') continue;
+        if((int)($md['subvencion_id']??0)!==$id&&!isset($pids[(int)($md['subv_partida_id']??0)])) continue;
+        $imp=(float)($md['importe_imputado']??0); $imp=$imp>0?min($imp,(float)($md['importe']??0)):(float)($md['importe']??0);
+        $trs.='<tr><td>'.htmlspecialchars((string)($md['fecha']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.htmlspecialchars((string)($md['concepto']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.htmlspecialchars((string)($md['proveedor']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.htmlspecialchars($pids[(int)($md['subv_partida_id']??0)]??'',ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.number_format((float)($md['importe']??0),2,',','.').'</td><td>'.number_format($imp,2,',','.').'</td></tr>'; }
+      $ctx['gastos_tabla']=$trs===''?'<p>Sin gastos imputados.</p>':'<table><thead><tr><th>Fecha</th><th>Concepto</th><th>Proveedor</th><th>Partida</th><th>Importe (€)</th><th>Imputado (€)</th></tr></thead><tbody>'.$trs.'</tbody></table>';
+    }
     if($col==='facturas'){ $ctx['lineas']=dde_lineas_factura($id);
       $ctx['verifactu_qr']=''; $ctx['verifactu_qr_url']=''; $ctx['verifactu_leyenda']='';
       if(($d['tipo']??'Emitida')==='Emitida'&&($d['estado']??'')!=='Anulada'&&verifactu_activo()&&vf_tiene_alta((int)$id)){ try{ $ctx['verifactu_qr_url']=verifactu_qr_url($d); $qr=vf_qr_svg($ctx['verifactu_qr_url']); $ctx['verifactu_qr']='<img src="data:image/svg+xml;base64,'.base64_encode($qr['svg']).'" alt="Código QR VERI*FACTU" width="35mm" height="35mm">'; $ctx['verifactu_leyenda']='VERI*FACTU — Factura verificable en la sede electrónica de la AEAT'; }catch(Throwable $e){} } }
@@ -6659,6 +6683,8 @@ function dde_default_templates():array{
   return [
     ['nombre'=>'Orden de domiciliación de adeudo directo SEPA','coleccion'=>'socios','orientacion'=>'Vertical','contenido'=>'<h1>Orden de domiciliación de adeudo directo SEPA</h1><p><strong>Acreedor:</strong> {{org.nombre}}<br>Identificador del acreedor: {{sepa_acreedor_id}}<br>Dirección: {{org.direccion}}</p><p><strong>Deudor:</strong> {{nombre}} {{apellidos}}<br>IBAN: {{iban_enmascarado}}</p><p>Referencia del mandato: {{mandato_ref}}<br>Tipo de pago: {{mandato_tipo}} (recurrente)</p><p>Mediante la firma de esta orden, el deudor autoriza al acreedor a enviar instrucciones a su entidad para adeudar su cuenta, y a su entidad para efectuar los adeudos siguiendo las instrucciones del acreedor.</p><p>Como parte de sus derechos, el deudor está legitimado al reembolso por su entidad en los términos y condiciones del contrato suscrito con la misma. La solicitud de reembolso deberá efectuarse dentro de las ocho semanas que siguen a la fecha de adeudo en cuenta.</p><p>Esta autorización caduca a los 36 meses sin uso.</p><p>Fecha: {{fecha_larga}}<br>Lugar: {{poblacion}}</p><p>Firma del deudor:</p><p>___________________________</p>'],
     ['nombre'=>'Certificado de socio','coleccion'=>'socios','orientacion'=>'Vertical','contenido'=>'<h1>Certificado</h1><p>{{org.nombre}} certifica que <strong>{{nombre}} {{apellidos}}</strong> es socio/a de la entidad.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
+    ['nombre'=>'Memoria económica de subvención','coleccion'=>'subvenciones','orientacion'=>'Vertical','contenido'=>'<h1>Memoria económica</h1><p><strong>Subvención:</strong> {{nombre}}<br>Entidad concedente: {{entidad}}<br>Expediente: {{expediente}} · Convocatoria: {{convocatoria}}</p><p>Importe concedido: {{importe_concedido}} €<br>Justificado: {{justificado}} €<br>Pendiente de justificar: {{pendiente_justificar}} €</p><h2>Partidas</h2>{{partidas_tabla}}<h2>Relación clasificada de gastos</h2>{{gastos_tabla}}<p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
+    ['nombre'=>'Memoria técnica de subvención','coleccion'=>'subvenciones','orientacion'=>'Vertical','contenido'=>'<h1>Memoria técnica</h1><p><strong>Subvención:</strong> {{nombre}}<br>Entidad concedente: {{entidad}}<br>Expediente: {{expediente}} · Convocatoria: {{convocatoria}}<br>Periodo de ejecución: {{ejecucion_desde}} a {{ejecucion_hasta}}</p><h2>Actividades realizadas</h2><p>Describe aquí las actividades, participantes y resultados.</p><h2>Objetivos alcanzados</h2><p>Describe aquí el grado de cumplimiento de los objetivos.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
     ['nombre'=>'Carta de bienvenida','coleccion'=>'socios','orientacion'=>'Vertical','contenido'=>'<h1>Bienvenido/a, {{nombre}}</h1><p>Nos alegra tenerte en {{org.nombre}}. Tu alta es del {{fecha_alta}}.</p><p>Si tienes dudas, escríbenos a {{org.email}}.</p>'],
     ['nombre'=>'Certificado de voluntariado','coleccion'=>'voluntarios','orientacion'=>'Vertical','contenido'=>'<h1>Certificado de voluntariado</h1><p>{{org.nombre}} certifica que <strong>{{nombre}} {{apellidos}}</strong> colabora como voluntario/a de la entidad.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
     ['nombre'=>'Recibo de donativo','coleccion'=>'donativos','orientacion'=>'Vertical','contenido'=>'<h1>Recibo de donativo</h1><p>{{org.nombre}} ha recibido de <strong>{{donante_nombre}}</strong> la cantidad de <strong>{{importe}} €</strong> el {{fecha}}.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
@@ -6918,6 +6944,32 @@ function a_dde_plantilla_preview(array $in,array $u){
   $vacias=[]; $html=dde_render((string)($in['contenido']??''),$ctx,$vacias);
   return ['html'=>$html,'vacias'=>$vacias];
 }
+function a_subvencion_resumen(array $in,array $u){
+  need($u,PRIV);
+  $sid=(int)($in['id']??0); $sub=rec_get('subvenciones',$sid); if(!$sub) fail('Subvención no encontrada',404);
+  $partidas=[]; $pids=[];
+  foreach(rec_all('subv_partidas') as $r) if((int)($r['data']['subvencion_id']??0)===$sid){
+    $pids[(int)$r['id']]=true;
+    $partidas[]=['id'=>(int)$r['id'],'concepto'=>(string)($r['data']['concepto']??''),
+      'previsto'=>(float)($r['data']['importe_previsto']??0),'justificado'=>0.0];
+  }
+  $total=0.0; $n=0; $sinFactura=0; $fueraPlazo=0;
+  $desde=(string)($sub['data']['ejecucion_desde']??''); $hasta=(string)($sub['data']['ejecucion_hasta']??'');
+  foreach(rec_all('economia') as $m){ $d=$m['data'];
+    if(($d['tipo']??'')!=='Gasto'||($d['estado']??'')!=='Confirmado') continue;
+    $pid=(int)($d['subv_partida_id']??0);
+    if((int)($d['subvencion_id']??0)!==$sid&&!isset($pids[$pid])) continue;
+    $imp=(float)($d['importe_imputado']??0); $imp=$imp>0?min($imp,(float)($d['importe']??0)):(float)($d['importe']??0);
+    $total+=$imp; $n++;
+    if(empty($d['factura'])&&empty($d['factura_id'])) $sinFactura++;
+    $f=(string)($d['fecha']??'');
+    if($f&&(($desde&&$f<$desde)||($hasta&&$f>$hasta))) $fueraPlazo++;
+    foreach($partidas as $k=>$p) if($p['id']===$pid) $partidas[$k]['justificado']+=$imp;
+  }
+  return ['concedido'=>(float)($sub['data']['importe_concedido']??0),'justificado'=>$total,
+    'pendiente'=>max(0,(float)($sub['data']['importe_concedido']??0)-$total),
+    'gastos'=>$n,'sin_factura'=>$sinFactura,'fuera_plazo'=>$fueraPlazo,'partidas'=>$partidas];
+}
 function a_dde_generar(array $in,array $u){
   need($u,PRIV);
   $tid=(int)($in['plantilla_id']??0); $tpl=rec_get('dde_plantillas',$tid); if(!$tpl) fail('Plantilla no encontrada',404);
@@ -6942,13 +6994,22 @@ function a_dde_documento_regenerar(array $in,array $u){
     if(($r['data']['estado']??'')==='Activa'&&($r['data']['coleccion']??'')===$col&&($r['data']['nombre']??'')===($doc['data']['plantilla_nombre']??'')){$tpl=$r;break;}
   if(!$tpl) fail('No hay plantilla activa con ese nombre: elige otra plantilla',422);
   if(($tpl['data']['coleccion']??'')!==$col) fail('La plantilla no es de la colección del documento',422);
+  if(($tpl['data']['estado']??'')!=='Activa') fail('La plantilla no está activa',422);
   $ctx=dde_ctx($col,$rid); $vacias=[]; $html=dde_render((string)($tpl['data']['contenido']??''),$ctx,$vacias);
-  tx(function() use($id,$doc,$tpl,$html,$u){
-    $d=$doc['data']; $d['plantilla_nombre']=(string)($tpl['data']['nombre']??''); $d['contenido']=$html;
+  $ver=(int)($doc['version']??0);
+  tx(function() use($id,$tpl,$html,$u,$ver){
+    $cur=rec_get('dde_documentos',$id); if(!$cur) fail('Documento no encontrado',404);
+    if((int)($cur['version']??0)!==$ver) fail('El documento cambió mientras regenerabas: recarga y vuelve a intentarlo',409);
+    $tplNow=rec_get('dde_plantillas',(int)$tpl['id']);
+    if(!$tplNow||($tplNow['data']['estado']??'')!=='Activa') fail('La plantilla ya no está activa',409);
+    $prev=$cur['data']; $prev['plantilla_nombre']=(string)($prev['plantilla_nombre']??'').' (anterior)';
+    $prevId=insert_rec('dde_documentos',$prev,(int)($u['id']??0));
+    $d=$cur['data']; $d['plantilla_nombre']=(string)($tpl['data']['nombre']??''); $d['contenido']=$html;
     $d['orientacion']=(string)($tpl['data']['orientacion']??'Vertical');
     $d['generado_por']=(string)($u['email']??''); $d['fecha']=date('Y-m-d');
-    q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=?',[je($d),time(),'dde_documentos',$id]);
-    audit('dde_documento_regenerar','dde_documentos',$id,['plantilla'=>(int)$tpl['id']],$u);
+    $st=q('UPDATE records SET data=?,version=version+1,updated_at=? WHERE col=? AND id=? AND version=?',[je($d),time(),'dde_documentos',$id,$ver]);
+    if($st->rowCount()!==1) fail('El documento cambió mientras regenerabas: recarga y vuelve a intentarlo',409);
+    audit('dde_documento_regenerar','dde_documentos',$id,['plantilla'=>(int)$tpl['id'],'anterior'=>$prevId],$u);
   });
   return ['id'=>$id,'html'=>$html,'vacias'=>$vacias];
 }
@@ -7045,7 +7106,7 @@ function routes():array{
   return [
   'login'=>['a_login','POST',false],'logout'=>['a_logout','POST',false],'set_password'=>['a_set_password','POST',false],'request_password_reset'=>['a_request_password_reset','POST',false],'public'=>['a_public','GET',false],
   'me'=>['a_me','GET',true],'schema'=>['a_schema','GET',true],
-   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'dde_documento_regenerar'=>['a_dde_documento_regenerar','POST',true],'dde_documento_pdf'=>['a_dde_documento_pdf','GET',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
+   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'subvencion_resumen'=>['a_subvencion_resumen','POST',true],'dde_documento_regenerar'=>['a_dde_documento_regenerar','POST',true],'dde_documento_pdf'=>['a_dde_documento_pdf','GET',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
    'change_password'=>['a_change_password','POST',true],
   '2fa_setup'=>['a_2fa_setup','POST',true],'2fa_verify'=>['a_2fa_verify','POST',true],'2fa_disable'=>['a_2fa_disable','POST',true],
   'sessions'=>['a_sessions','GET',true],'session_revoke'=>['a_session_revoke','POST',true],

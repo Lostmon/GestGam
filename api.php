@@ -591,7 +591,7 @@ function schema():array{
      'proveedor'=>$s('Proveedor',120),'vencimiento'=>$d('Vencimiento'),'metodo'=>$en('Método',['Efectivo','Transferencia','Bizum','Otro']),'cuenta_id'=>$ref('Cuenta','cuentas'),'subv_partida_id'=>$ref('Partida de subvención','subv_partidas'),'proyecto_partida_id'=>$ref('Partida de proyecto','proyecto_partidas'),'importe_imputado'=>$n('Importe imputado a subvención (€)',0,10000000),'notas'=>$x('Notas',500),
      'estado'=>$en('Estado',['Previsto','Confirmado'],'Confirmado',1)],
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
-     'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','factura','factura_id','proveedor','vencimiento','metodo','cuenta_id','subv_partida_id','importe_imputado','notas','estado']],
+     'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','proyecto_id','proyecto_partida_id','subvencion_id','subv_partida_id','importe_imputado','factura','factura_id','proveedor','vencimiento','metodo','cuenta_id','notas','estado']],
   'subv_imputaciones'=>['l'=>'Imputaciones a subvenciones','title'=>['importe'],'f'=>[
       'gasto_id'=>$ref('Gasto','economia',1),
       'subvencion_id'=>$ref('Subvención','subvenciones',1),

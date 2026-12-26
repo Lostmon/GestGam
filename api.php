@@ -502,13 +502,13 @@ function schema():array{
      'c'=>['Admin'],'cf'=>['titulo','tipo','fecha','fecha_fin','hora_inicio','hora_fin','duracion_min','espacio_id','grupos','voluntarios','aforo','descripcion'],
      'force'=>['publica'=>false,'responsable_email'=>'@email'],'u'=>['Admin'],'uf'=>['resultados','estado'],'d'=>['Admin']],
   'proyectos'=>['l'=>'Proyectos','title'=>['titulo'],'f'=>[
-      'titulo'=>$s('Título',120,1),'descripcion'=>$x('Descripción',1000),
-      'estado'=>$en('Estado',['Planificado','En curso','Pausado','Finalizado','Cancelado'],'Planificado',1),
+      'codigo'=>$s('Código',40),'titulo'=>$s('Título',120,1),'descripcion'=>$x('Descripción',1000),'justificacion'=>$x('Justificación / necesidad',1000),
+      'estado'=>$en('Estado',['Borrador','Planificado','Aprobado','En curso','Pausado','Suspendido','Finalizado','Cancelado'],'Planificado',1),
       'responsable_email'=>$em('Responsable')+['pick'=>'voluntarios'],
       'grupos'=>$refs('Grupos','grupos',5),'actividades'=>$refs('Actividades','actividades',20),
       'fecha_inicio'=>$d('Fecha de inicio'),'fecha_fin'=>$d('Fecha de fin'),
       'presupuesto'=>$n('Presupuesto (€)',0,10000000),'prioridad'=>$en('Prioridad',['Baja','Media','Alta'],'Media',1),
-      'objetivos'=>$x('Objetivos',1000),'resultados'=>$x('Resultados esperados',1000),
+      'objetivos'=>$x('Objetivo general',1000),'objetivos_especificos'=>$x('Objetivos específicos',1000),'destinatarios'=>$x('Destinatarios / población beneficiaria',600),'ambito'=>$s('Ámbito territorial',120),'riesgo'=>$en('Nivel de riesgo',['Bajo','Medio','Alto'],'Bajo',1),'resultados'=>$x('Resultados esperados',1000),
       'avance'=>$n('Avance (%)',0,100),
       'notas'=>$x('Notas',1000)],
       'r'=>P('all','all','auth','auth','auth'),'own'=>['responsable_email'],
@@ -522,6 +522,28 @@ function schema():array{
       'notas'=>$x('Notas',600)],
       'r'=>P('all','all','auth','auth','auth'),'own'=>['responsable_email'],
       'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
+  'proyecto_partidas'=>['l'=>'Partidas de proyecto','title'=>['concepto'],'f'=>[
+      'proyecto_id'=>$ref('Proyecto','proyectos',1),'concepto'=>$s('Concepto',160,1),
+      'categoria'=>$en('Categoría',['Personal','Material','Desplazamientos','Servicios externos','Alquileres','Comunicación','Otros'],'Otros',1),
+      'importe_previsto'=>$n('Importe previsto (€)',0,10000000),'notas'=>$x('Notas',500)],
+      'r'=>P('all','all','auth','auth','auth'),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
+  'proyecto_financiacion'=>['l'=>'Financiación de proyecto','title'=>['fuente'],'f'=>[
+      'proyecto_id'=>$ref('Proyecto','proyectos',1),
+      'fuente'=>$en('Fuente',['Subvención','Fondos propios','Donativos','Cuotas','Otra'],'Subvención',1),
+      'subvencion_id'=>$ref('Subvención','subvenciones'),
+      'importe_asignado'=>$n('Importe asignado (€)',0,10000000,1),'notas'=>$x('Notas',500)],
+      'r'=>P('all','all','auth','auth','auth'),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
+  'proyecto_hitos'=>['l'=>'Hitos de proyecto','title'=>['titulo'],'f'=>[
+      'proyecto_id'=>$ref('Proyecto','proyectos',1),'titulo'=>$s('Título',160,1),
+      'fecha'=>$d('Fecha prevista'),'estado'=>$en('Estado',['Pendiente','Alcanzado','Retrasado','Cancelado'],'Pendiente',1),
+      'responsable_email'=>$em('Responsable')+['pick'=>'voluntarios'],'notas'=>$x('Notas',500)],
+      'r'=>P('all','all','auth','auth','auth'),'own'=>['responsable_email'],'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
+  'proyecto_indicadores'=>['l'=>'Indicadores de proyecto','title'=>['nombre'],'f'=>[
+      'proyecto_id'=>$ref('Proyecto','proyectos',1),'nombre'=>$s('Indicador',160,1),
+      'tipo'=>$en('Tipo',['Cuantitativo','Cualitativo'],'Cuantitativo',1),
+      'unidad'=>$s('Unidad',40),'objetivo'=>$n('Objetivo',0,10000000),'resultado'=>$n('Resultado',0,10000000),
+      'evidencia'=>$x('Evidencia / fuente',500),'notas'=>$x('Notas',500)],
+      'r'=>P('all','all','auth','auth','auth'),'c'=>$ST,'u'=>$ST,'d'=>['Admin']],
   'asistencias'=>['l'=>'Asistencias','title'=>['actividad_id'],'f'=>['actividad_id'=>$ref('Actividad','actividades',1),'grupo_id'=>$ref('Grupo','grupos'),'socio_id'=>$ref('Socio','socios'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'fecha'=>$d('Fecha de la sesión'),'presente'=>$b('Presente'),'justificada'=>$b('Falta justificada'),'nota'=>$s('Nota',200)],
      'r'=>P('all','all','coord','',''),'c'=>[],'u'=>[],'d'=>['Admin']],
   'voluntarios'=>['l'=>'Voluntarios','sens'=>1,'title'=>['nombre'],'f'=>[
@@ -566,7 +588,7 @@ function schema():array{
      'tipo'=>$en('Tipo',['Ingreso','Gasto'],'Gasto',1),'fecha'=>$d('Fecha',1),'concepto'=>$s('Concepto',160,1),'importe'=>$n('Importe (€)',0.01,10000000,1),
      'categoria'=>$s('Categoría',60),'subvencion_id'=>$ref('Subvención','subvenciones'),
      'proyecto_id'=>$ref('Proyecto','proyectos'),'grupo_id'=>$ref('Grupo','grupos'),'voluntario_id'=>$ref('Voluntario/a','voluntarios'),'actividad_id'=>$ref('Actividad','actividades'),'socio_id'=>$ref('Socio','socios'),'factura'=>$f('Factura'),'factura_id'=>$ref('Factura','facturas'),
-     'proveedor'=>$s('Proveedor',120),'vencimiento'=>$d('Vencimiento'),'metodo'=>$en('Método',['Efectivo','Transferencia','Bizum','Otro']),'cuenta_id'=>$ref('Cuenta','cuentas'),'subv_partida_id'=>$ref('Partida de subvención','subv_partidas'),'importe_imputado'=>$n('Importe imputado a subvención (€)',0,10000000),'notas'=>$x('Notas',500),
+     'proveedor'=>$s('Proveedor',120),'vencimiento'=>$d('Vencimiento'),'metodo'=>$en('Método',['Efectivo','Transferencia','Bizum','Otro']),'cuenta_id'=>$ref('Cuenta','cuentas'),'subv_partida_id'=>$ref('Partida de subvención','subv_partidas'),'proyecto_partida_id'=>$ref('Partida de proyecto','proyecto_partidas'),'importe_imputado'=>$n('Importe imputado a subvención (€)',0,10000000),'notas'=>$x('Notas',500),
      'estado'=>$en('Estado',['Previsto','Confirmado'],'Confirmado',1)],
      'r'=>P('all','all','','',''),'c'=>$ST,'u'=>$ST,'d'=>['Admin'],
      'cf'=>['tipo','fecha','concepto','importe','categoria','grupo_id','actividad_id','factura','factura_id','proveedor','vencimiento','metodo','cuenta_id','subv_partida_id','importe_imputado','notas','estado']],
@@ -2752,6 +2774,9 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
        if(!empty($d['subvencion_id'])&&(int)$d['subvencion_id']!==$ps) fail('La partida pertenece a otra subvención',422);
        if(empty($d['subvencion_id'])) $d['subvencion_id']=$ps; }
      if(!empty($d['subvencion_id'])&&!rec_get('subvenciones',(int)$d['subvencion_id'])) fail('Subvención no encontrada',404);
+     if(!empty($d['proyecto_partida_id'])){ $pp=rec_get('proyecto_partidas',(int)$d['proyecto_partida_id']); if(!$pp) fail('Partida de proyecto no encontrada',404);
+       if(!empty($d['proyecto_id'])&&(int)$d['proyecto_id']!==(int)($pp['data']['proyecto_id']??0)) fail('La partida pertenece a otro proyecto',422);
+       if(empty($d['proyecto_id'])) $d['proyecto_id']=(int)($pp['data']['proyecto_id']??0); }
      if($id!==null){ $sumaImp=0.0; $hayImp=false;
        foreach(rec_all('subv_imputaciones') as $x) if((int)($x['data']['gasto_id']??0)===$id){ $hayImp=true; $sumaImp+=(float)($x['data']['importe']??0); }
        if($hayImp&&($d['tipo']??'')!=='Gasto') fail('Un movimiento con imputaciones a subvenciones no puede convertirse en ingreso',422);
@@ -2771,6 +2796,11 @@ function hook(string $col,string $op,array &$d,?array $old,array $u,?int $id,arr
      foreach(rec_all('subv_imputaciones') as $x){ if($id!==null&&(int)$x['id']===$id) continue;
        if((int)($x['data']['gasto_id']??0)===(int)$d['gasto_id']) $suma+=(float)($x['data']['importe']??0); }
      if($suma>(float)($g['data']['importe']??0)+0.005) fail('La suma de imputaciones supera el importe del gasto',422);
+     break;
+   case 'proyecto_financiacion':
+     if((float)($d['importe_asignado']??0)<=0) fail('El importe asignado debe ser positivo',422);
+     if(($d['fuente']??'')==='Subvención'&&empty($d['subvencion_id'])) fail('Indica la subvención que financia',422);
+     if(!empty($d['subvencion_id'])&&!rec_get('subvenciones',(int)$d['subvencion_id'])) fail('Subvención no encontrada',404);
      break;
    case 'proyectos':
      /* 2.1.5: mismo día de inicio y fin permitido (un proyecto de un día es válido). */
@@ -6304,6 +6334,16 @@ function dde_ctx(string $col,?int $id):array{
     if($col==='socios'){ $ib=sepa_normalizar_iban((string)(iban_descifrar($d['iban']??'')??'')); $ctx['iban_enmascarado']=$ib===''?'':str_repeat('*',max(0,strlen($ib)-4)).substr($ib,-4); $ctx['iban']=$ctx['iban_enmascarado']; }
     $S=schema()[$col]??[];
     foreach(($S['f']??[]) as $k=>$sp){ if(($sp['t']??'')==='ref'&&!empty($d[$k])){ $tgt=rec_get($sp['c'],(int)$d[$k]); if($tgt){ $sing=rtrim($sp['c'],'s'); foreach($tgt['data'] as $kk=>$vv) $ctx[$sing.'.'.$kk]=is_array($vv)?implode(', ',$vv):$vv; } } }
+    if($col==='proyectos'){
+      $rp=a_proyecto_resumen(['id'=>$id],['roles'=>['Admin']]);
+      foreach(['presupuesto','gastado','ingresado','pendiente_ejecutar','financiacion','concedido','cobrado','justificado'] as $k)
+        $ctx[$k]=number_format($rp[$k],2,',','.');
+      $ctx['ejecucion_pct']=(string)$rp['ejecucion_pct'];
+      $trs=''; foreach($rp['partidas'] as $p) $trs.='<tr><td>'.htmlspecialchars($p['concepto'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.number_format($p['previsto'],2,',','.').'</td><td>'.number_format($p['ejecutado'],2,',','.').'</td></tr>';
+      $ctx['partidas_tabla']=$trs===''?'<p>Sin partidas.</p>':'<table><thead><tr><th>Partida</th><th>Previsto (€)</th><th>Ejecutado (€)</th></tr></thead><tbody>'.$trs.'</tbody></table>';
+      $trs=''; foreach($rp['indicadores'] as $i) $trs.='<tr><td>'.htmlspecialchars($i['nombre'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.$i['objetivo'].' '.htmlspecialchars($i['unidad'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td><td>'.$i['resultado'].' '.htmlspecialchars($i['unidad'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</td></tr>';
+      $ctx['indicadores_tabla']=$trs===''?'<p>Sin indicadores.</p>':'<table><thead><tr><th>Indicador</th><th>Objetivo</th><th>Resultado</th></tr></thead><tbody>'.$trs.'</tbody></table>';
+    }
     if($col==='subvenciones'){
       $rs=a_subvencion_resumen(['id'=>$id],['roles'=>['Admin']]);
       $ctx['justificado']=number_format($rs['justificado'],2,',','.');
@@ -6720,6 +6760,7 @@ function dde_default_templates():array{
     ['nombre'=>'Certificado de socio','coleccion'=>'socios','orientacion'=>'Vertical','contenido'=>'<h1>Certificado</h1><p>{{org.nombre}} certifica que <strong>{{nombre}} {{apellidos}}</strong> es socio/a de la entidad.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
     ['nombre'=>'Memoria económica de subvención','coleccion'=>'subvenciones','orientacion'=>'Vertical','contenido'=>'<h1>Memoria económica</h1><p><strong>Subvención:</strong> {{nombre}}<br>Entidad concedente: {{entidad}}<br>Expediente: {{expediente}} · Convocatoria: {{convocatoria}}</p><p>Importe concedido: {{importe_concedido}} €<br>Justificado: {{justificado}} €<br>Pendiente de justificar: {{pendiente_justificar}} €</p><h2>Partidas</h2>{{partidas_tabla}}<h2>Relación clasificada de gastos</h2>{{gastos_tabla}}<p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
     ['nombre'=>'Memoria técnica de subvención','coleccion'=>'subvenciones','orientacion'=>'Vertical','contenido'=>'<h1>Memoria técnica</h1><p><strong>Subvención:</strong> {{nombre}}<br>Entidad concedente: {{entidad}}<br>Expediente: {{expediente}} · Convocatoria: {{convocatoria}}<br>Periodo de ejecución: {{ejecucion_desde}} a {{ejecucion_hasta}}</p><h2>Actividades realizadas</h2><p>Describe aquí las actividades, participantes y resultados.</p><h2>Objetivos alcanzados</h2><p>Describe aquí el grado de cumplimiento de los objetivos.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
+    ['nombre'=>'Memoria de proyecto','coleccion'=>'proyectos','orientacion'=>'Vertical','contenido'=>'<h1>Memoria del proyecto {{codigo}}</h1><p><strong>{{titulo}}</strong><br>Periodo: {{fecha_inicio}} a {{fecha_fin}} · Estado: {{estado}}</p><h2>Justificación</h2><p>{{justificacion}}</p><h2>Objetivos</h2><p>{{objetivos}}</p><p>{{objetivos_especificos}}</p><h2>Indicadores</h2>{{indicadores_tabla}}<h2>Economía</h2><p>Presupuesto: {{presupuesto}} € · Gastado: {{gastado}} € ({{ejecucion_pct}}%) · Ingresado: {{ingresado}} €</p>{{partidas_tabla}}<p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
     ['nombre'=>'Carta de bienvenida','coleccion'=>'socios','orientacion'=>'Vertical','contenido'=>'<h1>Bienvenido/a, {{nombre}}</h1><p>Nos alegra tenerte en {{org.nombre}}. Tu alta es del {{fecha_alta}}.</p><p>Si tienes dudas, escríbenos a {{org.email}}.</p>'],
     ['nombre'=>'Certificado de voluntariado','coleccion'=>'voluntarios','orientacion'=>'Vertical','contenido'=>'<h1>Certificado de voluntariado</h1><p>{{org.nombre}} certifica que <strong>{{nombre}} {{apellidos}}</strong> colabora como voluntario/a de la entidad.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
     ['nombre'=>'Recibo de donativo','coleccion'=>'donativos','orientacion'=>'Vertical','contenido'=>'<h1>Recibo de donativo</h1><p>{{org.nombre}} ha recibido de <strong>{{donante_nombre}}</strong> la cantidad de <strong>{{importe}} €</strong> el {{fecha}}.</p><p>En {{org.direccion}}, a {{fecha_larga}}.</p>'],
@@ -7062,6 +7103,45 @@ function a_subvenciones_resumen(array $in,array $u){
     unset($out[$sid]['_desde'],$out[$sid]['_hasta']); }
   return ['resumenes'=>$out,'imputaciones_huerfanas'=>$huerfanas];
 }
+function a_proyecto_resumen(array $in,array $u){
+  need($u,PRIV); $pid=(int)($in['id']??0); $p=rec_get('proyectos',$pid); if(!$p) fail('Proyecto no encontrado',404);
+  $gasto=0.0;$ingreso=0.0;
+  foreach(rec_all('economia') as $m){ $d=$m['data'];
+    if((int)($d['proyecto_id']??0)!==$pid||($d['estado']??'')!=='Confirmado') continue;
+    if(($d['tipo']??'')==='Gasto') $gasto+=(float)($d['importe']??0);
+    if(($d['tipo']??'')==='Ingreso') $ingreso+=(float)($d['importe']??0); }
+  $fases=0;$fasesOk=0; foreach(rec_all('fases') as $f) if((int)($f['data']['proyecto_id']??0)===$pid){ $fases++; if(($f['data']['estado']??'')==='Completada') $fasesOk++; }
+  $tareas=0;$tareasOk=0; foreach(rec_all('tareas') as $t) if((int)($t['data']['proyecto_id']??0)===$pid){ $tareas++; if(in_array($t['data']['estado']??'',['Completada','Hecha','Finalizada'],true)) $tareasOk++; }
+  $conc=0.0;$cob=0.0;$just=0.0;$nsub=0;
+  foreach(rec_all('subvenciones') as $s) if((int)($s['data']['proyecto_id']??0)===$pid){ $nsub++;
+    $rs=a_subvencion_resumen(['id'=>(int)$s['id']],$u); $conc+=$rs['concedido']; $cob+=$rs['cobrado']; $just+=$rs['justificado']; }
+  $partidas=[];$pidx=[];
+  foreach(rec_all('proyecto_partidas') as $r) if((int)($r['data']['proyecto_id']??0)===$pid){
+    $pidx[(int)$r['id']]=count($partidas);
+    $partidas[]=['id'=>(int)$r['id'],'concepto'=>(string)($r['data']['concepto']??''),'previsto'=>(float)($r['data']['importe_previsto']??0),'ejecutado'=>0.0]; }
+  foreach(rec_all('economia') as $m){ $d=$m['data'];
+    if(($d['tipo']??'')!=='Gasto'||($d['estado']??'')!=='Confirmado') continue;
+    $pp=(int)($d['proyecto_partida_id']??0);
+    if(isset($pidx[$pp])) $partidas[$pidx[$pp]]['ejecutado']+=(float)($d['importe']??0); }
+  $financiacion=0.0;$fuentes=[];
+  foreach(rec_all('proyecto_financiacion') as $f) if((int)($f['data']['proyecto_id']??0)===$pid){
+    $financiacion+=(float)($f['data']['importe_asignado']??0);
+    $fuentes[]=['fuente'=>(string)($f['data']['fuente']??''),'importe'=>(float)($f['data']['importe_asignado']??0)]; }
+  $hitos=0;$hitosOk=0;$hitosRetraso=0;
+  foreach(rec_all('proyecto_hitos') as $h) if((int)($h['data']['proyecto_id']??0)===$pid){ $hitos++;
+    if(($h['data']['estado']??'')==='Alcanzado') $hitosOk++;
+    if(($h['data']['estado']??'')==='Retrasado') $hitosRetraso++; }
+  $indicadores=[];
+  foreach(rec_all('proyecto_indicadores') as $i) if((int)($i['data']['proyecto_id']??0)===$pid)
+    $indicadores[]=['nombre'=>(string)($i['data']['nombre']??''),'unidad'=>(string)($i['data']['unidad']??''),
+      'objetivo'=>(float)($i['data']['objetivo']??0),'resultado'=>(float)($i['data']['resultado']??0)];
+  $pres=(float)($p['data']['presupuesto']??0);
+  return ['presupuesto'=>$pres,'gastado'=>$gasto,'ingresado'=>$ingreso,
+    'pendiente_ejecutar'=>max(0,$pres-$gasto),'ejecucion_pct'=>$pres>0?round($gasto/$pres*100,1):0,
+    'actividades'=>count((array)($p['data']['actividades']??[])),
+    'fases'=>$fases,'fases_completadas'=>$fasesOk,'tareas'=>$tareas,'tareas_completadas'=>$tareasOk,
+    'subvenciones'=>$nsub,'concedido'=>$conc,'cobrado'=>$cob,'justificado'=>$just,'partidas'=>$partidas,'financiacion'=>$financiacion,'fuentes'=>$fuentes,'hitos'=>$hitos,'hitos_alcanzados'=>$hitosOk,'hitos_retrasados'=>$hitosRetraso,'indicadores'=>$indicadores];
+}
 function a_dde_generar(array $in,array $u){
   need($u,PRIV);
   $tid=(int)($in['plantilla_id']??0); $tpl=rec_get('dde_plantillas',$tid); if(!$tpl) fail('Plantilla no encontrada',404);
@@ -7198,7 +7278,7 @@ function routes():array{
   return [
   'login'=>['a_login','POST',false],'logout'=>['a_logout','POST',false],'set_password'=>['a_set_password','POST',false],'request_password_reset'=>['a_request_password_reset','POST',false],'public'=>['a_public','GET',false],
   'me'=>['a_me','GET',true],'schema'=>['a_schema','GET',true],
-   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'subvencion_resumen'=>['a_subvencion_resumen','POST',true],'subvenciones_resumen'=>['a_subvenciones_resumen','POST',true],'dde_documento_regenerar'=>['a_dde_documento_regenerar','POST',true],'dde_documento_pdf'=>['a_dde_documento_pdf','GET',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
+   'dde_export'=>['a_dde_export','GET',true],'dde_import_preview'=>['a_dde_import_preview','POST',true],'dde_import_commit'=>['a_dde_import_commit','POST',true],'dde_import_revert'=>['a_dde_import_revert','POST',true],'dde_plantilla_preview'=>['a_dde_plantilla_preview','POST',true],'dde_generar'=>['a_dde_generar','POST',true],'subvencion_resumen'=>['a_subvencion_resumen','POST',true],'subvenciones_resumen'=>['a_subvenciones_resumen','POST',true],'proyecto_resumen'=>['a_proyecto_resumen','POST',true],'dde_documento_regenerar'=>['a_dde_documento_regenerar','POST',true],'dde_documento_pdf'=>['a_dde_documento_pdf','GET',true],'dde_plantilla_version'=>['a_dde_plantilla_version','POST',true],'dde_plantillas_defecto'=>['a_dde_plantillas_defecto','POST',true],'dde_import_usuarios_preview'=>['a_dde_import_usuarios_preview','POST',true],'dde_import_usuarios_commit'=>['a_dde_import_usuarios_commit','POST',true],
    'change_password'=>['a_change_password','POST',true],
   '2fa_setup'=>['a_2fa_setup','POST',true],'2fa_verify'=>['a_2fa_verify','POST',true],'2fa_disable'=>['a_2fa_disable','POST',true],
   'sessions'=>['a_sessions','GET',true],'session_revoke'=>['a_session_revoke','POST',true],

@@ -7000,6 +7000,7 @@ function a_subvencion_resumen(array $in,array $u){
   foreach(rec_all('subv_imputaciones') as $x){ $xd=$x['data'];
     if((int)($xd['subvencion_id']??0)!==$sid) continue;
     $g=rec_get('economia',(int)($xd['gasto_id']??0)); if(!$g||($g['data']['tipo']??'')!=='Gasto'||($g['data']['estado']??'')!=='Confirmado') continue;
+    if((float)($xd['importe']??0)<=0||(float)($xd['importe']??0)>(float)($g['data']['importe']??0)+0.005) continue;
     $total+=(float)($xd['importe']??0);
     foreach($partidas as $k=>$p) if($p['id']===(int)($xd['subv_partida_id']??0)) $partidas[$k]['justificado']+=(float)($xd['importe']??0); }
   $desde=(string)($sub['data']['ejecucion_desde']??''); $hasta=(string)($sub['data']['ejecucion_hasta']??'');
@@ -7037,7 +7038,7 @@ function a_subvenciones_resumen(array $in,array $u){
   $conImp=[];
   foreach(rec_all('subv_imputaciones') as $x){ $xd=$x['data']; $gid=(int)($xd['gasto_id']??0);
     $sid=(int)($xd['subvencion_id']??0); $pid=(int)($xd['subv_partida_id']??0); $g=$eco[$gid]??null;
-    if(!isset($out[$sid])||!$g||($g['tipo']??'')!=='Gasto'||($pid&&(!isset($partIdx[$pid])||($partSub[$pid]??0)!==$sid))){ $huerfanas++; continue; }
+    if(!isset($out[$sid])||!$g||($g['tipo']??'')!=='Gasto'||($pid&&(!isset($partIdx[$pid])||($partSub[$pid]??0)!==$sid))||(float)($xd['importe']??0)<=0||(float)($xd['importe']??0)>(float)($g['importe']??0)+0.005){ $huerfanas++; continue; }
     $conImp[$gid]=true;
     if(($g['estado']??'')!=='Confirmado') continue;
     $out[$sid]['justificado']+=(float)($xd['importe']??0);

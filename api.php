@@ -7035,12 +7035,13 @@ function a_subvenciones_resumen(array $in,array $u){
       'previsto'=>(float)($r['data']['importe_previsto']??0),'justificado'=>0.0]; }
   $eco=[]; foreach(rec_all('economia') as $m) $eco[(int)$m['id']]=$m['data']; $huerfanas=0;
   $conImp=[];
-  foreach(rec_all('subv_imputaciones') as $x){ $xd=$x['data']; $gid=(int)($xd['gasto_id']??0); $conImp[$gid]=true;
-    $sid=(int)($xd['subvencion_id']??0); if(!isset($out[$sid])){ $huerfanas++; continue; }
-    $g=$eco[$gid]??null; if(!$g||($g['tipo']??'')!=='Gasto'||($g['estado']??'')!=='Confirmado') continue;
+  foreach(rec_all('subv_imputaciones') as $x){ $xd=$x['data']; $gid=(int)($xd['gasto_id']??0);
+    $sid=(int)($xd['subvencion_id']??0); $pid=(int)($xd['subv_partida_id']??0); $g=$eco[$gid]??null;
+    if(!isset($out[$sid])||!$g||($g['tipo']??'')!=='Gasto'||($pid&&(!isset($partIdx[$pid])||($partSub[$pid]??0)!==$sid))){ $huerfanas++; continue; }
+    $conImp[$gid]=true;
+    if(($g['estado']??'')!=='Confirmado') continue;
     $out[$sid]['justificado']+=(float)($xd['importe']??0);
-    $pid=(int)($xd['subv_partida_id']??0);
-    if(isset($partIdx[$pid])&&($partSub[$pid]??0)===$sid) $out[$sid]['partidas'][$partIdx[$pid]]['justificado']+=(float)($xd['importe']??0); }
+    if($pid) $out[$sid]['partidas'][$partIdx[$pid]]['justificado']+=(float)($xd['importe']??0); }
   foreach($eco as $mid=>$d){
     if(($d['estado']??'')!=='Confirmado') continue;
     if(($d['tipo']??'')==='Ingreso'){ $sid=(int)($d['subvencion_id']??0);

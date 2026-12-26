@@ -2702,7 +2702,7 @@ SCREENS.justificacion=async()=>{
   async function render(){
     try{
       const sr=await api('list',{params:{col:'subvenciones',limit:500}});
-      const just={}; try{ const rr=await api('subvenciones_resumen',{body:{}}); Object.entries(rr.resumenes||{}).forEach(([k,v])=>just[Number(k)]=v.justificado); if(rr.imputaciones_huerfanas)box.dataset.huerfanas=rr.imputaciones_huerfanas; }catch(e){}
+      const just={}; const rr=await api('subvenciones_resumen',{body:{}}); Object.entries(rr.resumenes||{}).forEach(([k,v])=>just[Number(k)]=v.justificado); const huerf=rr.imputaciones_huerfanas||0;
       const hoy=today();
       const filas=sr.rows.map(s=>{ const d=s.d; const j=just[Number(s.id)]||0; const conc=Number(d.importe_concedido||0); const dias=d.fecha_limite?Math.floor((new Date(d.fecha_limite)-new Date(hoy))/86400000):null; return {s,d,j,conc,dias,pct:conc>0?Math.round(j/conc*100):0}; });
       const pend=filas.filter(f=>!['Justificada','Denegada'].includes(f.d.estado));
@@ -2713,7 +2713,7 @@ SCREENS.justificacion=async()=>{
         return h('tr',{},h('td',{},h('a',{href:'#/c/subvenciones/'+f.s.id},f.d.nombre||'')),h('td',{},f.d.entidad||''),h('td',{},fmtD(f.d.fecha_limite)),h('td',{},dias),h('td',{},money(f.conc)),h('td',{},money(f.j)),h('td',{},money(f.conc-f.j)),h('td',{},f.pct+'%'));
       }
       function sec(titulo,fs){ return h('section',{class:'panel'},h('h2',{},titulo),fs.length?h('div',{class:'twrap'},h('table',{},h('thead',{},head),h('tbody',{},fs.map(fila)))):h('p',{class:'muted'},'Sin subvenciones.')); }
-      box.replaceChildren(sec('Pendientes de justificar',pend),sec('Justificadas',hechas));
+      box.replaceChildren(huerf?h('div',{class:'panel err'},'⚠ '+huerf+' imputación(es) inconsistente(s): revisa gasto, subvención y partida.'):null,sec('Pendientes de justificar',pend),sec('Justificadas',hechas));
     }catch(e){ box.replaceChildren(h('div',{class:'panel err'},e.message)); }
   }
   await render();
